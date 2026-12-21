@@ -83,3 +83,6 @@ environment must drop them, and the binary refuses to start while
 | Missing dashboard bundle | 503 text names `pnpm run build:web`. | 503 text names the binary. | Human-readable only. |
 | Plugins | Plugin runtime, SDK tarballs and plugin routes. | Removed. | Product decision (2026-12-21). |
 | Cloudflare target | Workers, D1, R2, KV, Durable Objects. | Not supported. | Product decision (2026-12-21). |
+| JSON number exponent spelling | A parsed number re-serializes as its exact source token (`1E2`, `1e2`). | The exponent marker is written `e` with an explicit sign (`1e+2`); mantissa and exponent digits stay verbatim. | Same JSON value. serde_json's `arbitrary_precision` keeps tokens but normalizes the marker and offers no verbatim constructor. Responses content hashes frame raw tokens, so an item holding such a token hashes differently from Node; producers emit `e-`/`e+` forms in practice. |
+| JSON lone surrogates | `JSON.parse` accepts an escaped unpaired surrogate and `JSON.stringify` re-escapes it. | Rejected as invalid JSON (400 at ingress). | Rust strings are UTF-8; LLM APIs reject unpaired surrogates too. |
+| JSON integer-like object keys | V8 moves integer-like keys (`"1"`, `"2"`) ahead of other keys. | Keys keep source order. | Same JSON object; the binary is the more faithful forwarder. |

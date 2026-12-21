@@ -1,0 +1,1007 @@
+{
+ "source": "Floway 539572c0588fa511004fe686edc30cc32fccc6ea libs/json/shared on Node v26.15.1",
+ "numbers": [
+  {
+   "token": "0",
+   "rawRoundTrip": "[0]",
+   "plainRoundTrip": "[0]",
+   "isRaw": false,
+   "finite": 0
+  },
+  {
+   "token": "-0",
+   "rawRoundTrip": "[-0]",
+   "plainRoundTrip": "[0]",
+   "isRaw": true,
+   "finite": 0
+  },
+  {
+   "token": "0.0",
+   "rawRoundTrip": "[0.0]",
+   "plainRoundTrip": "[0]",
+   "isRaw": true,
+   "finite": 0
+  },
+  {
+   "token": "1",
+   "rawRoundTrip": "[1]",
+   "plainRoundTrip": "[1]",
+   "isRaw": false,
+   "finite": 1
+  },
+  {
+   "token": "-1",
+   "rawRoundTrip": "[-1]",
+   "plainRoundTrip": "[-1]",
+   "isRaw": false,
+   "finite": -1
+  },
+  {
+   "token": "1.0",
+   "rawRoundTrip": "[1.0]",
+   "plainRoundTrip": "[1]",
+   "isRaw": true,
+   "finite": 1
+  },
+  {
+   "token": "1.50",
+   "rawRoundTrip": "[1.50]",
+   "plainRoundTrip": "[1.5]",
+   "isRaw": true,
+   "finite": 1.5
+  },
+  {
+   "token": "100",
+   "rawRoundTrip": "[100]",
+   "plainRoundTrip": "[100]",
+   "isRaw": false,
+   "finite": 100
+  },
+  {
+   "token": "1e2",
+   "rawRoundTrip": "[1e2]",
+   "plainRoundTrip": "[100]",
+   "isRaw": true,
+   "finite": 100
+  },
+  {
+   "token": "1E2",
+   "rawRoundTrip": "[1E2]",
+   "plainRoundTrip": "[100]",
+   "isRaw": true,
+   "finite": 100
+  },
+  {
+   "token": "1e+2",
+   "rawRoundTrip": "[1e+2]",
+   "plainRoundTrip": "[100]",
+   "isRaw": true,
+   "finite": 100
+  },
+  {
+   "token": "1e-7",
+   "rawRoundTrip": "[1e-7]",
+   "plainRoundTrip": "[1e-7]",
+   "isRaw": false,
+   "finite": 1e-7
+  },
+  {
+   "token": "1.5e-7",
+   "rawRoundTrip": "[1.5e-7]",
+   "plainRoundTrip": "[1.5e-7]",
+   "isRaw": false,
+   "finite": 1.5e-7
+  },
+  {
+   "token": "0.000001",
+   "rawRoundTrip": "[0.000001]",
+   "plainRoundTrip": "[0.000001]",
+   "isRaw": false,
+   "finite": 0.000001
+  },
+  {
+   "token": "0.0000001",
+   "rawRoundTrip": "[0.0000001]",
+   "plainRoundTrip": "[1e-7]",
+   "isRaw": true,
+   "finite": 1e-7
+  },
+  {
+   "token": "123456789012345",
+   "rawRoundTrip": "[123456789012345]",
+   "plainRoundTrip": "[123456789012345]",
+   "isRaw": false,
+   "finite": 123456789012345
+  },
+  {
+   "token": "1234567890123456",
+   "rawRoundTrip": "[1234567890123456]",
+   "plainRoundTrip": "[1234567890123456]",
+   "isRaw": false,
+   "finite": 1234567890123456
+  },
+  {
+   "token": "12345678901234567890",
+   "rawRoundTrip": "[12345678901234567890]",
+   "plainRoundTrip": "[12345678901234567000]",
+   "isRaw": true,
+   "finite": 12345678901234567000
+  },
+  {
+   "token": "9007199254740993",
+   "rawRoundTrip": "[9007199254740993]",
+   "plainRoundTrip": "[9007199254740992]",
+   "isRaw": true,
+   "finite": 9007199254740992
+  },
+  {
+   "token": "0.1",
+   "rawRoundTrip": "[0.1]",
+   "plainRoundTrip": "[0.1]",
+   "isRaw": false,
+   "finite": 0.1
+  },
+  {
+   "token": "0.30000000000000004",
+   "rawRoundTrip": "[0.30000000000000004]",
+   "plainRoundTrip": "[0.30000000000000004]",
+   "isRaw": false,
+   "finite": 0.30000000000000004
+  },
+  {
+   "token": "1e21",
+   "rawRoundTrip": "[1e21]",
+   "plainRoundTrip": "[1e+21]",
+   "isRaw": true,
+   "finite": 1e+21
+  },
+  {
+   "token": "1e20",
+   "rawRoundTrip": "[1e20]",
+   "plainRoundTrip": "[100000000000000000000]",
+   "isRaw": true,
+   "finite": 100000000000000000000
+  },
+  {
+   "token": "123e-20",
+   "rawRoundTrip": "[123e-20]",
+   "plainRoundTrip": "[1.23e-18]",
+   "isRaw": true,
+   "finite": 1.23e-18
+  },
+  {
+   "token": "1.7976931348623157e308",
+   "rawRoundTrip": "[1.7976931348623157e308]",
+   "plainRoundTrip": "[1.7976931348623157e+308]",
+   "isRaw": true,
+   "finite": 1.7976931348623157e+308
+  },
+  {
+   "token": "1e400",
+   "rawRoundTrip": "[1e400]",
+   "plainRoundTrip": "[null]",
+   "isRaw": true,
+   "finite": null
+  },
+  {
+   "token": "-1e400",
+   "rawRoundTrip": "[-1e400]",
+   "plainRoundTrip": "[null]",
+   "isRaw": true,
+   "finite": null
+  },
+  {
+   "token": "5e-324",
+   "rawRoundTrip": "[5e-324]",
+   "plainRoundTrip": "[5e-324]",
+   "isRaw": false,
+   "finite": 5e-324
+  },
+  {
+   "token": "2e-324",
+   "rawRoundTrip": "[2e-324]",
+   "plainRoundTrip": "[0]",
+   "isRaw": true,
+   "finite": 0
+  },
+  {
+   "token": "3.14159265358979323846",
+   "rawRoundTrip": "[3.14159265358979323846]",
+   "plainRoundTrip": "[3.141592653589793]",
+   "isRaw": true,
+   "finite": 3.141592653589793
+  },
+  {
+   "token": "100000000000000000000",
+   "rawRoundTrip": "[100000000000000000000]",
+   "plainRoundTrip": "[100000000000000000000]",
+   "isRaw": false,
+   "finite": 100000000000000000000
+  },
+  {
+   "token": "1000000000000000000000",
+   "rawRoundTrip": "[1000000000000000000000]",
+   "plainRoundTrip": "[1e+21]",
+   "isRaw": true,
+   "finite": 1e+21
+  },
+  {
+   "token": "0.5",
+   "rawRoundTrip": "[0.5]",
+   "plainRoundTrip": "[0.5]",
+   "isRaw": false,
+   "finite": 0.5
+  },
+  {
+   "token": "-0.0",
+   "rawRoundTrip": "[-0.0]",
+   "plainRoundTrip": "[0]",
+   "isRaw": true,
+   "finite": 0
+  },
+  {
+   "token": "-0.5",
+   "rawRoundTrip": "[-0.5]",
+   "plainRoundTrip": "[-0.5]",
+   "isRaw": false,
+   "finite": -0.5
+  },
+  {
+   "token": "4.35",
+   "rawRoundTrip": "[4.35]",
+   "plainRoundTrip": "[4.35]",
+   "isRaw": false,
+   "finite": 4.35
+  },
+  {
+   "token": "1e-6",
+   "rawRoundTrip": "[1e-6]",
+   "plainRoundTrip": "[0.000001]",
+   "isRaw": true,
+   "finite": 0.000001
+  },
+  {
+   "token": "1.0e-6",
+   "rawRoundTrip": "[1.0e-6]",
+   "plainRoundTrip": "[0.000001]",
+   "isRaw": true,
+   "finite": 0.000001
+  },
+  {
+   "token": "255",
+   "rawRoundTrip": "[255]",
+   "plainRoundTrip": "[255]",
+   "isRaw": false,
+   "finite": 255
+  }
+ ],
+ "computed": [
+  {
+   "bits": "0000000000000000",
+   "json": "0"
+  },
+  {
+   "bits": "0000000000000080",
+   "json": "0"
+  },
+  {
+   "bits": "000000000000f03f",
+   "json": "1"
+  },
+  {
+   "bits": "9a9999999999b93f",
+   "json": "0.1"
+  },
+  {
+   "bits": "343333333333d33f",
+   "json": "0.30000000000000004"
+  },
+  {
+   "bits": "555555555555d53f",
+   "json": "0.3333333333333333"
+  },
+  {
+   "bits": "50efe2d6e41a4b44",
+   "json": "1e+21"
+  },
+  {
+   "bits": "48afbc9af2d77a3e",
+   "json": "1e-7"
+  },
+  {
+   "bits": "b6f37d54346f9d41",
+   "json": "123456789.123"
+  },
+  {
+   "bits": "0000000000004043",
+   "json": "9007199254740992"
+  },
+  {
+   "bits": "000000000000f043",
+   "json": "18446744073709552000"
+  },
+  {
+   "bits": "0100000000000000",
+   "json": "5e-324"
+  },
+  {
+   "bits": "ffffffffffffef7f",
+   "json": "1.7976931348623157e+308"
+  },
+  {
+   "bits": "48afbc9af2d75abe",
+   "json": "-2.5e-8"
+  },
+  {
+   "bits": "0000000000005940",
+   "json": "100"
+  },
+  {
+   "bits": "9c7500883ce4377e",
+   "json": "1e+300"
+  }
+ ],
+ "base64": [
+  {
+   "input": "",
+   "forgiving": {
+    "hex": ""
+   },
+   "forgivingUrl": {
+    "hex": ""
+   },
+   "canonical": {
+    "hex": ""
+   },
+   "canonicalUrl": {
+    "hex": ""
+   }
+  },
+  {
+   "input": "AA",
+   "forgiving": {
+    "hex": "00"
+   },
+   "forgivingUrl": {
+    "hex": "00"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "00"
+   }
+  },
+  {
+   "input": "AA==",
+   "forgiving": {
+    "hex": "00"
+   },
+   "forgivingUrl": {
+    "hex": "00"
+   },
+   "canonical": {
+    "hex": "00"
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "AA=",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "AAA",
+   "forgiving": {
+    "hex": "0000"
+   },
+   "forgivingUrl": {
+    "hex": "0000"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "0000"
+   }
+  },
+  {
+   "input": "AAA=",
+   "forgiving": {
+    "hex": "0000"
+   },
+   "forgivingUrl": {
+    "hex": "0000"
+   },
+   "canonical": {
+    "hex": "0000"
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "AAAA",
+   "forgiving": {
+    "hex": "000000"
+   },
+   "forgivingUrl": {
+    "hex": "000000"
+   },
+   "canonical": {
+    "hex": "000000"
+   },
+   "canonicalUrl": {
+    "hex": "000000"
+   }
+  },
+  {
+   "input": "AQ",
+   "forgiving": {
+    "hex": "01"
+   },
+   "forgivingUrl": {
+    "hex": "01"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "01"
+   }
+  },
+  {
+   "input": "AR",
+   "forgiving": {
+    "hex": "01"
+   },
+   "forgivingUrl": {
+    "hex": "01"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "AR==",
+   "forgiving": {
+    "hex": "01"
+   },
+   "forgivingUrl": {
+    "hex": "01"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "AQI",
+   "forgiving": {
+    "hex": "0102"
+   },
+   "forgivingUrl": {
+    "hex": "0102"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "0102"
+   }
+  },
+  {
+   "input": "AQJ",
+   "forgiving": {
+    "hex": "0102"
+   },
+   "forgivingUrl": {
+    "hex": "0102"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "A",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "A===",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "AA==AA",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "AA == ",
+   "forgiving": {
+    "hex": "00"
+   },
+   "forgivingUrl": {
+    "hex": "00"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": " A A A A ",
+   "forgiving": {
+    "hex": "000000"
+   },
+   "forgivingUrl": {
+    "hex": "000000"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "\tQUJD\n",
+   "forgiving": {
+    "hex": "414243"
+   },
+   "forgivingUrl": {
+    "hex": "414243"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "QUJD\r\nREVG",
+   "forgiving": {
+    "hex": "414243444546"
+   },
+   "forgivingUrl": {
+    "hex": "414243444546"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "QU JD",
+   "forgiving": {
+    "hex": "414243"
+   },
+   "forgivingUrl": {
+    "hex": "414243"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "QUJD=",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "QUJDRA",
+   "forgiving": {
+    "hex": "41424344"
+   },
+   "forgivingUrl": {
+    "hex": "41424344"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "41424344"
+   }
+  },
+  {
+   "input": "QUJDRA==",
+   "forgiving": {
+    "hex": "41424344"
+   },
+   "forgivingUrl": {
+    "hex": "41424344"
+   },
+   "canonical": {
+    "hex": "41424344"
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "_-8",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "hex": "ffef"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "ffef"
+   }
+  },
+  {
+   "input": "+/8",
+   "forgiving": {
+    "hex": "fbff"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "+/8=",
+   "forgiving": {
+    "hex": "fbff"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "hex": "fbff"
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "_-8=",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "hex": "ffef"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "-_8",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "hex": "fbff"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "fbff"
+   }
+  },
+  {
+   "input": "aGVsbG8gd29ybGQ",
+   "forgiving": {
+    "hex": "68656c6c6f20776f726c64"
+   },
+   "forgivingUrl": {
+    "hex": "68656c6c6f20776f726c64"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "68656c6c6f20776f726c64"
+   }
+  },
+  {
+   "input": "aGVsbG8gd29ybGQ=",
+   "forgiving": {
+    "hex": "68656c6c6f20776f726c64"
+   },
+   "forgivingUrl": {
+    "hex": "68656c6c6f20776f726c64"
+   },
+   "canonical": {
+    "hex": "68656c6c6f20776f726c64"
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "aGVsbG8\fgd29ybGQ=",
+   "forgiving": {
+    "hex": "68656c6c6f20776f726c64"
+   },
+   "forgivingUrl": {
+    "hex": "68656c6c6f20776f726c64"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "aGVsbG8 gd29ybGQ=",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "////",
+   "forgiving": {
+    "hex": "ffffff"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "hex": "ffffff"
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "____",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "hex": "ffffff"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "hex": "ffffff"
+   }
+  },
+  {
+   "input": "AB=C",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "=",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  },
+  {
+   "input": "==",
+   "forgiving": {
+    "error": "SyntaxError"
+   },
+   "forgivingUrl": {
+    "error": "SyntaxError"
+   },
+   "canonical": {
+    "null": true
+   },
+   "canonicalUrl": {
+    "null": true
+   }
+  }
+ ],
+ "hex": [
+  {
+   "input": "",
+   "decoded": {
+    "hex": ""
+   }
+  },
+  {
+   "input": "00",
+   "decoded": {
+    "hex": "00"
+   }
+  },
+  {
+   "input": "ff",
+   "decoded": {
+    "hex": "ff"
+   }
+  },
+  {
+   "input": "FF",
+   "decoded": {
+    "hex": "ff"
+   }
+  },
+  {
+   "input": "aBcD",
+   "decoded": {
+    "hex": "abcd"
+   }
+  },
+  {
+   "input": "abc",
+   "decoded": {
+    "error": "SyntaxError"
+   }
+  },
+  {
+   "input": "zz",
+   "decoded": {
+    "error": "SyntaxError"
+   }
+  },
+  {
+   "input": "0x00",
+   "decoded": {
+    "error": "SyntaxError"
+   }
+  },
+  {
+   "input": "00 ",
+   "decoded": {
+    "error": "SyntaxError"
+   }
+  },
+  {
+   "input": "0123456789abcdef",
+   "decoded": {
+    "hex": "0123456789abcdef"
+   }
+  }
+ ],
+ "encode": [
+  {
+   "hex": "",
+   "base64": "",
+   "base64url": "",
+   "encodeHex": ""
+  },
+  {
+   "hex": "00",
+   "base64": "AA==",
+   "base64url": "AA",
+   "encodeHex": "00"
+  },
+  {
+   "hex": "ff",
+   "base64": "/w==",
+   "base64url": "_w",
+   "encodeHex": "ff"
+  },
+  {
+   "hex": "fbff",
+   "base64": "+/8=",
+   "base64url": "-_8",
+   "encodeHex": "fbff"
+  },
+  {
+   "hex": "fbffbf",
+   "base64": "+/+/",
+   "base64url": "-_-_",
+   "encodeHex": "fbffbf"
+  },
+  {
+   "hex": "00010203fbfffe",
+   "base64": "AAECA/v//g==",
+   "base64url": "AAECA_v__g",
+   "encodeHex": "00010203fbfffe"
+  },
+  {
+   "hex": "68656c6c6f20776f726c64",
+   "base64": "aGVsbG8gd29ybGQ=",
+   "base64url": "aGVsbG8gd29ybGQ",
+   "encodeHex": "68656c6c6f20776f726c64"
+  }
+ ]
+}

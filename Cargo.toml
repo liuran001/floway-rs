@@ -13,6 +13,7 @@ floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
 floway-gateway-repo = { path = "crates/gateway/repo" }
 floway-gateway-runtime = { path = "crates/gateway/runtime" }
 floway-platform = { path = "crates/libs/platform" }
+floway-json = { path = "crates/libs/json" }
 floway-poly-hash = { path = "crates/libs/poly-hash" }
 
 anyhow = "1.0.105"
@@ -24,8 +25,11 @@ flate2 = "1.1.11"
 hmac = "0.13.0"
 http = "1.6.0"
 num-bigint = "0.5.1"
+ryu-js = "1.0.4"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+# preserve_order: object keys keep source order. arbitrary_precision: every
+# number keeps its source token, as Floway's parseJSONWithRawNumbers does.
+serde_json = { version = "1.0.157", features = ["preserve_order", "arbitrary_precision"] }
 sha2 = "0.11.3"
 thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs"] }
