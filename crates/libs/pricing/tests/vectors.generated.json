@@ -1,0 +1,2123 @@
+{
+ "source": "Floway 539572c0588fa511004fe686edc30cc32fccc6ea libs/pricing",
+ "metrics": [
+  "input_tokens",
+  "input_cache_read_tokens",
+  "input_cache_write_tokens",
+  "input_cache_write_1h_tokens",
+  "input_image_tokens",
+  "input_audio_tokens",
+  "input_audio_seconds",
+  "output_tokens",
+  "output_image_tokens",
+  "rerank_searches"
+ ],
+ "decimals": [
+  {
+   "value": "0",
+   "parse": {
+    "ok": "0"
+   },
+   "nonNegative": {
+    "ok": "0"
+   },
+   "isZero": {
+    "ok": true
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "-0",
+   "parse": {
+    "ok": "0"
+   },
+   "nonNegative": {
+    "ok": "0"
+   },
+   "isZero": {
+    "ok": true
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "+0",
+   "parse": {
+    "ok": "0"
+   },
+   "nonNegative": {
+    "ok": "0"
+   },
+   "isZero": {
+    "ok": true
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "0.0",
+   "parse": {
+    "ok": "0"
+   },
+   "nonNegative": {
+    "ok": "0"
+   },
+   "isZero": {
+    "ok": true
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "-0.00",
+   "parse": {
+    "ok": "0"
+   },
+   "nonNegative": {
+    "ok": "0"
+   },
+   "isZero": {
+    "ok": true
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "00",
+   "parse": {
+    "ok": "0"
+   },
+   "nonNegative": {
+    "ok": "0"
+   },
+   "isZero": {
+    "ok": true
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "007",
+   "parse": {
+    "ok": "7"
+   },
+   "nonNegative": {
+    "ok": "7"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "7"
+   }
+  },
+  {
+   "value": "1",
+   "parse": {
+    "ok": "1"
+   },
+   "nonNegative": {
+    "ok": "1"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1"
+   }
+  },
+  {
+   "value": "+1",
+   "parse": {
+    "ok": "1"
+   },
+   "nonNegative": {
+    "ok": "1"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1"
+   }
+  },
+  {
+   "value": "-1",
+   "parse": {
+    "ok": "-1"
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal must be non-negative: \"-1\""
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "-1"
+   }
+  },
+  {
+   "value": "1.50",
+   "parse": {
+    "ok": "1.5"
+   },
+   "nonNegative": {
+    "ok": "1.5"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1.5"
+   }
+  },
+  {
+   "value": "0.000001",
+   "parse": {
+    "ok": "0.000001"
+   },
+   "nonNegative": {
+    "ok": "0.000001"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "0.000001"
+   }
+  },
+  {
+   "value": "1e-6",
+   "parse": {
+    "ok": "0.000001"
+   },
+   "nonNegative": {
+    "ok": "0.000001"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "0.000001"
+   }
+  },
+  {
+   "value": "1E6",
+   "parse": {
+    "ok": "1000000"
+   },
+   "nonNegative": {
+    "ok": "1000000"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1000000"
+   }
+  },
+  {
+   "value": "1e+6",
+   "parse": {
+    "ok": "1000000"
+   },
+   "nonNegative": {
+    "ok": "1000000"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1000000"
+   }
+  },
+  {
+   "value": "2.5e3",
+   "parse": {
+    "ok": "2500"
+   },
+   "nonNegative": {
+    "ok": "2500"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "2500"
+   }
+  },
+  {
+   "value": "2.5e-3",
+   "parse": {
+    "ok": "0.0025"
+   },
+   "nonNegative": {
+    "ok": "0.0025"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "0.0025"
+   }
+  },
+  {
+   "value": "123.456",
+   "parse": {
+    "ok": "123.456"
+   },
+   "nonNegative": {
+    "ok": "123.456"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "123.456"
+   }
+  },
+  {
+   "value": "-123.456",
+   "parse": {
+    "ok": "-123.456"
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal must be non-negative: \"-123.456\""
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "-123.456"
+   }
+  },
+  {
+   "value": "1e400",
+   "parse": {
+    "error": "RangeError: decimal exceeds the supported 400-digit integer or 400-digit scale: \"1e400\""
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal exceeds the supported 400-digit integer or 400-digit scale: \"1e400\""
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "Infinity"
+   }
+  },
+  {
+   "value": "1e401",
+   "parse": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"1e401\""
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"1e401\""
+   },
+   "isZero": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"1e401\""
+   },
+   "toNumber": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"1e401\""
+   }
+  },
+  {
+   "value": "1e-400",
+   "parse": {
+    "ok": "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "nonNegative": {
+    "ok": "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "1e-401",
+   "parse": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"1e-401\""
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"1e-401\""
+   },
+   "isZero": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"1e-401\""
+   },
+   "toNumber": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"1e-401\""
+   }
+  },
+  {
+   "value": "",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string of at most 512 characters: \"\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string of at most 512 characters: \"\""
+   },
+   "isZero": {
+    "error": "TypeError: decimal must be a decimal string of at most 2048 characters: \"\""
+   },
+   "toNumber": {
+    "error": "TypeError: decimal must be a decimal string of at most 2048 characters: \"\""
+   }
+  },
+  {
+   "value": " 1",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string: \" 1\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string: \" 1\""
+   },
+   "isZero": {
+    "error": "TypeError: decimal must be a decimal string: \" 1\""
+   },
+   "toNumber": {
+    "error": "TypeError: decimal must be a decimal string: \" 1\""
+   }
+  },
+  {
+   "value": "1.",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string: \"1.\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string: \"1.\""
+   },
+   "isZero": {
+    "error": "TypeError: decimal must be a decimal string: \"1.\""
+   },
+   "toNumber": {
+    "error": "TypeError: decimal must be a decimal string: \"1.\""
+   }
+  },
+  {
+   "value": ".5",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string: \".5\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string: \".5\""
+   },
+   "isZero": {
+    "error": "TypeError: decimal must be a decimal string: \".5\""
+   },
+   "toNumber": {
+    "error": "TypeError: decimal must be a decimal string: \".5\""
+   }
+  },
+  {
+   "value": "abc",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string: \"abc\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string: \"abc\""
+   },
+   "isZero": {
+    "error": "TypeError: decimal must be a decimal string: \"abc\""
+   },
+   "toNumber": {
+    "error": "TypeError: decimal must be a decimal string: \"abc\""
+   }
+  },
+  {
+   "value": "1e",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string: \"1e\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string: \"1e\""
+   },
+   "isZero": {
+    "error": "TypeError: decimal must be a decimal string: \"1e\""
+   },
+   "toNumber": {
+    "error": "TypeError: decimal must be a decimal string: \"1e\""
+   }
+  },
+  {
+   "value": "0x10",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string: \"0x10\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string: \"0x10\""
+   },
+   "isZero": {
+    "error": "TypeError: decimal must be a decimal string: \"0x10\""
+   },
+   "toNumber": {
+    "error": "TypeError: decimal must be a decimal string: \"0x10\""
+   }
+  },
+  {
+   "value": "1_000",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string: \"1_000\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string: \"1_000\""
+   },
+   "isZero": {
+    "error": "TypeError: decimal must be a decimal string: \"1_000\""
+   },
+   "toNumber": {
+    "error": "TypeError: decimal must be a decimal string: \"1_000\""
+   }
+  },
+  {
+   "value": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "parse": {
+    "ok": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "nonNegative": {
+    "ok": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "Infinity"
+   }
+  },
+  {
+   "value": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "parse": {
+    "error": "RangeError: decimal exceeds the supported 400-digit integer or 400-digit scale: \"10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\""
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal exceeds the supported 400-digit integer or 400-digit scale: \"10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\""
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "Infinity"
+   }
+  },
+  {
+   "value": "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+   "parse": {
+    "ok": "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "nonNegative": {
+    "ok": "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+   "parse": {
+    "error": "RangeError: decimal exceeds the supported 400-digit integer or 400-digit scale: \"0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001\""
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal exceeds the supported 400-digit integer or 400-digit scale: \"0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001\""
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+   "parse": {
+    "ok": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"
+   },
+   "nonNegative": {
+    "ok": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1e+100"
+   }
+  },
+  {
+   "value": "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+   "parse": {
+    "error": "RangeError: decimal must have at most 100 significant digits: \"99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\""
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal must have at most 100 significant digits: \"99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\""
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1e+101"
+   }
+  },
+  {
+   "value": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999000",
+   "parse": {
+    "ok": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999000"
+   },
+   "nonNegative": {
+    "ok": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999000"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1e+103"
+   }
+  },
+  {
+   "value": "1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+   "parse": {
+    "ok": "1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "nonNegative": {
+    "ok": "1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "1"
+   }
+  },
+  {
+   "value": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+   "parse": {
+    "error": "TypeError: decimal must be a decimal string of at most 512 characters: \"111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\""
+   },
+   "nonNegative": {
+    "error": "TypeError: decimal must be a decimal string of at most 512 characters: \"111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\""
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "Infinity"
+   }
+  },
+  {
+   "value": "0e999",
+   "parse": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"0e999\""
+   },
+   "nonNegative": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"0e999\""
+   },
+   "isZero": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"0e999\""
+   },
+   "toNumber": {
+    "error": "RangeError: decimal exponent must be between -400 and 400: \"0e999\""
+   }
+  },
+  {
+   "value": "0e400",
+   "parse": {
+    "ok": "0"
+   },
+   "nonNegative": {
+    "ok": "0"
+   },
+   "isZero": {
+    "ok": true
+   },
+   "toNumber": {
+    "ok": "0"
+   }
+  },
+  {
+   "value": "1.0000000000e2",
+   "parse": {
+    "ok": "100"
+   },
+   "nonNegative": {
+    "ok": "100"
+   },
+   "isZero": {
+    "ok": false
+   },
+   "toNumber": {
+    "ok": "100"
+   }
+  }
+ ],
+ "arithmetic": [
+  {
+   "a": "0",
+   "b": "0",
+   "add": {
+    "ok": "0"
+   },
+   "multiply": {
+    "ok": "0"
+   },
+   "divide": {
+    "error": "RangeError: decimal divisor must not be zero"
+   }
+  },
+  {
+   "a": "-0",
+   "b": "0",
+   "add": {
+    "ok": "0"
+   },
+   "multiply": {
+    "ok": "0"
+   },
+   "divide": {
+    "error": "RangeError: decimal divisor must not be zero"
+   }
+  },
+  {
+   "a": "0",
+   "b": "-0",
+   "add": {
+    "ok": "0"
+   },
+   "multiply": {
+    "ok": "0"
+   },
+   "divide": {
+    "error": "RangeError: decimal divisor must not be zero"
+   }
+  },
+  {
+   "a": "-0",
+   "b": "-0",
+   "add": {
+    "ok": "0"
+   },
+   "multiply": {
+    "ok": "0"
+   },
+   "divide": {
+    "error": "RangeError: decimal divisor must not be zero"
+   }
+  },
+  {
+   "a": "1",
+   "b": "-1",
+   "add": {
+    "ok": "0"
+   },
+   "multiply": {
+    "ok": "-1"
+   },
+   "divide": {
+    "ok": "-1"
+   }
+  },
+  {
+   "a": "-1",
+   "b": "1",
+   "add": {
+    "ok": "0"
+   },
+   "multiply": {
+    "ok": "-1"
+   },
+   "divide": {
+    "ok": "-1"
+   }
+  },
+  {
+   "a": "0.1",
+   "b": "0.2",
+   "add": {
+    "ok": "0.3"
+   },
+   "multiply": {
+    "ok": "0.02"
+   },
+   "divide": {
+    "ok": "0.5"
+   }
+  },
+  {
+   "a": "1.5",
+   "b": "2.25",
+   "add": {
+    "ok": "3.75"
+   },
+   "multiply": {
+    "ok": "3.375"
+   },
+   "divide": {
+    "ok": "0.6666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666667"
+   }
+  },
+  {
+   "a": "-2.5",
+   "b": "0.5",
+   "add": {
+    "ok": "-2"
+   },
+   "multiply": {
+    "ok": "-1.25"
+   },
+   "divide": {
+    "ok": "-5"
+   }
+  },
+  {
+   "a": "1000000",
+   "b": "0.000001",
+   "add": {
+    "ok": "1000000.000001"
+   },
+   "multiply": {
+    "ok": "1"
+   },
+   "divide": {
+    "ok": "1000000000000"
+   }
+  },
+  {
+   "a": "3",
+   "b": "7",
+   "add": {
+    "ok": "10"
+   },
+   "multiply": {
+    "ok": "21"
+   },
+   "divide": {
+    "ok": "0.4285714285714285714285714285714285714285714285714285714285714285714285714285714285714285714285714286"
+   }
+  },
+  {
+   "a": "2",
+   "b": "3",
+   "add": {
+    "ok": "5"
+   },
+   "multiply": {
+    "ok": "6"
+   },
+   "divide": {
+    "ok": "0.6666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666667"
+   }
+  },
+  {
+   "a": "1",
+   "b": "3",
+   "add": {
+    "ok": "4"
+   },
+   "multiply": {
+    "ok": "3"
+   },
+   "divide": {
+    "ok": "0.3333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+   }
+  },
+  {
+   "a": "-1",
+   "b": "3",
+   "add": {
+    "ok": "2"
+   },
+   "multiply": {
+    "ok": "-3"
+   },
+   "divide": {
+    "ok": "-0.3333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333"
+   }
+  },
+  {
+   "a": "10",
+   "b": "4",
+   "add": {
+    "ok": "14"
+   },
+   "multiply": {
+    "ok": "40"
+   },
+   "divide": {
+    "ok": "2.5"
+   }
+  },
+  {
+   "a": "0.00000015",
+   "b": "1000000",
+   "add": {
+    "ok": "1000000.00000015"
+   },
+   "multiply": {
+    "ok": "0.15"
+   },
+   "divide": {
+    "ok": "0.00000000000015"
+   }
+  },
+  {
+   "a": "2.5",
+   "b": "1000000",
+   "add": {
+    "ok": "1000002.5"
+   },
+   "multiply": {
+    "ok": "2500000"
+   },
+   "divide": {
+    "ok": "0.0000025"
+   }
+  },
+  {
+   "a": "1",
+   "b": "7",
+   "add": {
+    "ok": "8"
+   },
+   "multiply": {
+    "ok": "7"
+   },
+   "divide": {
+    "ok": "0.1428571428571428571428571428571428571428571428571428571428571428571428571428571428571428571428571429"
+   }
+  },
+  {
+   "a": "2",
+   "b": "7",
+   "add": {
+    "ok": "9"
+   },
+   "multiply": {
+    "ok": "14"
+   },
+   "divide": {
+    "ok": "0.2857142857142857142857142857142857142857142857142857142857142857142857142857142857142857142857142857"
+   }
+  },
+  {
+   "a": "5",
+   "b": "9",
+   "add": {
+    "ok": "14"
+   },
+   "multiply": {
+    "ok": "45"
+   },
+   "divide": {
+    "ok": "0.5555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555556"
+   }
+  },
+  {
+   "a": "-5",
+   "b": "9",
+   "add": {
+    "ok": "4"
+   },
+   "multiply": {
+    "ok": "-45"
+   },
+   "divide": {
+    "ok": "-0.5555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555556"
+   }
+  },
+  {
+   "a": "1",
+   "b": "6",
+   "add": {
+    "ok": "7"
+   },
+   "multiply": {
+    "ok": "6"
+   },
+   "divide": {
+    "ok": "0.1666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666667"
+   }
+  },
+  {
+   "a": "123456789.987654321",
+   "b": "0.003",
+   "add": {
+    "ok": "123456789.990654321"
+   },
+   "multiply": {
+    "ok": "370370.369962962963"
+   },
+   "divide": {
+    "ok": "41152263329.218107"
+   }
+  },
+  {
+   "a": "1",
+   "b": "1e-400",
+   "add": {
+    "ok": "1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "multiply": {
+    "ok": "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "divide": {
+    "ok": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  {
+   "a": "0",
+   "b": "5",
+   "add": {
+    "ok": "5"
+   },
+   "multiply": {
+    "ok": "0"
+   },
+   "divide": {
+    "ok": "0"
+   }
+  },
+  {
+   "a": "-0",
+   "b": "5",
+   "add": {
+    "ok": "5"
+   },
+   "multiply": {
+    "ok": "0"
+   },
+   "divide": {
+    "ok": "0"
+   }
+  }
+ ],
+ "tiers": [
+  {
+   "tier": null,
+   "billable": null
+  },
+  {
+   "tier": null,
+   "billable": null
+  },
+  {
+   "tier": "",
+   "billable": null
+  },
+  {
+   "tier": "  ",
+   "billable": null
+  },
+  {
+   "tier": "default",
+   "billable": null
+  },
+  {
+   "tier": "DEFAULT",
+   "billable": null
+  },
+  {
+   "tier": " Standard ",
+   "billable": null
+  },
+  {
+   "tier": "standard",
+   "billable": null
+  },
+  {
+   "tier": "priority",
+   "billable": "priority"
+  },
+  {
+   "tier": "flex",
+   "billable": "flex"
+  },
+  {
+   "tier": " priority ",
+   "billable": " priority "
+  },
+  {
+   "tier": "Priority",
+   "billable": "Priority"
+  }
+ ],
+ "selectors": [
+  {
+   "selector": null,
+   "key": {
+    "ok": "{}"
+   }
+  },
+  {
+   "selector": {},
+   "key": {
+    "ok": "{}"
+   }
+  },
+  {
+   "selector": {
+    "serviceTier": "priority"
+   },
+   "key": {
+    "ok": "{\"serviceTier\":\"priority\"}"
+   }
+  },
+  {
+   "selector": {
+    "serviceTier": ""
+   },
+   "key": {
+    "error": "RangeError: pricing selector serviceTier must be a non-empty string"
+   }
+  },
+  {
+   "selector": {
+    "serviceTier": 3
+   },
+   "key": {
+    "error": "RangeError: pricing selector serviceTier must be a non-empty string"
+   }
+  },
+  {
+   "selector": {
+    "inputTokens": {
+     "operator": "gt",
+     "value": 200000
+    }
+   },
+   "key": {
+    "ok": "{\"inputTokens\":{\"operator\":\"gt\",\"value\":200000}}"
+   }
+  },
+  {
+   "selector": {
+    "serviceTier": "flex",
+    "inputTokens": {
+     "value": 128000,
+     "operator": "gte"
+    }
+   },
+   "key": {
+    "ok": "{\"inputTokens\":{\"operator\":\"gte\",\"value\":128000},\"serviceTier\":\"flex\"}"
+   }
+  },
+  {
+   "selector": {
+    "inputTokens": {
+     "operator": "lt",
+     "value": 1
+    }
+   },
+   "key": {
+    "error": "RangeError: pricing selector inputTokens.operator must be \"gt\" or \"gte\""
+   }
+  },
+  {
+   "selector": {
+    "inputTokens": {
+     "operator": "gt",
+     "value": 0
+    }
+   },
+   "key": {
+    "error": "RangeError: pricing selector inputTokens.value must be a positive safe integer"
+   }
+  },
+  {
+   "selector": {
+    "inputTokens": {
+     "operator": "gt",
+     "value": 1.5
+    }
+   },
+   "key": {
+    "error": "RangeError: pricing selector inputTokens.value must be a positive safe integer"
+   }
+  },
+  {
+   "selector": {
+    "inputTokens": {
+     "operator": "gt",
+     "value": 9007199254740992
+    }
+   },
+   "key": {
+    "error": "RangeError: pricing selector inputTokens.value must be a positive safe integer"
+   }
+  },
+  {
+   "selector": {
+    "inputTokens": {
+     "operator": "gt",
+     "value": 1,
+     "extra": true
+    }
+   },
+   "key": {
+    "error": "RangeError: pricing selector inputTokens has unknown fields: extra"
+   }
+  },
+  {
+   "selector": {
+    "inputTokens": "gt"
+   },
+   "key": {
+    "error": "TypeError: pricing selector inputTokens must be a threshold object"
+   }
+  },
+  {
+   "selector": {
+    "inputTokens": [
+     1
+    ]
+   },
+   "key": {
+    "error": "TypeError: pricing selector inputTokens must be a threshold object"
+   }
+  },
+  {
+   "selector": {
+    "region": "us"
+   },
+   "key": {
+    "error": "RangeError: unknown pricing selector axis: region"
+   }
+  }
+ ],
+ "selectorKeys": [
+  {
+   "key": "{}",
+   "parsed": {
+    "ok": {}
+   }
+  },
+  {
+   "key": "{\"serviceTier\":\"priority\"}",
+   "parsed": {
+    "ok": {
+     "serviceTier": "priority"
+    }
+   }
+  },
+  {
+   "key": "{\"inputTokens\":{\"operator\":\"gt\",\"value\":200000}}",
+   "parsed": {
+    "ok": {
+     "inputTokens": {
+      "operator": "gt",
+      "value": 200000
+     }
+    }
+   }
+  },
+  {
+   "key": "{\"inputTokens\":{\"value\":200000,\"operator\":\"gt\"}}",
+   "parsed": {
+    "error": "Error: pricing selector key is not canonical"
+   }
+  },
+  {
+   "key": "{\"serviceTier\":\"priority\",\"inputTokens\":{\"operator\":\"gt\",\"value\":1}}",
+   "parsed": {
+    "error": "Error: pricing selector key is not canonical"
+   }
+  },
+  {
+   "key": "{\"inputTokens\":{\"operator\":\"gt\",\"value\":1},\"serviceTier\":\"priority\"}",
+   "parsed": {
+    "ok": {
+     "inputTokens": {
+      "operator": "gt",
+      "value": 1
+     },
+     "serviceTier": "priority"
+    }
+   }
+  },
+  {
+   "key": "[]",
+   "parsed": {
+    "error": "TypeError: pricing selector key must encode an object"
+   }
+  },
+  {
+   "key": "null",
+   "parsed": {
+    "error": "TypeError: pricing selector key must encode an object"
+   }
+  },
+  {
+   "key": "{\"x\":1}",
+   "parsed": {
+    "error": "RangeError: unknown pricing selector axis: x"
+   }
+  }
+ ],
+ "catalogs": [
+  {
+   "name": "empty",
+   "catalog": {
+    "entries": []
+   },
+   "issues": [
+    {
+     "code": "empty-catalog",
+     "message": "model pricing must declare at least one entry"
+    }
+   ],
+   "priced": []
+  },
+  {
+   "name": "base",
+   "catalog": {
+    "entries": [
+     {
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    ]
+   },
+   "issues": [],
+   "priced": [
+    {
+     "context": {},
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "priority"
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "flex"
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 100
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 101
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 200000
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 200001
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "priority",
+      "inputTokens": 300000
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "flex",
+      "inputTokens": 101
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 1000000
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": null,
+      "inputTokens": 999999
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "tiered",
+   "catalog": {
+    "entries": [
+     {
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     },
+     {
+      "selector": {
+       "serviceTier": "priority"
+      },
+      "rates": {
+       "input_tokens": "0.000004",
+       "output_tokens": "0.000016"
+      }
+     },
+     {
+      "selector": {
+       "inputTokens": {
+        "operator": "gt",
+        "value": 200000
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000003",
+       "output_tokens": "0.000012"
+      }
+     },
+     {
+      "selector": {
+       "serviceTier": "priority",
+       "inputTokens": {
+        "operator": "gt",
+        "value": 200000
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000006",
+       "output_tokens": "0.000024"
+      }
+     },
+     {
+      "selector": {
+       "inputTokens": {
+        "operator": "gte",
+        "value": 1000000
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000005",
+       "output_tokens": "0.00002"
+      }
+     }
+    ]
+   },
+   "issues": [],
+   "priced": [
+    {
+     "context": {},
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "priority"
+     },
+     "priced": {
+      "selector": {
+       "serviceTier": "priority"
+      },
+      "rates": {
+       "input_tokens": "0.000004",
+       "output_tokens": "0.000016"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "flex"
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 100
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 101
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 200000
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 200001
+     },
+     "priced": {
+      "selector": {
+       "inputTokens": {
+        "operator": "gt",
+        "value": 200000
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000003",
+       "output_tokens": "0.000012"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "priority",
+      "inputTokens": 300000
+     },
+     "priced": {
+      "selector": {
+       "inputTokens": {
+        "operator": "gt",
+        "value": 200000
+       },
+       "serviceTier": "priority"
+      },
+      "rates": {
+       "input_tokens": "0.000006",
+       "output_tokens": "0.000024"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "flex",
+      "inputTokens": 101
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 1000000
+     },
+     "priced": {
+      "selector": {
+       "inputTokens": {
+        "operator": "gte",
+        "value": 1000000
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000005",
+       "output_tokens": "0.00002"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": null,
+      "inputTokens": 999999
+     },
+     "priced": {
+      "selector": {
+       "inputTokens": {
+        "operator": "gt",
+        "value": 200000
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000003",
+       "output_tokens": "0.000012"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "scopedOnly",
+   "catalog": {
+    "entries": [
+     {
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     },
+     {
+      "selector": {
+       "serviceTier": "flex",
+       "inputTokens": {
+        "operator": "gt",
+        "value": 100
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    ]
+   },
+   "issues": [],
+   "priced": [
+    {
+     "context": {},
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "priority"
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "flex"
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 100
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 101
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 200000
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 200001
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "priority",
+      "inputTokens": 300000
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": "flex",
+      "inputTokens": 101
+     },
+     "priced": {
+      "selector": {
+       "inputTokens": {
+        "operator": "gt",
+        "value": 100
+       },
+       "serviceTier": "flex"
+      },
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "inputTokens": 1000000
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    },
+    {
+     "context": {
+      "serviceTier": null,
+      "inputTokens": 999999
+     },
+     "priced": {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "invalid",
+   "catalog": {
+    "entries": [
+     {
+      "rates": {}
+     },
+     {
+      "rates": {
+       "input_tokens": "1.50"
+      }
+     },
+     {
+      "rates": {
+       "input_tokens": "-1"
+      }
+     },
+     {
+      "selector": {
+       "serviceTier": "default"
+      },
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     },
+     {
+      "selector": {
+       "region": "x"
+      },
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     },
+     {
+      "selector": {
+       "serviceTier": "priority"
+      },
+      "rates": {
+       "input_tokens": "1"
+      }
+     },
+     {
+      "selector": {
+       "serviceTier": "priority"
+      },
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     },
+     {
+      "selector": {
+       "inputTokens": {
+        "operator": "gt",
+        "value": 5
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     },
+     {
+      "selector": {
+       "serviceTier": "p",
+       "inputTokens": {
+        "operator": "gte",
+        "value": 5
+       }
+      },
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    ]
+   },
+   "issues": [
+    {
+     "code": "empty-rates",
+     "entryIndex": 0,
+     "message": "model pricing entry 0.rates must contain at least one rate"
+    },
+    {
+     "code": "invalid-rate",
+     "entryIndex": 1,
+     "metric": "input_tokens",
+     "message": "model pricing entry 1.rates.input_tokens must be canonical: \"1.5\""
+    },
+    {
+     "code": "invalid-rate",
+     "entryIndex": 2,
+     "metric": "input_tokens",
+     "message": "model pricing entry 2.rates.input_tokens must be non-negative: \"-1\""
+    },
+    {
+     "code": "invalid-selector",
+     "entryIndex": 3,
+     "message": "pricing selector serviceTier must not denote Base; omit the coordinate instead"
+    },
+    {
+     "code": "invalid-selector",
+     "entryIndex": 4,
+     "message": "unknown pricing selector axis: region"
+    },
+    {
+     "code": "base-count",
+     "entryIndexes": [
+      0,
+      1,
+      2
+     ],
+     "message": "model pricing must declare exactly one base entry"
+    },
+    {
+     "code": "duplicate-selector",
+     "selector": {},
+     "selectorKey": "{}",
+     "entryIndexes": [
+      0,
+      1,
+      2
+     ],
+     "message": "duplicate pricing entry selector: {}"
+    },
+    {
+     "code": "duplicate-selector",
+     "selector": {
+      "serviceTier": "priority"
+     },
+     "selectorKey": "{\"serviceTier\":\"priority\"}",
+     "entryIndexes": [
+      5,
+      6
+     ],
+     "message": "duplicate pricing entry selector: {\"serviceTier\":\"priority\"}"
+    },
+    {
+     "code": "threshold-operator-conflict",
+     "axisId": "inputTokens",
+     "value": 5,
+     "entryIndexes": [
+      7,
+      8
+     ],
+     "message": "conflicting pricing threshold operators for inputTokens at 5 in overlapping equality scopes"
+    }
+   ],
+   "priced": []
+  },
+  {
+   "name": "twoBases",
+   "catalog": {
+    "entries": [
+     {
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     },
+     {
+      "selector": {},
+      "rates": {
+       "input_tokens": "0.000002",
+       "output_tokens": "0.000008"
+      }
+     }
+    ]
+   },
+   "issues": [
+    {
+     "code": "base-count",
+     "entryIndexes": [
+      0,
+      1
+     ],
+     "message": "model pricing must declare exactly one base entry"
+    },
+    {
+     "code": "duplicate-selector",
+     "selector": {},
+     "selectorKey": "{}",
+     "entryIndexes": [
+      0,
+      1
+     ],
+     "message": "duplicate pricing entry selector: {}"
+    }
+   ],
+   "priced": []
+  }
+ ],
+ "nullPricing": [
+  {
+   "context": {},
+   "priced": {
+    "selector": {},
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "serviceTier": "priority"
+   },
+   "priced": {
+    "selector": {
+     "serviceTier": "priority"
+    },
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "serviceTier": "flex"
+   },
+   "priced": {
+    "selector": {
+     "serviceTier": "flex"
+    },
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "inputTokens": 100
+   },
+   "priced": {
+    "selector": {},
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "inputTokens": 101
+   },
+   "priced": {
+    "selector": {},
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "inputTokens": 200000
+   },
+   "priced": {
+    "selector": {},
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "inputTokens": 200001
+   },
+   "priced": {
+    "selector": {},
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "serviceTier": "priority",
+    "inputTokens": 300000
+   },
+   "priced": {
+    "selector": {
+     "serviceTier": "priority"
+    },
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "serviceTier": "flex",
+    "inputTokens": 101
+   },
+   "priced": {
+    "selector": {
+     "serviceTier": "flex"
+    },
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "inputTokens": 1000000
+   },
+   "priced": {
+    "selector": {},
+    "rates": null
+   }
+  },
+  {
+   "context": {
+    "serviceTier": null,
+    "inputTokens": 999999
+   },
+   "priced": {
+    "selector": {},
+    "rates": null
+   }
+  }
+ ],
+ "perMillion": {
+  "input_tokens": "0.0000025",
+  "output_tokens": "0.00001",
+  "input_cache_read_tokens": "0.0000003",
+  "input_audio_seconds": "0.0000001"
+ }
+}
