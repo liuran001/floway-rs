@@ -1,0 +1,66 @@
+//! The SQLite handle, configured like `createNodeSqliteDatabase` in
+//! `platforms/node/src/node-sqlite-database.ts` so the Rust binary and the Node
+//! target can take turns on the same database file.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context as _, anyhow};
+use rusqlite::Connection;
+use rusqlite::config::DbConfig;
+
+/// One connection shared by the whole process, as on the Node target. Work
+/// runs on the blocking pool so SQLite never stalls the async executor.
+#[derive(Clone, Debug)]
+pub struct SqlDatabase {
+    conn: Arc<Mutex<Connection>>,
+}
+
+impl SqlDatabase {
+    /// Opens (creating if absent) the database file. The parent directory must
+    /// already exist, matching `new DatabaseSync(path)`.
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        let conn = Connection::open(path).with_context(|| format!("open SQLite database {}", path.display()))?;
+        configure(&conn)?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
+    }
+
+    /// An in-memory database, for tests.
+    pub fn open_in_memory() -> anyhow::Result<Self> {
+        let conn = Connection::open_in_memory().context("open in-memory SQLite database")?;
+        configure(&conn)?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
+    }
+
+    /// Runs `f` with exclusive access to the connection on the blocking pool.
+    pub async fn call<T, F>(&self, f: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> anyhow::Result<T> + Send + 'static,
+    {
+        let conn = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let mut guard = conn.lock().map_err(|_| anyhow!("SQLite connection mutex poisoned"))?;
+            f(&mut guard)
+        })
+        .await
+        .context("SQLite task panicked or was cancelled")?
+    }
+}
+
+/// `node:sqlite` defaults: foreign keys enforced and double-quoted string
+/// literals rejected in both DML and DDL.
+/// <https://nodejs.org/api/sqlite.html#new-databasesyncpath-options>
+fn configure(conn: &Connection) -> anyhow::Result<()> {
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, false)
+        .context("disable DQS for DML")?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DDL, false)
+        .context("disable DQS for DDL")?;
+    conn.execute_batch("PRAGMA foreign_keys = ON")
+        .context("enable foreign keys")?;
+    Ok(())
+}

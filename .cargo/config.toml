@@ -1,0 +1,6 @@
+# The bundled SQLite must accept every statement Node's bundled SQLite accepts:
+# the migration corpus calls math functions (`pow` in 0074_upstream_hue.sql)
+# and the Node build also ships the percentile extension. Compile options of
+# Node's SQLite: `PRAGMA compile_options` under `node:sqlite`.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_PERCENTILE"

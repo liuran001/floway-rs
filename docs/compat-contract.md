@@ -1,0 +1,84 @@
+# Compatibility contract
+
+The `floway` binary replaces the Floway Node target (`platforms/node` in the
+Floway repository) in place: stop the Node server, start the binary with the
+same environment and data directory, and every client, credential and stored
+record keeps working. Starting the Node server again on the same data is the
+rollback.
+
+Every row below is a compatibility requirement. "Verified by" names the check
+that enforces it; a row marked _pending_ has no check yet and must gain one
+before the cutover.
+
+## Process
+
+| Surface | Requirement | Verified by |
+|---|---|---|
+| `PORT` | Default `8788`; surrounding whitespace ignored; empty means any free port. | `config::tests` |
+| `HOST` | Default `127.0.0.1`. | `config::tests` |
+| `FLOWAY_DB_PATH` | Default `./data/floway.db`; parent directory must exist (it does once the files dir is created). | `config::tests` |
+| `FLOWAY_FILES_DIR` | Default `./data/files`; created recursively at startup. | `config::tests` |
+| `FLOWAY_MIGRATIONS_DIR` | Unset: the corpus compiled into the binary. Set: read `*.sql` from that directory. | `migrations::tests` |
+| `FLOWAY_WEB_DIST_DIR` | Unset: the dashboard compiled into the binary. Set: serve from that directory. | `static_web::tests` |
+| `NODE_ENV`, `ADMIN_KEY` | `NODE_ENV=production` without a non-empty `ADMIN_KEY` refuses to start. | `config::tests` |
+| `RUNTIME_LOCATION` | Upper-cased, default `LOCAL`; names the scheduled-maintenance location. | `config::tests` |
+| `OAUTH_ALLOW_SIGNUP`, `OAUTH_DEFAULT_GROUP`, `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_ORIGIN` | Same names, defaults and parsing as the control plane. | _pending_ (control plane) |
+| Signals | SIGINT exits 130, SIGTERM exits 143, immediately (in-flight requests are not drained, as on Node). | _pending_ |
+| Startup log | `Floway listening on http://localhost:<port>` on stdout. | manual |
+
+The Node server image sets `FLOWAY_MIGRATIONS_DIR=/app/gateway/repo/migrations`
+and `FLOWAY_WEB_DIST_DIR=/app/web/app/dist/client` as image `ENV`. Those paths
+do not exist next to the binary; an operator who copied them into their own
+environment must drop them, and the binary refuses to start while
+`FLOWAY_MIGRATIONS_DIR` names a missing directory.
+
+## Database
+
+| Surface | Requirement | Verified by |
+|---|---|---|
+| Migration corpus | The `*.sql` files of `gateway/repo/migrations` at the synced Floway commit, byte for byte as committed. | `build.rs` blob-hash check |
+| Migration ledger | `_migrations(name TEXT PRIMARY KEY)`, one row per applied filename; files applied in filename order, each in its own transaction. | `migrations::tests`, cross-migration check |
+| Schema result | A fresh database migrated by the binary equals one migrated by the Node target: identical `sqlite_master`, ledger and seed rows (only migration-time timestamps differ). | cross-migration check (2026-12-21, Floway `6b60af7`) |
+| Takeover | The binary on a Node-migrated database applies nothing; the Node target on a binary-migrated database applies nothing. | cross-migration check |
+| SQLite dialect | Accepts every statement Node's bundled SQLite accepts: math functions and the percentile extension are compiled in (`.cargo/config.toml`). | full-corpus migration test |
+| Connection settings | `foreign_keys=ON`; double-quoted string literals rejected in DML and DDL; journal mode left at the file's setting. | `database.rs` |
+| No binary-only migrations | Until the Node target is retired, the binary adds no migration of its own, so a rollback always finds a schema the Node target knows. | review |
+
+## Files
+
+| Surface | Requirement | Verified by |
+|---|---|---|
+| File store keys | Same key → path mapping under `FLOWAY_FILES_DIR`. | _pending_ (P2) |
+| Dump bodies | Same gzip layout and descriptors as `gateway/dump`. | _pending_ (P5) |
+| Responses item blobs, spilled files | Same paths (`<root><apiKeyHash>/<itemScopeHash>/<sha256>-<suffix>.<ext>`). | _pending_ (P3) |
+| Image cache | Same cache key (`imgwebp:<sha256>:<WxH or orig>:webp:q<quality>`) and WebP output. | _pending_ (P7) |
+
+## Credentials and derived secrets
+
+| Surface | Requirement | Verified by |
+|---|---|---|
+| Passwords | PBKDF2-SHA256 (`pbkdf2-sha256` scheme) plus legacy bcrypt and argon2id verification. | _pending_ (P7) |
+| Sessions, API keys | Same token formats and hashes. | _pending_ (P3) |
+| `serverSecret` subkeys | HKDF-SHA256, salt `floway:server-secret:v1`, info `floway:server-secret:subkey:v1:<domain>` for `affinity`, `responses-content`, `sidecar`. | _pending_ (P3) |
+| poly-hash | Bit-identical output of `libs/poly-hash`. | _pending_ (P2, golden vectors) |
+| TOTP, recovery codes, passkeys | Secrets, hashes and the CBOR credential encoding read and written as today. | _pending_ (P7) |
+
+## HTTP
+
+| Surface | Requirement | Verified by |
+|---|---|---|
+| Gateway paths | `GATEWAY_PATH_PREFIXES` / `GATEWAY_EXACT_PATHS` route to the gateway (404s included); other GET/HEAD requests are dashboard assets or the SPA fallback. | `gateway_paths::tests`, `static_web::tests` |
+| Dashboard assets | `/assets/*` immutable for a year, everything else `no-cache`; br/gzip negotiation per `negotiateContentEncoding`; `_headers`/`_redirects` never served; `/LICENSE` served. | `static_web::tests` |
+| Data-plane routes | Every path of `PUBLIC_DATA_PLANE_ROUTES` with the same protocol behavior, upstream status/header passthrough and error envelopes. | _pending_ (parity harness) |
+| Control-plane routes | Same paths, methods, request validation and JSON response shapes the dashboard consumes. | _pending_ (parity harness) |
+| `GET /api/health` | `{"status":"ok","service":"floway"}`. | `control-plane` tests |
+| `GET /favicon.ico` | Empty 204. | `control-plane` tests |
+
+## Intentional departures
+
+| Surface | Node target | Binary | Why it is safe |
+|---|---|---|---|
+| Embedded asset validators | Weak ETag from size and mtime, plus `Last-Modified`. | Weak ETag from size and content hash, no `Last-Modified`. | Embedded files have no mtime; browsers revalidate with `If-None-Match`. |
+| Missing dashboard bundle | 503 text names `pnpm run build:web`. | 503 text names the binary. | Human-readable only. |
+| Plugins | Plugin runtime, SDK tarballs and plugin routes. | Removed. | Product decision (2026-12-21). |
+| Cloudflare target | Workers, D1, R2, KV, Durable Objects. | Not supported. | Product decision (2026-12-21). |

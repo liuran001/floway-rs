@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+      # rustup installs the toolchain pinned by rust-toolchain.toml on first use.
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+      # The dashboard is built from the pinned Floway commit with the Node.js
+      # release that commit's server image pins.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: floway/package.json
+      - name: Read the Node.js version from the Floway server image
+        id: node
+        run: |
+          version="$(sed -n 's/^ARG NODE_VERSION=//p' floway/docker/Dockerfile)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: pnpm
+          cache-dependency-path: floway/pnpm-lock.yaml
+      - name: Build dashboard
+        working-directory: floway
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter @floway-dev/web...
+          pnpm run build:web
+      - name: Set up cross toolchain
+        run: scripts/setup-linux-cross.sh
+      - name: Build binaries
+        run: scripts/build-linux.sh
+      - name: Upload x86_64 binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: floway-x86_64-unknown-linux-musl
+          path: target/x86_64-unknown-linux-musl/release/floway
+          if-no-files-found: error
+      - name: Upload aarch64 binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: floway-aarch64-unknown-linux-musl
+          path: target/aarch64-unknown-linux-musl/release/floway
+          if-no-files-found: error

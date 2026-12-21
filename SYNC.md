@@ -1,0 +1,22 @@
+# Floway sync ledger
+
+This repository ports the Floway TypeScript server to Rust while the
+TypeScript server keeps evolving. The `floway` submodule pins the Floway commit
+the Rust code is synced to; every server change Floway gains after that commit
+must be ported before the submodule moves past it.
+
+## Procedure
+
+1. `git -C floway fetch origin && git -C floway log --oneline <pinned>..origin/main`
+2. For each commit, read its diff and classify it:
+   - **server**: touches `gateway/`, `libs/`, `upstreams/*/{shared,runtime,control-plane}`, or `platforms/node` — port it;
+   - **migration**: adds a file under `gateway/repo/migrations` — embedded automatically once the submodule moves; port any code that reads the new schema;
+   - **web**: touches `web/` or `upstreams/*/web` only — nothing to port; the dashboard is rebuilt from the submodule;
+   - **dropped**: touches only `platforms/cloudflare`, `gateway/plugins`, `tools/plugin-sdk`, or CI of the TypeScript repo — record it, port nothing.
+3. Move the submodule to the last ported commit and append a row below.
+
+## Ledger
+
+| Synced to | Date | Ported | Notes |
+|---|---|---|---|
+| `6b60af758d027a5e37966d99d2bb7cecad715e24` | 2026-12-21 | baseline | Rewrite starts from this commit. |
