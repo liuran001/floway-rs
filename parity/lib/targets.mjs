@@ -47,26 +47,32 @@ export const startTarget = async ({ kind, dataDir, port, config }) => {
     HOST: '127.0.0.1',
     ADMIN_KEY,
     RUNTIME_LOCATION: 'LOCAL',
+    ...config.extraEnv,
   };
   let command;
   let args;
   let cwd;
-  if (kind === 'node') {
+  if (kind === 'node' || kind === 'node-bundled') {
     cwd = join(config.flowayTsDir, 'platforms/node');
     command = config.nodeExe;
-    args = [join(cwd, 'node_modules/tsx/dist/cli.mjs'), 'entry.ts'];
+    // `node-bundled` runs dist/entry.mjs exactly as the server image does
+    // (`pnpm --filter @floway-dev/platform-node run build` first).
+    args = kind === 'node-bundled' ? [join(cwd, 'dist/entry.mjs')] : [join(cwd, 'node_modules/tsx/dist/cli.mjs'), 'entry.ts'];
     env.FLOWAY_MIGRATIONS_DIR = config.migrationsDir;
+    if (config.production) env.NODE_ENV = 'production';
   } else {
+    if (config.production) env.NODE_ENV = 'production';
     if (!existsSync(config.rustBin)) throw new Error(`Rust binary not found at ${config.rustBin}; build it or pass --rust-bin`);
     cwd = dataDir;
     command = config.rustBin;
-    args = ['serve'];
+    args = config.rustArgs ?? ['serve'];
   }
   const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const logs = [];
   await waitForListening(child, logs, 60_000);
   return {
     kind,
+    pid: child.pid,
     baseUrl: `http://127.0.0.1:${port}`,
     logs,
     stop: () => new Promise(resolve => {
