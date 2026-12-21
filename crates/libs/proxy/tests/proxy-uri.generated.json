@@ -1,0 +1,978 @@
+{
+  "uris": [
+    {
+      "uri": "http://host:8080",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 8080,
+        "name": "host:8080"
+      }
+    },
+    {
+      "uri": "http://user:pa%40ss@host:8080#My%20Proxy",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 8080,
+        "name": "My Proxy",
+        "username": "user",
+        "password": "pa@ss"
+      }
+    },
+    {
+      "uri": "http://host",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "port required: http://host"
+      }
+    },
+    {
+      "uri": "http://host:80",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 80,
+        "name": "host:80"
+      }
+    },
+    {
+      "uri": "http://host:0080",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 80,
+        "name": "host:80"
+      }
+    },
+    {
+      "uri": "https://host",
+      "config": {
+        "kind": "http",
+        "tls": true,
+        "host": "host",
+        "port": 443,
+        "name": "host:443"
+      }
+    },
+    {
+      "uri": "https://host:443",
+      "config": {
+        "kind": "http",
+        "tls": true,
+        "host": "host",
+        "port": 443,
+        "name": "host:443"
+      }
+    },
+    {
+      "uri": "https://host:8443/ignored/path?x=1",
+      "config": {
+        "kind": "http",
+        "tls": true,
+        "host": "host",
+        "port": 8443,
+        "name": "host:8443"
+      }
+    },
+    {
+      "uri": "HTTP://Host.Example.COM:3128",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host.example.com",
+        "port": 3128,
+        "name": "host.example.com:3128"
+      }
+    },
+    {
+      "uri": "http://[::1]:8080",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "[::1]",
+        "port": 8080,
+        "name": "[::1]:8080"
+      }
+    },
+    {
+      "uri": "http://[::1]",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "port required: http://[::1]"
+      }
+    },
+    {
+      "uri": "http://[::FFFF:127.0.0.1]:8080",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "[::ffff:7f00:1]",
+        "port": 8080,
+        "name": "[::ffff:7f00:1]:8080"
+      }
+    },
+    {
+      "uri": "http://127.1:8080",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "127.0.0.1",
+        "port": 8080,
+        "name": "127.0.0.1:8080"
+      }
+    },
+    {
+      "uri": "http://host:0",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "port out of range (1..65535): http://host:0"
+      }
+    },
+    {
+      "uri": "http://host:65535",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 65535,
+        "name": "host:65535"
+      }
+    },
+    {
+      "uri": "http://host:65536",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed proxy URI: http://host:65536"
+      }
+    },
+    {
+      "uri": "http://user@host:1",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 1,
+        "name": "host:1",
+        "username": "user"
+      }
+    },
+    {
+      "uri": "http://:pass@host:1",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 1,
+        "name": "host:1",
+        "password": "pass"
+      }
+    },
+    {
+      "uri": "http://host:1#",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 1,
+        "name": "host:1"
+      }
+    },
+    {
+      "uri": "http://host:1#%E4%BD%A0%E5%A5%BD",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 1,
+        "name": "你好"
+      }
+    },
+    {
+      "uri": "http://host:1#名字 with space",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 1,
+        "name": "名字 with space"
+      }
+    },
+    {
+      "uri": "http://host:1#%ZZ",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed percent-encoding in fragment"
+      }
+    },
+    {
+      "uri": "http://us%ZZer@host:1",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed percent-encoding in http username"
+      }
+    },
+    {
+      "uri": "http://us%C3er@host:1",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed percent-encoding in http username"
+      }
+    },
+    {
+      "uri": "http://us%C3%A9r:p%3Aw@host:1",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 1,
+        "name": "host:1",
+        "username": "usér",
+        "password": "p:w"
+      }
+    },
+    {
+      "uri": "http://bücher.de:8080",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "xn--bcher-kva.de",
+        "port": 8080,
+        "name": "xn--bcher-kva.de:8080"
+      }
+    },
+    {
+      "uri": "  http://host:8080  ",
+      "config": {
+        "kind": "http",
+        "tls": false,
+        "host": "host",
+        "port": 8080,
+        "name": "host:8080"
+      }
+    },
+    {
+      "uri": "http://ho st:8080",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed proxy URI: http://ho st:8080"
+      }
+    },
+    {
+      "uri": "http://host:80a",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed proxy URI: http://host:80a"
+      }
+    },
+    {
+      "uri": "socks5://host:1080",
+      "config": {
+        "kind": "socks5",
+        "host": "host",
+        "port": 1080,
+        "name": "host:1080"
+      }
+    },
+    {
+      "uri": "socks5://u:p@HOST.Example:1080",
+      "config": {
+        "kind": "socks5",
+        "host": "HOST.Example",
+        "port": 1080,
+        "name": "HOST.Example:1080",
+        "username": "u",
+        "password": "p"
+      }
+    },
+    {
+      "uri": "socks5://host",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "port required: socks5://host"
+      }
+    },
+    {
+      "uri": "socks5://[2001:db8::1]:1080",
+      "config": {
+        "kind": "socks5",
+        "host": "[2001:db8::1]",
+        "port": 1080,
+        "name": "[2001:db8::1]:1080"
+      }
+    },
+    {
+      "uri": "socks5://host:1080/path?x=1#n",
+      "config": {
+        "kind": "socks5",
+        "host": "host",
+        "port": 1080,
+        "name": "n"
+      }
+    },
+    {
+      "uri": "SOCKS5://h:1",
+      "config": {
+        "kind": "socks5",
+        "host": "h",
+        "port": 1,
+        "name": "h:1"
+      }
+    },
+    {
+      "uri": "socks5://bücher.de:1080",
+      "config": {
+        "kind": "socks5",
+        "host": "b%C3%BCcher.de",
+        "port": 1080,
+        "name": "b%C3%BCcher.de:1080"
+      }
+    },
+    {
+      "uri": "socks5://h%41st:1080",
+      "config": {
+        "kind": "socks5",
+        "host": "h%41st",
+        "port": 1080,
+        "name": "h%41st:1080"
+      }
+    },
+    {
+      "uri": "socks5://:1080",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed proxy URI: socks5://:1080"
+      }
+    },
+    {
+      "uri": "ss://YWVzLTI1Ni1nY206cGFzcw@host:8388#name",
+      "config": {
+        "kind": "ss",
+        "method": "aes-256-gcm",
+        "password": "pass",
+        "host": "host",
+        "port": 8388,
+        "name": "name"
+      }
+    },
+    {
+      "uri": "ss://YWVzLTEyOC1nY206cDp3aXRoOmNvbG9ucw@host:8388",
+      "config": {
+        "kind": "ss",
+        "method": "aes-128-gcm",
+        "password": "p:with:colons",
+        "host": "host",
+        "port": 8388,
+        "name": "host:8388"
+      }
+    },
+    {
+      "uri": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTrlr4bnoIE@host:8388",
+      "config": {
+        "kind": "ss",
+        "method": "chacha20-ietf-poly1305",
+        "password": "密码",
+        "host": "host",
+        "port": 8388,
+        "name": "host:8388"
+      }
+    },
+    {
+      "uri": "ss://YWVzLTI1Ni1nY206cGFzcw==@host:8388",
+      "config": {
+        "kind": "ss",
+        "method": "aes-256-gcm",
+        "password": "pass",
+        "host": "host",
+        "port": 8388,
+        "name": "host:8388"
+      }
+    },
+    {
+      "uri": "ss://YWVzLTI1Ni1nY206cGE=@host:8388",
+      "config": {
+        "kind": "ss",
+        "method": "aes-256-gcm",
+        "password": "pa",
+        "host": "host",
+        "port": 8388,
+        "name": "host:8388"
+      }
+    },
+    {
+      "uri": "ss://cmM0LW1kNTp4@host:8388",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "unknown ss method: rc4-md5"
+      }
+    },
+    {
+      "uri": "ss://bm9jb2xvbg@host:8388",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed ss userinfo: bm9jb2xvbg"
+      }
+    },
+    {
+      "uri": "ss://!!!@host:8388",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed ss userinfo (invalid base64)"
+      }
+    },
+    {
+      "uri": "ss://__46QQ@host:8388",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed ss userinfo (invalid base64)"
+      }
+    },
+    {
+      "uri": "ss://YWVzLTI1Ni1nY206cGFzcw@host",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "port required: ss://YWVzLTI1Ni1nY206cGFzcw@host"
+      }
+    },
+    {
+      "uri": "ss://a@host:8388",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed ss userinfo (invalid base64)"
+      }
+    },
+    {
+      "uri": "ss://YWVz LTI1@host:8388",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed ss userinfo: YWVz LTI1"
+      }
+    },
+    {
+      "uri": "ss://2022-blake3-aes-128-gcm:AAAAAAAAAAAAAAAAAAAAAA%3D%3D@host:8388#ss22",
+      "config": {
+        "kind": "ss2022",
+        "method": "2022-blake3-aes-128-gcm",
+        "passwordBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+        "host": "host",
+        "port": 8388,
+        "name": "ss22"
+      }
+    },
+    {
+      "uri": "ss://2022-blake3-aes-256-gcm:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=@host:8388",
+      "config": {
+        "kind": "ss2022",
+        "method": "2022-blake3-aes-256-gcm",
+        "passwordBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "host": "host",
+        "port": 8388,
+        "name": "host:8388"
+      }
+    },
+    {
+      "uri": "ss://2022-blake3-chacha20-poly1305:key@host:8388",
+      "config": {
+        "kind": "ss2022",
+        "method": "2022-blake3-chacha20-poly1305",
+        "passwordBase64": "key",
+        "host": "host",
+        "port": 8388,
+        "name": "host:8388"
+      }
+    },
+    {
+      "uri": "ss://2022-blake3-unknown:key@host:8388",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed ss userinfo (invalid base64)"
+      }
+    },
+    {
+      "uri": "trojan://pass@host:443?sni=a.com&allowInsecure=1#t",
+      "config": {
+        "kind": "trojan",
+        "password": "pass",
+        "host": "host",
+        "port": 443,
+        "name": "t",
+        "sni": "a.com",
+        "allowInsecure": true
+      }
+    },
+    {
+      "uri": "trojan://pass@host:443?allowInsecure=0",
+      "config": {
+        "kind": "trojan",
+        "password": "pass",
+        "host": "host",
+        "port": 443,
+        "name": "host:443",
+        "allowInsecure": false
+      }
+    },
+    {
+      "uri": "trojan://pass@host:443?allowInsecure=true",
+      "config": {
+        "kind": "trojan",
+        "password": "pass",
+        "host": "host",
+        "port": 443,
+        "name": "host:443",
+        "allowInsecure": false
+      }
+    },
+    {
+      "uri": "trojan://pass@host:443?sni=",
+      "config": {
+        "kind": "trojan",
+        "password": "pass",
+        "host": "host",
+        "port": 443,
+        "name": "host:443"
+      }
+    },
+    {
+      "uri": "trojan://p%40ss@host:443?sni=a.com&sni=b.com",
+      "config": {
+        "kind": "trojan",
+        "password": "p@ss",
+        "host": "host",
+        "port": 443,
+        "name": "host:443",
+        "sni": "a.com"
+      }
+    },
+    {
+      "uri": "trojan://@host:443",
+      "config": {
+        "kind": "trojan",
+        "password": "",
+        "host": "host",
+        "port": 443,
+        "name": "host:443"
+      }
+    },
+    {
+      "uri": "trojan://pass@host:443?sni=a+b%20c",
+      "config": {
+        "kind": "trojan",
+        "password": "pass",
+        "host": "host",
+        "port": 443,
+        "name": "host:443",
+        "sni": "a b c"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443",
+      "config": {
+        "kind": "vless-tcp",
+        "uuid": "uuid",
+        "host": "host",
+        "port": 443,
+        "name": "host:443"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?type=ws&security=tls&path=%2Fws&host=cdn.com",
+      "config": {
+        "kind": "vless-ws",
+        "uuid": "uuid",
+        "host": "host",
+        "port": 443,
+        "name": "host:443",
+        "path": "/ws",
+        "wsHost": "cdn.com"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?type=ws&security=tls",
+      "config": {
+        "kind": "vless-ws",
+        "uuid": "uuid",
+        "host": "host",
+        "port": 443,
+        "name": "host:443",
+        "path": "/"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?type=ws&security=tls&path=/a+b&host=",
+      "config": {
+        "kind": "vless-ws",
+        "uuid": "uuid",
+        "host": "host",
+        "port": 443,
+        "name": "host:443",
+        "path": "/a b"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?security=reality&pbk=KEY&sni=www.x.com&sid=ab#r",
+      "config": {
+        "kind": "reality",
+        "uuid": "uuid",
+        "host": "host",
+        "port": 443,
+        "name": "r",
+        "publicKey": "KEY",
+        "serverName": "www.x.com",
+        "shortId": "ab"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?type=tcp&security=reality&pbk=KEY&sni=www.x.com&sid=",
+      "config": {
+        "kind": "reality",
+        "uuid": "uuid",
+        "host": "host",
+        "port": 443,
+        "name": "host:443",
+        "publicKey": "KEY",
+        "serverName": "www.x.com"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?security=reality&sni=www.x.com",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "reality requires pbk"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?security=reality&pbk=KEY",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "reality requires sni"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?security=reality&pbk=&sni=x",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "reality requires pbk"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?type=grpc&security=tls",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "unsupported vless transport: type=grpc, security=tls"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?type=tcp&security=none",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "unsupported vless transport: type=tcp, security=none"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?sni=x.com&security=tls",
+      "config": {
+        "kind": "vless-tcp",
+        "uuid": "uuid",
+        "host": "host",
+        "port": 443,
+        "name": "host:443"
+      }
+    },
+    {
+      "uri": "vless://uuid@host:443?type=ws&security=reality&pbk=K&sni=x",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "unsupported vless transport: type=ws, security=reality"
+      }
+    },
+    {
+      "uri": "ftp://host:21",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "unknown scheme: ftp"
+      }
+    },
+    {
+      "uri": "vmess://abc",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "port required: vmess://abc"
+      }
+    },
+    {
+      "uri": "not a url",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed proxy URI: not a url"
+      }
+    },
+    {
+      "uri": "",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed proxy URI: "
+      }
+    },
+    {
+      "uri": "http://",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "malformed proxy URI: http://"
+      }
+    },
+    {
+      "uri": "socks5:host:1080",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "port required: socks5:host:1080"
+      }
+    },
+    {
+      "uri": "trojan:pass@host:443",
+      "error": {
+        "name": "ProxyUriError",
+        "message": "port required: trojan:pass@host:443"
+      }
+    }
+  ],
+  "base64": [
+    {
+      "input": "",
+      "hex": ""
+    },
+    {
+      "input": "YQ",
+      "hex": "61"
+    },
+    {
+      "input": "YQ=",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "YQ==",
+      "hex": "61"
+    },
+    {
+      "input": "YQ===",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "YWI",
+      "hex": "6162"
+    },
+    {
+      "input": "YWI=",
+      "hex": "6162"
+    },
+    {
+      "input": "YWJj",
+      "hex": "616263"
+    },
+    {
+      "input": "YR",
+      "hex": "61"
+    },
+    {
+      "input": "YR==",
+      "hex": "61"
+    },
+    {
+      "input": "YWJ",
+      "hex": "6162"
+    },
+    {
+      "input": "Y",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "YWJjZ",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": " Y W\tJ\nj ",
+      "hex": "616263"
+    },
+    {
+      "input": "YQ==YQ==",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "YQ=a",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "=",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "==",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "====",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "Y===",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "YWJj=",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "YWJj==",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "ab+/",
+      "hex": "69bfbf"
+    },
+    {
+      "input": "ab-_",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "-_-_",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "++//",
+      "hex": "fbefff"
+    },
+    {
+      "input": "é",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "YW\u000bJj",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "\f\r",
+      "hex": ""
+    }
+  ],
+  "base64url": [
+    {
+      "input": "",
+      "hex": ""
+    },
+    {
+      "input": "YQ",
+      "hex": "61"
+    },
+    {
+      "input": "YQ=",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "YQ==",
+      "hex": "61"
+    },
+    {
+      "input": "YQ===",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "YWI",
+      "hex": "6162"
+    },
+    {
+      "input": "YWI=",
+      "hex": "6162"
+    },
+    {
+      "input": "YWJj",
+      "hex": "616263"
+    },
+    {
+      "input": "YR",
+      "hex": "61"
+    },
+    {
+      "input": "YR==",
+      "hex": "61"
+    },
+    {
+      "input": "YWJ",
+      "hex": "6162"
+    },
+    {
+      "input": "Y",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "YWJjZ",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": " Y W\tJ\nj ",
+      "hex": "616263"
+    },
+    {
+      "input": "YQ==YQ==",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "YQ=a",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "=",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "==",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "====",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "Y===",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "YWJj=",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "YWJj==",
+      "error": "Invalid base64 character"
+    },
+    {
+      "input": "ab+/",
+      "hex": "69bfbf"
+    },
+    {
+      "input": "ab-_",
+      "hex": "69bfbf"
+    },
+    {
+      "input": "-_-_",
+      "hex": "fbffbf"
+    },
+    {
+      "input": "++//",
+      "hex": "fbefff"
+    },
+    {
+      "input": "é",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "YW\u000bJj",
+      "error": "Invalid base64 length"
+    },
+    {
+      "input": "\f\r",
+      "hex": ""
+    }
+  ]
+}

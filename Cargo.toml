@@ -43,9 +43,9 @@ ryu-js = "1.0.4"
 # exchange Node 26 (OpenSSL 3.5) also offers by default.
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
 # preserve_order: object keys keep source order. arbitrary_precision: every
 # number keeps its source token, as Floway's parseJSONWithRawNumbers does.
-serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "arbitrary_precision"] }
 sha2 = "0.11.3"
 socket2 = { version = "0.6.7", features = ["all"] }
