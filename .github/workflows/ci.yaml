@@ -76,3 +76,34 @@ jobs:
           name: floway-aarch64-unknown-linux-musl
           path: target/aarch64-unknown-linux-musl/release/floway
           if-no-files-found: error
+
+  # Replays the recorded goldens against the x86_64 binary. Only scenarios in
+  # parity/expected-pass.txt decide the result; recording needs the Node target
+  # and stays a local step (parity/run.mjs record).
+  parity:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Read the Node.js version from the Floway server image
+        id: node
+        run: |
+          version="$(sed -n 's/^ARG NODE_VERSION=//p' floway/docker/Dockerfile)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: Download x86_64 binary
+        uses: actions/download-artifact@v8
+        with:
+          name: floway-x86_64-unknown-linux-musl
+          path: dist
+      - name: Check gated scenarios
+        run: |
+          chmod +x dist/floway
+          node parity/run.mjs check --target rust --rust-bin dist/floway --gate
