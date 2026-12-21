@@ -640,7 +640,8 @@ pub fn price_request(
         if scope_key != "{}" {
             bands.extend(by_scope.and_then(|s| s.get(&scope_key)).into_iter().flatten());
         }
-        bands.sort_by(|a, b| b.value.cmp(&a.value));
+        // Stable descending sort: global bands stay ahead of scoped bands at equal values.
+        bands.sort_by_key(|band| std::cmp::Reverse(band.value));
         if let Some(band) = bands.into_iter().find(|band| band.matches(input_tokens)) {
             selector.insert(
                 "inputTokens".to_owned(),
