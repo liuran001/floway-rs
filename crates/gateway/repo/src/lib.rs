@@ -5,3 +5,8 @@ pub mod migrations;
 
 pub use database::SqlDatabase;
 pub use migrations::{MigrationSource, apply_migrations, embedded_migration_names};
+
+/// Version of the SQLite library compiled into the binary.
+pub fn sqlite_version() -> &'static str {
+    rusqlite::version()
+}

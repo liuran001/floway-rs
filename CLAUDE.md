@@ -29,5 +29,5 @@ remains the behavioral reference.
 | Workspace | `crates/libs/*` | Foundation libraries (`platform`). |
 | Docs | `docs/compat-contract.md` | Drop-in compatibility requirements and their checks. |
 | Docs | `SYNC.md` | Floway commits ported so far. |
-| Scripts | `scripts/setup-linux-cross.sh`, `scripts/build-linux.sh` | musl cross toolchain setup and Linux x64/arm64 release builds. |
+| Scripts | `scripts/setup-linux-cross.sh`, `scripts/build-linux.sh`, `scripts/smoke.sh` | musl cross toolchain setup, Linux x64/arm64 release builds, and a smoke test of a built binary. |
 | CI | `.github/workflows/ci.yaml` | Format, lint, test, and release builds. |

@@ -41,6 +41,7 @@ environment must drop them, and the binary refuses to start while
 | Schema result | A fresh database migrated by the binary equals one migrated by the Node target: identical `sqlite_master`, ledger and seed rows (only migration-time timestamps differ). | cross-migration check (2026-12-21, Floway `6b60af7`) |
 | Takeover | The binary on a Node-migrated database applies nothing; the Node target on a binary-migrated database applies nothing. | cross-migration check |
 | SQLite dialect | Accepts every statement Node's bundled SQLite accepts: math functions and the percentile extension are compiled in (`.cargo/config.toml`). | full-corpus migration test |
+| SQLite release | The binary bundles SQLite 3.55.0 (`floway version`); the Node 26.15.1 server image bundles 3.54.1. Both read and write the same file format; a statement accepted by one release and not the other is a parity-harness failure. | `floway version`, parity harness |
 | Connection settings | `foreign_keys=ON`; double-quoted string literals rejected in DML and DDL; journal mode left at the file's setting. | `database.rs` |
 | No binary-only migrations | Until the Node target is retired, the binary adds no migration of its own, so a rollback always finds a schema the Node target knows. | review |
 

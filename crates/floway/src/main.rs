@@ -35,9 +35,10 @@ fn main() -> anyhow::Result<()> {
     match cli.command.unwrap_or(Command::Serve) {
         Command::Version => {
             println!(
-                "floway {} (synced to Floway {})",
+                "floway {} (synced to Floway {}, SQLite {})",
                 env!("CARGO_PKG_VERSION"),
-                env!("FLOWAY_SYNCED_COMMIT")
+                env!("FLOWAY_SYNCED_COMMIT"),
+                floway_gateway_repo::sqlite_version()
             );
             Ok(())
         }
