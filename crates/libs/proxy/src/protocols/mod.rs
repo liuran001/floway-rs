@@ -17,27 +17,64 @@ pub(crate) mod socks5;
 pub(crate) mod trojan;
 pub(crate) mod vless;
 
-pub(crate) async fn dispatch(config: &ProxyConfig, target: &DialTarget, options: &DialOptions) -> Result<DialResult, HttpError> {
+pub(crate) async fn dispatch(
+    config: &ProxyConfig,
+    target: &DialTarget,
+    options: &DialOptions,
+) -> Result<DialResult, HttpError> {
     match config {
-        ProxyConfig::Http { host, port, tls, username, password, .. } => {
+        ProxyConfig::Http {
+            host,
+            port,
+            tls,
+            username,
+            password,
+            ..
+        } => {
             let auth = username.as_deref().map(|u| (u, password.as_deref().unwrap_or("")));
             http_connect::dial(host, *port, *tls, auth, target, options).await
         }
-        ProxyConfig::Socks5 { host, port, username, password, .. } => {
+        ProxyConfig::Socks5 {
+            host,
+            port,
+            username,
+            password,
+            ..
+        } => {
             let auth = username.as_deref().map(|u| (u, password.as_deref().unwrap_or("")));
             socks5::dial(host, *port, auth, target, options).await
         }
-        ProxyConfig::Shadowsocks { host, port, method, password, .. } => {
-            shadowsocks::dial_aead(host, *port, *method, password, target, options).await
-        }
-        ProxyConfig::Shadowsocks2022 { host, port, method, password_base64, .. } => {
-            shadowsocks::dial_2022(host, *port, *method, password_base64, target, options).await
-        }
-        ProxyConfig::Trojan { host, port, password, sni, allow_insecure, .. } => {
-            trojan::dial(host, *port, password, sni.as_deref(), *allow_insecure, target, options).await
-        }
+        ProxyConfig::Shadowsocks {
+            host,
+            port,
+            method,
+            password,
+            ..
+        } => shadowsocks::dial_aead(host, *port, *method, password, target, options).await,
+        ProxyConfig::Shadowsocks2022 {
+            host,
+            port,
+            method,
+            password_base64,
+            ..
+        } => shadowsocks::dial_2022(host, *port, *method, password_base64, target, options).await,
+        ProxyConfig::Trojan {
+            host,
+            port,
+            password,
+            sni,
+            allow_insecure,
+            ..
+        } => trojan::dial(host, *port, password, sni.as_deref(), *allow_insecure, target, options).await,
         ProxyConfig::VlessTcp { host, port, uuid, .. } => vless::dial_tcp_tls(host, *port, uuid, target, options).await,
-        ProxyConfig::VlessWs { .. } => Err(HttpError::Local("vless-ws dialing is not ported yet".into())),
+        ProxyConfig::VlessWs {
+            host,
+            port,
+            uuid,
+            ws_host,
+            path,
+            ..
+        } => vless::dial_ws_tls(host, *port, uuid, ws_host.as_deref(), path, target, options).await,
         ProxyConfig::Reality { .. } => Err(HttpError::Local("reality dialing is not ported yet".into())),
     }
 }
@@ -48,7 +85,10 @@ pub(crate) fn with_read_prefix(inner: BoxedIo, leftover: Vec<u8>) -> BoxedIo {
     if leftover.is_empty() {
         return inner;
     }
-    Box::new(ReadPrefixed { inner, leftover: BytesMut::from(&leftover[..]) })
+    Box::new(ReadPrefixed {
+        inner,
+        leftover: BytesMut::from(&leftover[..]),
+    })
 }
 
 struct ReadPrefixed {

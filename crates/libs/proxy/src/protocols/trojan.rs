@@ -7,7 +7,9 @@ use floway_http::{DialStage, HttpError, TlsOptions};
 use sha2::{Digest, Sha224};
 
 use crate::bytes::{SOCKS_ATYP, encode_atyp_address};
-use crate::dial::{DialOptions, DialResult, DialTarget, assert_valid_target_host, assert_valid_target_port, connect_or_dial_error};
+use crate::dial::{
+    DialOptions, DialResult, DialTarget, assert_valid_target_host, assert_valid_target_port, connect_or_dial_error,
+};
 
 /// hex(SHA-224(password)) | CRLF | CMD=0x01 | ATYP | addr | port | CRLF
 pub(crate) fn request_header(password: &str, target: &DialTarget) -> Vec<u8> {
@@ -36,9 +38,20 @@ pub(crate) async fn dial(
     assert_valid_target_port(target.port, "Trojan")?;
     assert_valid_target_host(&target.host, "Trojan", Some(255))?;
     let socket = connect_or_dial_error(options, host, port, false).await?;
-    let tls = TlsOptions { host: sni.unwrap_or(host).to_owned(), insecure: allow_insecure.unwrap_or(false), ..TlsOptions::default() };
+    let tls = TlsOptions {
+        host: sni.unwrap_or(host).to_owned(),
+        insecure: allow_insecure.unwrap_or(false),
+        ..TlsOptions::default()
+    };
     let stream = options.socket_dial.start_tls(socket, tls).await.map_err(|cause| {
-        HttpError::dial(DialStage::OuterTls, "outer tls handshake to trojan server failed", Some(Box::new(cause)))
+        HttpError::dial(
+            DialStage::OuterTls,
+            "outer tls handshake to trojan server failed",
+            Some(Box::new(cause)),
+        )
     })?;
-    Ok(DialResult { stream, prefix: Some(Bytes::from(request_header(password, target))) })
+    Ok(DialResult {
+        stream,
+        prefix: Some(Bytes::from(request_header(password, target))),
+    })
 }

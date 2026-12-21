@@ -131,6 +131,66 @@ const makeFake = (script: Script) => {
   return { socketDial, log, events, written: () => written };
 };
 
+// --- WebSocket server side ---------------------------------------------------
+
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+/** One server frame, unmasked unless asked. */
+const wsFrame = (opcode: number, payload: Uint8Array, opts: { fin?: boolean; masked?: boolean; rsv?: number } = {}) => {
+  const len = payload.length;
+  const maskBit = opts.masked ? 0x80 : 0;
+  const head = [((opts.fin ?? true) ? 0x80 : 0) | (opts.rsv ?? 0) | opcode];
+  if (len <= 125) head.push(maskBit | len);
+  else if (len <= 0xffff) head.push(maskBit | 126, len >> 8, len & 0xff);
+  else head.push(maskBit | 127, 0, 0, 0, 0, (len >>> 24) & 0xff, (len >>> 16) & 0xff, (len >>> 8) & 0xff, len & 0xff);
+  const mask = opts.masked ? [1, 2, 3, 4] : [];
+  const body = opts.masked ? payload.map((b, i) => b ^ mask[i & 3]!) : payload;
+  return cat(new Uint8Array([...head, ...mask]), body);
+};
+const wsBinary = (payload: Uint8Array, opts?: { fin?: boolean }) => wsFrame(0x2, payload, opts);
+
+/** The payloads of the complete masked client frames in `bytes`, joined. */
+const unmaskClientFrames = (bytes: Uint8Array) => {
+  const parts: Uint8Array[] = [];
+  let at = 0;
+  for (;;) {
+    if (bytes.length < at + 2) break;
+    let len = bytes[at + 1]! & 0x7f;
+    let head = 2;
+    if (len === 126) {
+      if (bytes.length < at + 4) break;
+      len = (bytes[at + 2]! << 8) | bytes[at + 3]!;
+      head = 4;
+    } else if (len === 127) {
+      if (bytes.length < at + 10) break;
+      len = Number(Buffer.from(bytes.subarray(at + 2, at + 10)).readBigUInt64BE());
+      head = 10;
+    }
+    if (bytes.length < at + head + 4 + len) break;
+    const mask = bytes.subarray(at + head, at + head + 4);
+    parts.push(bytes.subarray(at + head + 4, at + head + 4 + len).map((b, i) => b ^ mask[i & 3]!));
+    at += head + 4 + len;
+  }
+  return cat(...parts);
+};
+
+/** Answers the upgrade (101 with the right accept unless `upgrade` says
+ * otherwise); once the tunnelled HTTP request is through, sends `frames`.
+ * `final` ends the script after the upgrade reply. */
+const wsServer = (opts: { upgrade?: (accept: string) => string; frames?: Uint8Array[]; final?: boolean }): Script => written => {
+  const headEnd = indexOf(written, '\r\n\r\n');
+  if (headEnd < 0) return { out: new Uint8Array(0), done: false };
+  const key = /Sec-WebSocket-Key: (\S+)/.exec(Buffer.from(written.subarray(0, headEnd)).toString('latin1'))![1]!;
+  const accept = Buffer.from(sha1(enc(key + WS_GUID))).toString('base64');
+  const upgrade = enc(opts.upgrade
+    ? opts.upgrade(accept)
+    : `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  if (opts.final) return { out: upgrade, done: true };
+  const tunnelled = unmaskClientFrames(written.subarray(headEnd + 4));
+  if (Buffer.from(tunnelled).indexOf('\r\n\r\n') < 0) return { out: upgrade, done: false };
+  return { out: cat(upgrade, ...(opts.frames ?? [])), done: true };
+};
+
 // --- Shadowsocks server side -------------------------------------------------
 
 const leNonce = (n: number) => {
@@ -209,6 +269,9 @@ type Case = { name: string; config?: Record<string, unknown>; target: Target; sc
 
 const get = { method: 'GET', path: '/v1/models', headers: [['accept', 'application/json']] };
 const plain: Target = { host: 'api.example.com', port: 80, tls: false };
+const vlessWs = { kind: 'vless-ws', name: 'w', host: 'ws.local', port: 443, uuid: '01234567-89ab-cdef-0123-456789abcdef', path: '/tunnel' };
+const VLESS_OK = new Uint8Array([0x00, 0x00]);
+const HTTP_OK_300 = enc(`HTTP/1.1 200 OK\r\nContent-Length: 300\r\n\r\n${'z'.repeat(300)}`);
 const tlsTarget: Target = { host: 'api.example.com', port: 443, tls: true };
 
 const socksScript = (opts: { auth?: boolean; select?: number[]; authReply?: number[]; reply?: Uint8Array } = {}): Script =>
@@ -290,6 +353,108 @@ const cases: Case[] = [
   { name: 'vless eof before prefix', config: { kind: 'vless-tcp', name: 'v', host: 'vless.local', port: 443, uuid: '01234567-89ab-cdef-0123-456789abcdef' }, target: plain,
     script: afterHead(new Uint8Array(0), new Uint8Array([0x00]), 'accept') },
   { name: 'vless malformed uuid', config: { kind: 'vless-tcp', name: 'v', host: 'vless.local', port: 443, uuid: 'not-a-uuid' }, target: plain, script: () => ({ out: new Uint8Array(0), done: true }) },
+  // VLESS over WebSocket
+  { name: 'vless ws', config: { ...vlessWs }, target: plain, script: wsServer({ frames: [wsBinary(VLESS_OK), wsBinary(HTTP_OK)] }) },
+  {
+    name: 'vless ws host path fragments ping',
+    config: { ...vlessWs, wsHost: 'cdn.example', path: '/t?ed=2048' },
+    target: tlsTarget,
+    script: wsServer({
+      frames: [
+        wsFrame(0x1, cat(VLESS_OK, HTTP_OK.subarray(0, 10)), { fin: false }),
+        wsFrame(0x9, enc('hi')),
+        wsFrame(0xa, enc('unsolicited')),
+        wsFrame(0x0, HTTP_OK.subarray(10, 30), { fin: false }),
+        wsFrame(0x0, HTTP_OK.subarray(30)),
+      ],
+    }),
+  },
+  {
+    name: 'vless ws 16-bit frames',
+    config: { ...vlessWs },
+    target: { host: `${'a'.repeat(196)}.com`, port: 80, tls: false },
+    script: wsServer({ frames: [wsBinary(VLESS_OK), wsBinary(HTTP_OK_300)] }),
+  },
+  {
+    // The VLESS header is 23 bytes plus the host: 125 and 126 straddle the
+    // 7-bit length boundary.
+    name: 'vless ws 125-byte frame',
+    config: { ...vlessWs },
+    target: { host: `${'b'.repeat(98)}.com`, port: 80, tls: false },
+    script: wsServer({ frames: [wsBinary(VLESS_OK), wsBinary(HTTP_OK)] }),
+  },
+  {
+    name: 'vless ws 126-byte frame',
+    config: { ...vlessWs },
+    target: { host: `${'b'.repeat(99)}.com`, port: 80, tls: false },
+    script: wsServer({ frames: [wsBinary(VLESS_OK), wsBinary(HTTP_OK)] }),
+  },
+  {
+    name: 'vless ws close frame ends body',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ frames: [wsBinary(VLESS_OK), wsBinary(enc('HTTP/1.1 200 OK\r\n\r\nuntil close')), wsFrame(0x8, new Uint8Array([0x03, 0xe8]))] }),
+  },
+  {
+    name: 'vless ws eof between frames ends body',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ frames: [wsBinary(VLESS_OK), wsBinary(enc('HTTP/1.1 200 OK\r\n\r\nuntil eof')), new Uint8Array([0x82])] }),
+  },
+  { name: 'vless ws rejected', config: { ...vlessWs }, target: plain, script: wsServer({ final: true, upgrade: () => 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n' }) },
+  {
+    name: 'vless ws bad accept',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ final: true, upgrade: () => 'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: AAAA\r\n\r\n' }),
+  },
+  {
+    name: 'vless ws missing upgrade header',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ final: true, upgrade: accept => `HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n` }),
+  },
+  {
+    name: 'vless ws connection without upgrade token',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ final: true, upgrade: accept => `HTTP/1.1 101 Switching Protocols\r\nUpgrade: WebSocket\r\nConnection: keep-alive, x\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n` }),
+  },
+  {
+    name: 'vless ws unoffered subprotocol',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ final: true, upgrade: accept => `HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: keep-alive, Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: chat\r\n\r\n` }),
+  },
+  { name: 'vless ws header without colon', config: { ...vlessWs }, target: plain, script: wsServer({ final: true, upgrade: () => 'HTTP/1.1 101 Switching Protocols\r\nnocolon\r\n\r\n' }) },
+  { name: 'vless ws bad status line', config: { ...vlessWs }, target: plain, script: wsServer({ final: true, upgrade: () => 'HTTP/2 101\r\n\r\n' }) },
+  { name: 'vless ws eof before head', config: { ...vlessWs }, target: plain, script: wsServer({ final: true, upgrade: () => 'HTTP/1.1 101 Switching' }) },
+  { name: 'vless ws masked server frame', config: { ...vlessWs }, target: plain, script: wsServer({ frames: [wsFrame(0x2, VLESS_OK, { masked: true })] }) },
+  { name: 'vless ws reserved opcode', config: { ...vlessWs }, target: plain, script: wsServer({ frames: [wsFrame(0x3, VLESS_OK)] }) },
+  { name: 'vless ws reserved bits', config: { ...vlessWs }, target: plain, script: wsServer({ frames: [wsFrame(0x2, VLESS_OK, { rsv: 0x40 })] }) },
+  { name: 'vless ws orphan continuation', config: { ...vlessWs }, target: plain, script: wsServer({ frames: [wsFrame(0x0, VLESS_OK)] }) },
+  {
+    name: 'vless ws interleaved message',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ frames: [wsFrame(0x2, VLESS_OK, { fin: false }), wsFrame(0x2, HTTP_OK)] }),
+  },
+  { name: 'vless ws long control frame', config: { ...vlessWs }, target: plain, script: wsServer({ frames: [wsBinary(VLESS_OK), wsFrame(0x9, new Uint8Array(126))] }) },
+  { name: 'vless ws fragmented control frame', config: { ...vlessWs }, target: plain, script: wsServer({ frames: [wsBinary(VLESS_OK), wsFrame(0x9, enc('x'), { fin: false })] }) },
+  {
+    name: 'vless ws 64-bit length past safe integer',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ frames: [new Uint8Array([0x82, 0x7f, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05])] }),
+  },
+  {
+    name: 'vless ws 64-bit length msb',
+    config: { ...vlessWs },
+    target: plain,
+    script: wsServer({ frames: [new Uint8Array([0x82, 0x7f, 0x80, 0, 0, 0, 0, 0, 0, 1])] }),
+  },
+  { name: 'vless ws eof mid frame', config: { ...vlessWs }, target: plain, script: wsServer({ frames: [wsBinary(VLESS_OK), wsBinary(HTTP_OK).subarray(0, 20)] }) },
+  { name: 'vless ws bad path', config: { ...vlessWs, path: '/a b' }, target: plain, script: wsServer({ final: true }) },
   // Shadowsocks AEAD
   ...['aes-128-gcm', 'aes-256-gcm', 'chacha20-ietf-poly1305'].map((method): Case => ({
     name: `ss ${method}`,

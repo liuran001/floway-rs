@@ -9,8 +9,7 @@ use tokio::io::AsyncReadExt;
 use crate::body::BodyStream;
 use crate::error::{HttpError, ProtocolErrorCode};
 use crate::grammar::{
-    find_crlf_from, find_double_crlf_from, forbidden_value_unit, is_token, js_trim, json_string, text_decode,
-    trim_ows,
+    find_crlf_from, find_double_crlf_from, forbidden_value_unit, is_token, js_trim, json_string, text_decode, trim_ows,
 };
 use crate::io::BoxedIo;
 
@@ -33,7 +32,10 @@ pub(crate) struct Wire {
 
 impl Wire {
     pub(crate) fn new(io: BoxedIo) -> Self {
-        Self { io, buf: BytesMut::new() }
+        Self {
+            io,
+            buf: BytesMut::new(),
+        }
     }
 
     /// The next chunk the stream delivers, or `None` at EOF.
@@ -45,7 +47,24 @@ impl Wire {
         }
         Ok(Some(self.buf.split().freeze()))
     }
+
+    pub(crate) fn into_io(self) -> BoxedIo {
+        self.io
+    }
 }
+
+/// How a head reader names its failures (`ReadHeadSectionOptions`).
+pub(crate) struct HeadMessages {
+    pub(crate) context: &'static str,
+    pub(crate) eof: fn(usize) -> String,
+    pub(crate) overflow: fn(usize) -> String,
+}
+
+const RESPONSE_HEAD: HeadMessages = HeadMessages {
+    context: "response headers",
+    eof: |got| format!("unexpected EOF before headers; got {got} bytes"),
+    overflow: |cap| format!("HTTP/1.1 response headers exceeded {cap} bytes without a terminator"),
+};
 
 /// A final response head and its framed body, before `toWebResponse`.
 pub(crate) struct RawResponse {
@@ -80,24 +99,24 @@ pub(crate) async fn parse_http_response(io: BoxedIo) -> Result<RawResponse, Http
 
 /// `readHeadSection`: the status line, the header lines, and the bytes
 /// after the blank line.
-async fn read_head_section(wire: &mut Wire, pre_buffered: Bytes) -> Result<(String, Vec<String>, Bytes), HttpError> {
+pub(crate) async fn read_head_section(
+    wire: &mut Wire,
+    pre_buffered: Bytes,
+    messages: &HeadMessages,
+) -> Result<(String, Vec<String>, Bytes), HttpError> {
     let mut buffer = BytesMut::from(pre_buffered);
     let mut header_end = find_double_crlf_from(&buffer, 0);
     while header_end.is_none() {
         let scan_from = buffer.len().saturating_sub(3);
         let Some(chunk) = wire.read().await? else {
-            return Err(protocol(
-                ProtocolErrorCode::Eof,
-                format!("unexpected EOF before headers; got {} bytes", buffer.len()),
-                None,
-            ));
+            return Err(protocol(ProtocolErrorCode::Eof, (messages.eof)(buffer.len()), None));
         };
         buffer.extend_from_slice(&chunk);
         header_end = find_double_crlf_from(&buffer, scan_from);
         if header_end.is_none() && buffer.len() > HEADER_BUFFER_CAP {
             return Err(protocol(
                 ProtocolErrorCode::HeaderBufferOverflow,
-                format!("HTTP/1.1 response headers exceeded {HEADER_BUFFER_CAP} bytes without a terminator"),
+                (messages.overflow)(HEADER_BUFFER_CAP),
                 None,
             ));
         }
@@ -110,8 +129,8 @@ async fn read_head_section(wire: &mut Wire, pre_buffered: Bytes) -> Result<(Stri
         return Err(protocol(
             ProtocolErrorCode::BadHeaders,
             format!(
-                "non-ASCII byte 0x{:02x} at offset {offset} in response headers",
-                header_bytes[offset]
+                "non-ASCII byte 0x{:02x} at offset {offset} in {}",
+                header_bytes[offset], messages.context
             ),
             Some("RFC 9112 §5"),
         ));
@@ -123,7 +142,7 @@ async fn read_head_section(wire: &mut Wire, pre_buffered: Bytes) -> Result<(Stri
 }
 
 /// `STATUS_LINE`, `/^HTTP\/(?:1\.[01]) (\d{3}) (\S.*|)$/`, on an ASCII line.
-fn match_status_line(line: &str) -> Option<(u16, &str)> {
+pub(crate) fn match_status_line(line: &str) -> Option<(u16, &str)> {
     let rest = line.strip_prefix("HTTP/1.")?;
     let rest = rest.strip_prefix('0').or_else(|| rest.strip_prefix('1'))?;
     let rest = rest.strip_prefix(' ')?;
@@ -144,7 +163,7 @@ fn match_status_line(line: &str) -> Option<(u16, &str)> {
 }
 
 async fn read_response_head(wire: &mut Wire, pre_buffered: Bytes) -> Result<ResponseHead, HttpError> {
-    let (status_line, lines, remainder) = read_head_section(wire, pre_buffered).await?;
+    let (status_line, lines, remainder) = read_head_section(wire, pre_buffered, &RESPONSE_HEAD).await?;
     if !status_line.starts_with("HTTP/") {
         return Err(protocol(
             ProtocolErrorCode::BadStatusLine,

@@ -4,7 +4,11 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// `formatHostForUri`: IPv6 literals regain their brackets.
 pub fn format_host_for_uri(host: &str) -> String {
-    if host.contains(':') { format!("[{host}]") } else { host.to_owned() }
+    if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    }
 }
 
 /// SOCKS-style protocols number their address types differently.
@@ -15,8 +19,16 @@ pub(crate) struct AtypBytes {
     pub v6: u8,
 }
 
-pub(crate) const SOCKS_ATYP: AtypBytes = AtypBytes { v4: 0x01, domain: 0x03, v6: 0x04 };
-pub(crate) const VLESS_ATYP: AtypBytes = AtypBytes { v4: 0x01, domain: 0x02, v6: 0x03 };
+pub(crate) const SOCKS_ATYP: AtypBytes = AtypBytes {
+    v4: 0x01,
+    domain: 0x03,
+    v6: 0x04,
+};
+pub(crate) const VLESS_ATYP: AtypBytes = AtypBytes {
+    v4: 0x01,
+    domain: 0x02,
+    v6: 0x03,
+};
 
 /// Canonical wire-safe IP literals only: four decimal IPv4 parts without
 /// leading zeroes, and IPv6 without a zone (a zone names a local interface,
@@ -55,7 +67,10 @@ pub(crate) fn encode_atyp_address(host: &str, atyp: AtypBytes) -> Vec<u8> {
 
 /// `findDoubleCrlfFrom`.
 pub(crate) fn find_double_crlf_from(buf: &[u8], from: usize) -> Option<usize> {
-    buf.get(from..)?.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + from)
+    buf.get(from..)?
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|i| i + from)
 }
 
 #[cfg(test)]
@@ -71,7 +86,10 @@ mod tests {
         assert!(cases.len() > 30);
         for case in cases {
             let host = case["host"].as_str().unwrap();
-            let encoded: String = encode_atyp_address(host, SOCKS_ATYP).iter().map(|b| format!("{b:02x}")).collect();
+            let encoded: String = encode_atyp_address(host, SOCKS_ATYP)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
             assert_eq!(encoded, case["hex"].as_str().unwrap(), "{host:?}");
         }
     }

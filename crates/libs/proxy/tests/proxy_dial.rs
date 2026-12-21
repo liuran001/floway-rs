@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use floway_http::{BoxedIo, HttpError, HttpRequest, TlsOptions};
+use floway_http::{BoxedIo, HttpError, HttpRequest, RandomSource, TlsOptions};
 use floway_proxy::{
     BoxFuture, DialOptions, Entropy, ProxyConfig, ProxyRequestTarget, SocketDial, run_direct_connect_request,
     run_proxied_request,
@@ -46,7 +46,11 @@ struct ServerState {
 
 impl ServerState {
     fn release(&mut self) {
-        while self.script.front().is_some_and(|(after, _)| self.written.len() >= *after) {
+        while self
+            .script
+            .front()
+            .is_some_and(|(after, _)| self.written.len() >= *after)
+        {
             let (_, data) = self.script.pop_front().unwrap();
             self.readable.push_back(data);
         }
@@ -108,7 +112,10 @@ struct FakeDial {
 
 impl SocketDial for FakeDial {
     fn connect<'a>(&'a self, host: &'a str, port: u16, tls: bool) -> BoxFuture<'a, io::Result<BoxedIo>> {
-        self.connects.lock().unwrap().push(json!({ "host": host, "port": port, "tls": tls }));
+        self.connects
+            .lock()
+            .unwrap()
+            .push(json!({ "host": host, "port": port, "tls": tls }));
         let socket = self.socket.clone();
         Box::pin(async move { Ok(Box::new(socket) as BoxedIo) })
     }
@@ -135,13 +142,15 @@ struct CountingEntropy {
     now: u64,
 }
 
-impl Entropy for CountingEntropy {
+impl RandomSource for CountingEntropy {
     fn fill(&self, buf: &mut [u8]) {
         for byte in buf {
             *byte = (self.counter.fetch_add(1, Ordering::SeqCst) & 0xff) as u8;
         }
     }
+}
 
+impl Entropy for CountingEntropy {
     fn unix_seconds(&self) -> u64 {
         self.now
     }
@@ -199,14 +208,19 @@ async fn dialers_match_the_recorded_transcripts() {
     };
 
     let cases = vectors["transcripts"].as_array().unwrap();
-    assert_eq!(cases.len(), 50);
+    assert_eq!(cases.len(), 76);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let script = case["events"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|e| (e["afterWritten"].as_u64().unwrap() as usize, unhex(e["data"].as_str().unwrap())))
+            .map(|e| {
+                (
+                    e["afterWritten"].as_u64().unwrap() as usize,
+                    unhex(e["data"].as_str().unwrap()),
+                )
+            })
             .collect();
         let state = Arc::new(Mutex::new(ServerState {
             script,
@@ -221,7 +235,10 @@ async fn dialers_match_the_recorded_transcripts() {
         });
         let options = DialOptions {
             socket_dial: fake.clone(),
-            entropy: Arc::new(CountingEntropy { counter: AtomicUsize::new(0), now }),
+            entropy: Arc::new(CountingEntropy {
+                counter: AtomicUsize::new(0),
+                now,
+            }),
             dial_timeout: None,
         };
         let target = target_from(&case["target"]);
@@ -251,11 +268,28 @@ async fn dialers_match_the_recorded_transcripts() {
         // instead of failing; the deadline turns that into a failure.
         let outcome = tokio::time::timeout(Duration::from_secs(5), run)
             .await
-            .unwrap_or_else(|_| panic!("{name}: no outcome; written so far {}", hex(&state.lock().unwrap().written)));
+            .unwrap_or_else(|_| {
+                panic!(
+                    "{name}: no outcome; written so far {}",
+                    hex(&state.lock().unwrap().written)
+                )
+            });
 
-        assert_eq!(Value::Array(fake.connects.lock().unwrap().clone()), case["connects"], "{name}: connects");
-        assert_eq!(Value::Array(fake.tls.lock().unwrap().clone()), case["tls"], "{name}: tls");
-        assert_eq!(hex(&state.lock().unwrap().written), case["written"].as_str().unwrap(), "{name}: written");
+        assert_eq!(
+            Value::Array(fake.connects.lock().unwrap().clone()),
+            case["connects"],
+            "{name}: connects"
+        );
+        assert_eq!(
+            Value::Array(fake.tls.lock().unwrap().clone()),
+            case["tls"],
+            "{name}: tls"
+        );
+        assert_eq!(
+            hex(&state.lock().unwrap().written),
+            case["written"].as_str().unwrap(),
+            "{name}: written"
+        );
         for key in ["status", "headers", "body", "error"] {
             assert_eq!(outcome.get(key), case.get(key), "{name}: {key}");
         }

@@ -1326,6 +1326,1054 @@
       }
     },
     {
+      "name": "vless ws",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "82020000824c485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "vless ws host path fragments ping",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/t?ed=2048",
+        "wsHost": "cdn.example"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [
+        {
+          "host": "api.example.com",
+          "verifyHost": "api.example.com",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 159,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 304,
+          "data": "010c0000485454502f312e312032890268698a0b756e736f6c69636974656400143030204f4b0d0a436f6e74656e742d547970653a802e20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "474554202f743f65643d3230343820485454502f312e310d0a486f73743a2063646e2e6578616d706c650d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff111312ab131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c8a8218191a1b7070",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "vless ws 16-bit frames",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 672,
+          "data": "82020000827e0154485454502f312e3120323030204f4b0d0a436f6e74656e742d4c656e6774683a203330300d0a0d0a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82fe00df10111213101031567798b9deff1031567798b9deff1113134013da727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170737271707372717073727170733d737e7f82fe011814151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f367675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747776757477767574777675747739777a7b1a1e7475747165622d34746667787c7576607c79793b7f65787a181c547b7b787277617f787a2f3674787a6572191f1b1d",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "300"
+        ]
+      ],
+      "body": {
+        "text": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+      }
+    },
+    {
+      "name": "vless ws 125-byte frame",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 474,
+          "data": "82020000824c485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82fd10111213101031567798b9deff1031567798b9deff11131340137471727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071723f717c7d82fe00b614151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3675767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475763b757879181c7677767367602f367664657a7e7774627e7b7b397d677a781a1e5679797a7075637d7a782d34767a7867701b1d191f",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "vless ws 126-byte frame",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 478,
+          "data": "82020000824c485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82fe007e10111213101031567798b9deff1031567798b9deff1113134013757172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172737071727370717273707172733c707f7c82fe00b714151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3675767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767774757677747576777475767738747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "vless ws close frame ends body",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "82020000821e485454502f312e3120323030204f4b0d0a0d0a756e74696c20636c6f7365880203e8"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c888218191a1b1bf1",
+      "status": 200,
+      "headers": [],
+      "body": {
+        "text": "until close"
+      }
+    },
+    {
+      "name": "vless ws eof between frames ends body",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "82020000821c485454502f312e3120323030204f4b0d0a0d0a756e74696c20656f6682"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "status": 200,
+      "headers": [],
+      "body": {
+        "text": "until eof"
+      }
+    },
+    {
+      "name": "vless ws rejected",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312034303320466f7262696464656e0d0a436f6e74656e742d4c656e6774683a20300d0a0d0a"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS upgrade replied 403 \"Forbidden\""
+      }
+    },
+    {
+      "name": "vless ws bad accept",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20414141410d0a0d0a"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS upgrade: Sec-WebSocket-Accept mismatch (got \"AAAA\", expected \"Bz3qJYTGdOe8gUSpLosEdiLKDrk=\")"
+      }
+    },
+    {
+      "name": "vless ws missing upgrade header",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS upgrade: missing or wrong Upgrade header: \"\""
+      }
+    },
+    {
+      "name": "vless ws connection without upgrade token",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20576562536f636b65740d0a436f6e6e656374696f6e3a206b6565702d616c6976652c20780d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS upgrade: Connection header missing Upgrade token: \"keep-alive, x\""
+      }
+    },
+    {
+      "name": "vless ws unoffered subprotocol",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a757067726164653a20776562736f636b65740d0a636f6e6e656374696f6e3a206b6565702d616c6976652c20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a5365632d576562536f636b65742d50726f746f636f6c3a20636861740d0a0d0a"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS upgrade: server selected subprotocol \"chat\" not offered by client"
+      }
+    },
+    {
+      "name": "vless ws header without colon",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a6e6f636f6c6f6e0d0a0d0a"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS upgrade: header line missing colon: \"nocolon\""
+      }
+    },
+    {
+      "name": "vless ws bad status line",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f32203130310d0a0d0a"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS upgrade: bad status line \"HTTP/2 101\""
+      }
+    },
+    {
+      "name": "vless ws eof before head",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e67"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS upgrade: unexpected EOF before response head; got 22 bytes"
+      }
+    },
+    {
+      "name": "vless ws masked server frame",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "8282010203040102"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: server-to-client frame is masked (RFC 6455 §5.1)"
+      }
+    },
+    {
+      "name": "vless ws reserved opcode",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "83020000"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: reserved opcode 0x3"
+      }
+    },
+    {
+      "name": "vless ws reserved bits",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "c2020000"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: non-zero reserved bits 0x40"
+      }
+    },
+    {
+      "name": "vless ws orphan continuation",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "80020000"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: continuation frame with no message in progress"
+      }
+    },
+    {
+      "name": "vless ws interleaved message",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "02020000824c485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: new message (opcode 2) started while a previous message was in progress"
+      }
+    },
+    {
+      "name": "vless ws long control frame",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "82020000897e007e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: control frame opcode 0x9 with payload length 126"
+      }
+    },
+    {
+      "name": "vless ws fragmented control frame",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "82020000090178"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: control frame opcode 0x9 with FIN=0"
+      }
+    },
+    {
+      "name": "vless ws 64-bit length past safe integer",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "827f0020000000000005"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: 64-bit length 9007199254740996 is not a safe integer"
+      }
+    },
+    {
+      "name": "vless ws 64-bit length msb",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "827f8000000000000001"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: 64-bit length with MSB set"
+      }
+    },
+    {
+      "name": "vless ws eof mid frame",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/tunnel"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 153,
+          "data": "485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4163636570743a20427a33714a595447644f6538675553704c6f734564694c4b44726b3d0d0a0d0a"
+        },
+        {
+          "afterWritten": 298,
+          "data": "82020000824c485454502f312e3120323030204f4b0d0a43"
+        }
+      ],
+      "written": "474554202f74756e6e656c20485454502f312e310d0a486f73743a2077732e6c6f63616c0d0a557067726164653a20776562736f636b65740d0a436f6e6e656374696f6e3a20557067726164650d0a5365632d576562536f636b65742d4b65793a2041414543417751464267634943516f4c4441304f44773d3d0d0a5365632d576562536f636b65742d56657273696f6e3a2031330d0a0d0a82a610111213101031567798b9deff1031567798b9deff11131340131d7260783c7668707f637c743c707f7c82df14151617535042373b632738797a72727866365f40414638253b271a1e5d7964602f3676647c38726c747b67787038747b781b1d7576757264612c377565667b7d7677637d7a78387e667979191f55787a7b7374607c79792e35757b7b66731a1e181c",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "WS frame: unexpected EOF after 20/78 bytes"
+      }
+    },
+    {
+      "name": "vless ws bad path",
+      "config": {
+        "kind": "vless-ws",
+        "name": "w",
+        "host": "ws.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef",
+        "path": "/a b"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ws.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [],
+      "written": "",
+      "error": {
+        "name": "HttpProtocolError",
+        "stage": null,
+        "message": "caller-supplied WS upgrade path contains a forbidden byte 0x20"
+      }
+    },
+    {
       "name": "ss aes-128-gcm",
       "config": {
         "kind": "ss",

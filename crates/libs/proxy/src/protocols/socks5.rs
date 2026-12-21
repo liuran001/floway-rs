@@ -6,7 +6,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::bytes::{SOCKS_ATYP, encode_atyp_address};
 use crate::dial::{
-    DialOptions, DialResult, DialTarget, assert_valid_target_host, assert_valid_target_port, connect_or_dial_error, dial_error,
+    DialOptions, DialResult, DialTarget, assert_valid_target_host, assert_valid_target_port, connect_or_dial_error,
+    dial_error,
 };
 
 /// `buildSocks5ConnectRequest`: VER | CMD=CONNECT | RSV | ATYP+addr | port.
@@ -41,7 +42,10 @@ pub(crate) async fn dial(
                 let mut chunk = [0u8; 512];
                 let read = socket.read(&mut chunk).await.map_err(HttpError::transport)?;
                 if read == 0 {
-                    return Err(handshake(format!("SOCKS5: unexpected EOF, want {n} got {}", pending.len())));
+                    return Err(handshake(format!(
+                        "SOCKS5: unexpected EOF, want {n} got {}",
+                        pending.len()
+                    )));
                 }
                 pending.extend_from_slice(&chunk[..read]);
             }
@@ -50,7 +54,11 @@ pub(crate) async fn dial(
     }
 
     // 1. Greeting.
-    let greeting: &[u8] = if auth.is_some() { &[0x05, 0x02, 0x00, 0x02] } else { &[0x05, 0x01, 0x00] };
+    let greeting: &[u8] = if auth.is_some() {
+        &[0x05, 0x02, 0x00, 0x02]
+    } else {
+        &[0x05, 0x01, 0x00]
+    };
     socket.write_all(greeting).await.map_err(HttpError::transport)?;
     let select = expect!(2);
     if select[0] != 0x05 {
@@ -87,7 +95,10 @@ pub(crate) async fn dial(
     }
 
     // 3. CONNECT.
-    socket.write_all(&connect_request(&target.host, target.port)).await.map_err(HttpError::transport)?;
+    socket
+        .write_all(&connect_request(&target.host, target.port))
+        .await
+        .map_err(HttpError::transport)?;
 
     // 4. Reply: VER REP RSV ATYP, then BND.ADDR and BND.PORT.
     let head = expect!(4);
@@ -99,7 +110,10 @@ pub(crate) async fn dial(
     }
     // RFC 1928 §6: RSV must be zero.
     if head[2] != 0x00 {
-        return Err(handshake(format!("SOCKS5 reply RSV byte non-zero (got 0x{:02x})", head[2])));
+        return Err(handshake(format!(
+            "SOCKS5 reply RSV byte non-zero (got 0x{:02x})",
+            head[2]
+        )));
     }
     let bound_len = match head[3] {
         0x01 => 4,
@@ -111,5 +125,8 @@ pub(crate) async fn dial(
 
     // Bytes past the reply already belong to the tunnel.
     let prefix_read = std::mem::take(&mut pending);
-    Ok(DialResult { stream: super::with_read_prefix(socket, prefix_read), prefix: None })
+    Ok(DialResult {
+        stream: super::with_read_prefix(socket, prefix_read),
+        prefix: None,
+    })
 }

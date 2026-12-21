@@ -12,6 +12,7 @@ mod parser;
 mod request;
 mod socket;
 mod tls;
+mod ws;
 
 pub use body::{BodyStream, ReplayableBody, RequestBody, ResponseBody, read_replayable_body};
 pub use client::{HttpResponse, fetch_on_stream};
@@ -23,3 +24,4 @@ pub use io::{BoxedIo, Io, PrefixedIo};
 pub use request::HttpRequest;
 pub use socket::{connect_tcp, normalize_dial_host};
 pub use tls::{TlsOptions, start_tls};
+pub use ws::{RandomSource, WsUpgradeOptions, ws_upgrade_and_frame};

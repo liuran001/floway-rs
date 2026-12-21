@@ -7,7 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
-use floway_http::{BoxedIo, DialStage, HttpError, HttpRequest, HttpResponse, TlsOptions, connect_tcp, fetch_on_stream, start_tls};
+use floway_http::{
+    BoxedIo, DialStage, HttpError, HttpRequest, HttpResponse, RandomSource, TlsOptions, connect_tcp, fetch_on_stream,
+    start_tls,
+};
 
 use crate::DEFAULT_DIAL_DEADLINE_MS;
 use crate::bytes::format_host_for_uri;
@@ -37,7 +40,10 @@ pub struct ProxyRequestTarget {
 
 impl ProxyRequestTarget {
     pub fn dial_target(&self) -> DialTarget {
-        DialTarget { host: self.host.clone(), port: self.port }
+        DialTarget {
+            host: self.host.clone(),
+            port: self.port,
+        }
     }
 }
 
@@ -62,7 +68,10 @@ impl SocketDial for NativeSocketDial {
             if !tls {
                 return Ok(tcp);
             }
-            let options = TlsOptions { host: host.to_owned(), ..TlsOptions::default() };
+            let options = TlsOptions {
+                host: host.to_owned(),
+                ..TlsOptions::default()
+            };
             Ok(start_tls(tcp, &options).await?.0)
         })
     }
@@ -73,19 +82,20 @@ impl SocketDial for NativeSocketDial {
 }
 
 /// Randomness and wall-clock time for the protocol handshakes.
-pub trait Entropy: Send + Sync {
-    fn fill(&self, buf: &mut [u8]);
+pub trait Entropy: RandomSource {
     fn unix_seconds(&self) -> u64;
 }
 
 #[derive(Debug, Default)]
 pub struct SystemEntropy;
 
-impl Entropy for SystemEntropy {
+impl RandomSource for SystemEntropy {
     fn fill(&self, buf: &mut [u8]) {
         rand::fill(buf);
     }
+}
 
+impl Entropy for SystemEntropy {
     fn unix_seconds(&self) -> u64 {
         SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
     }
@@ -101,13 +111,18 @@ pub struct DialOptions {
 
 impl Default for DialOptions {
     fn default() -> Self {
-        Self { socket_dial: Arc::new(NativeSocketDial), entropy: Arc::new(SystemEntropy), dial_timeout: None }
+        Self {
+            socket_dial: Arc::new(NativeSocketDial),
+            entropy: Arc::new(SystemEntropy),
+            dial_timeout: None,
+        }
     }
 }
 
 impl DialOptions {
     fn deadline(&self) -> Duration {
-        self.dial_timeout.unwrap_or(Duration::from_millis(DEFAULT_DIAL_DEADLINE_MS))
+        self.dial_timeout
+            .unwrap_or(Duration::from_millis(DEFAULT_DIAL_DEADLINE_MS))
     }
 
     pub(crate) fn random<const N: usize>(&self) -> [u8; N] {
@@ -138,7 +153,10 @@ pub(crate) fn dial_error(stage: DialStage, message: impl Into<String>) -> HttpEr
 /// `assertValidTargetPort`.
 pub(crate) fn assert_valid_target_port(port: u16, protocol: &str) -> Result<(), HttpError> {
     if port == 0 {
-        return Err(dial_error(DialStage::Config, format!("{protocol}: target port must be 1..65535, got {port}")));
+        return Err(dial_error(
+            DialStage::Config,
+            format!("{protocol}: target port must be 1..65535, got {port}"),
+        ));
     }
     Ok(())
 }
@@ -147,7 +165,10 @@ pub(crate) fn assert_valid_target_port(port: u16, protocol: &str) -> Result<(), 
 /// within `max_bytes` when the protocol length-prefixes it.
 pub(crate) fn assert_valid_target_host(host: &str, protocol: &str, max_bytes: Option<usize>) -> Result<(), HttpError> {
     if host.is_empty() {
-        return Err(dial_error(DialStage::Config, format!("{protocol}: target host is empty")));
+        return Err(dial_error(
+            DialStage::Config,
+            format!("{protocol}: target host is empty"),
+        ));
     }
     for c in host.chars() {
         if !c.is_ascii() {
@@ -158,7 +179,10 @@ pub(crate) fn assert_valid_target_host(host: &str, protocol: &str, max_bytes: Op
         }
         let c = c as u32;
         if c < 0x21 || c == 0x7f {
-            return Err(dial_error(DialStage::Config, format!("{protocol}: target host contains a forbidden byte 0x{c:02x}")));
+            return Err(dial_error(
+                DialStage::Config,
+                format!("{protocol}: target host contains a forbidden byte 0x{c:02x}"),
+            ));
         }
     }
     if let Some(max) = max_bytes
@@ -176,9 +200,18 @@ pub(crate) fn assert_valid_target_host(host: &str, protocol: &str, max_bytes: Op
 }
 
 /// `connectOrDialError`.
-pub(crate) async fn connect_or_dial_error(options: &DialOptions, host: &str, port: u16, tls: bool) -> Result<BoxedIo, HttpError> {
+pub(crate) async fn connect_or_dial_error(
+    options: &DialOptions,
+    host: &str,
+    port: u16,
+    tls: bool,
+) -> Result<BoxedIo, HttpError> {
     options.socket_dial.connect(host, port, tls).await.map_err(|cause| {
-        HttpError::dial(DialStage::TcpConnect, format!("tcp connect to {host}:{port} failed"), Some(Box::new(cause)))
+        HttpError::dial(
+            DialStage::TcpConnect,
+            format!("tcp connect to {host}:{port} failed"),
+            Some(Box::new(cause)),
+        )
     })
 }
 
@@ -233,7 +266,12 @@ pub async fn run_direct_connect_request(
 ) -> Result<HttpResponse, HttpError> {
     let stream = with_deadline(
         options,
-        |ms| format!("direct-connect: dial to {}:{} exceeded deadline of {ms}ms", target.host, target.port),
+        |ms| {
+            format!(
+                "direct-connect: dial to {}:{} exceeded deadline of {ms}ms",
+                target.host, target.port
+            )
+        },
         connect_or_dial_error(options, &target.host, target.port, false),
     )
     .await?;
@@ -244,7 +282,11 @@ pub async fn run_direct_connect_request(
 fn default_host_header(target: &ProxyRequestTarget) -> String {
     let host = format_host_for_uri(&target.host);
     let default_port = if target.tls { 443 } else { 80 };
-    if target.port == default_port { host } else { format!("{host}:{}", target.port) }
+    if target.port == default_port {
+        host
+    } else {
+        format!("{host}:{}", target.port)
+    }
 }
 
 pub(crate) async fn open_upstream_stream(
@@ -258,7 +300,13 @@ pub(crate) async fn open_upstream_stream(
     }
     let tls = TlsOptions {
         host: target.sni.clone().unwrap_or_else(|| target.host.clone()),
-        verify_host: Some(target.verify_host.clone().or_else(|| target.sni.clone()).unwrap_or_else(|| target.host.clone())),
+        verify_host: Some(
+            target
+                .verify_host
+                .clone()
+                .or_else(|| target.sni.clone())
+                .unwrap_or_else(|| target.host.clone()),
+        ),
         alpn: alpn.or_else(|| target.alpn.clone()),
         insecure: false,
         prefix: dialed.prefix,
@@ -269,10 +317,16 @@ pub(crate) async fn open_upstream_stream(
         // keeps its stage instead of reading as an inner-TLS fault.
         Err(error) => match HttpError::from_io(error) {
             dial @ HttpError::Dial { .. } => Err(dial),
-            HttpError::Transport { source, .. } => {
-                Err(HttpError::dial(DialStage::InnerTls, "inner tls handshake to upstream failed", source))
-            }
-            other => Err(HttpError::dial(DialStage::InnerTls, "inner tls handshake to upstream failed", Some(Box::new(other)))),
+            HttpError::Transport { source, .. } => Err(HttpError::dial(
+                DialStage::InnerTls,
+                "inner tls handshake to upstream failed",
+                source,
+            )),
+            other => Err(HttpError::dial(
+                DialStage::InnerTls,
+                "inner tls handshake to upstream failed",
+                Some(Box::new(other)),
+            )),
         },
     }
 }
@@ -284,7 +338,10 @@ async fn run_request_on_stream(
     options: &DialOptions,
 ) -> Result<HttpResponse, HttpError> {
     let opened = open_upstream_stream(dialed, target, None, options).await?;
-    let has_host = request.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("host"));
+    let has_host = request
+        .headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("host"));
     let with_host;
     let request = if has_host {
         request
@@ -292,7 +349,10 @@ async fn run_request_on_stream(
         let mut headers = Vec::with_capacity(request.headers.len() + 1);
         headers.push(("Host".to_owned(), default_host_header(target)));
         headers.extend(request.headers.iter().cloned());
-        with_host = HttpRequest { headers, ..request.clone() };
+        with_host = HttpRequest {
+            headers,
+            ..request.clone()
+        };
         &with_host
     };
     fetch_on_stream(opened.stream, request, opened.prefix).await

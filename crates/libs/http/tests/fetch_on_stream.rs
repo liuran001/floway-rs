@@ -131,7 +131,10 @@ fn deliver(raw: &[u8], delivery: &str) -> Vec<Vec<u8>> {
         "whole" => vec![raw.to_vec()],
         "bytewise" => raw.iter().map(|b| vec![*b]).collect(),
         "head then rest" => {
-            let end = raw.windows(4).position(|w| w == b"\r\n\r\n").map_or(raw.len(), |at| at + 4);
+            let end = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .map_or(raw.len(), |at| at + 4);
             vec![raw[..end].to_vec(), raw[end..].to_vec()]
         }
         other => panic!("unknown delivery {other}"),
@@ -178,9 +181,18 @@ async fn request_bytes_match_fetch_on_stream() {
             (Ok(response), None) => {
                 response.body.collect().await.unwrap();
                 let writes = writes.lock().unwrap();
-                assert_eq!(hex(&writes.concat()), case["written"].as_str().unwrap(), "{name}: bytes");
+                assert_eq!(
+                    hex(&writes.concat()),
+                    case["written"].as_str().unwrap(),
+                    "{name}: bytes"
+                );
                 let sizes: Vec<u64> = writes.iter().map(|w| w.len() as u64).collect();
-                let expected: Vec<u64> = case["writes"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).collect();
+                let expected: Vec<u64> = case["writes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|n| n.as_u64().unwrap())
+                    .collect();
                 assert_eq!(sizes, expected, "{name}: write boundaries");
             }
             (Err(error), Some(expected)) => assert_error_matches(name, &error, expected, true),
@@ -214,8 +226,15 @@ fn fetch_header_entries(headers: &http::HeaderMap) -> Vec<(String, String)> {
 #[tokio::test]
 async fn responses_match_fetch_on_stream() {
     for case in vectors()["responses"].as_array().unwrap() {
-        let name = &format!("{} ({})", case["name"].as_str().unwrap(), case["delivery"].as_str().unwrap());
-        let (io, _) = ScriptedIo::new(deliver(&unhex(case["raw"].as_str().unwrap()), case["delivery"].as_str().unwrap()));
+        let name = &format!(
+            "{} ({})",
+            case["name"].as_str().unwrap(),
+            case["delivery"].as_str().unwrap()
+        );
+        let (io, _) = ScriptedIo::new(deliver(
+            &unhex(case["raw"].as_str().unwrap()),
+            case["delivery"].as_str().unwrap(),
+        ));
         let request = HttpRequest {
             method: "GET".into(),
             path: "/".into(),

@@ -11,6 +11,7 @@ bytes.workspace = true
 futures-util.workspace = true
 http.workspace = true
 rustls.workspace = true
+sha1.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

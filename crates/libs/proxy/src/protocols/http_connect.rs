@@ -16,7 +16,8 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::bytes::{find_double_crlf_from, format_host_for_uri};
 use crate::dial::{
-    DialOptions, DialResult, DialTarget, assert_valid_target_host, assert_valid_target_port, connect_or_dial_error, dial_error,
+    DialOptions, DialResult, DialTarget, assert_valid_target_host, assert_valid_target_port, connect_or_dial_error,
+    dial_error,
 };
 
 /// Bound on the CONNECT reply head; far above any real reply.
@@ -45,14 +46,22 @@ pub(crate) async fn dial(
     head.push_str("\r\n");
     socket.write_all(head.as_bytes()).await.map_err(HttpError::transport)?;
 
-    Ok(DialResult { stream: Box::new(ConnectPeel { inner: socket, state: PeelState::Head(BytesMut::new()) }), prefix: None })
+    Ok(DialResult {
+        stream: Box::new(ConnectPeel {
+            inner: socket,
+            state: PeelState::Head(BytesMut::new()),
+        }),
+        prefix: None,
+    })
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(ALPHABET[(n >> (18 - 6 * i) & 0x3f) as usize] as char);
@@ -78,7 +87,9 @@ struct ConnectPeel {
 
 /// RFC 9112 §4 status line, as the TS `STATUS_LINE` pattern reads it.
 fn parse_status_line(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix("HTTP/1.0 ").or_else(|| line.strip_prefix("HTTP/1.1 "))?;
+    let rest = line
+        .strip_prefix("HTTP/1.0 ")
+        .or_else(|| line.strip_prefix("HTTP/1.1 "))?;
     let (code, reason) = (rest.get(..3)?, rest.get(3..)?);
     if !code.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -94,11 +105,17 @@ fn check_reply(head: &[u8]) -> Result<(), HttpError> {
     let text = String::from_utf8_lossy(head);
     let status_line = text.split("\r\n").next().unwrap_or("");
     let Some((code, reason)) = parse_status_line(status_line) else {
-        return Err(dial_error(DialStage::ProxyHandshake, format!("CONNECT bad status line: {}", json_quote(status_line))));
+        return Err(dial_error(
+            DialStage::ProxyHandshake,
+            format!("CONNECT bad status line: {}", json_quote(status_line)),
+        ));
     };
     let status: u16 = code.parse().expect("three digits");
     if !(200..300).contains(&status) {
-        return Err(dial_error(DialStage::ProxyHandshake, format!("CONNECT replied {code} {reason}").trim_end().to_owned()));
+        return Err(dial_error(
+            DialStage::ProxyHandshake,
+            format!("CONNECT replied {code} {reason}").trim_end().to_owned(),
+        ));
     }
     Ok(())
 }
@@ -141,7 +158,10 @@ impl AsyncRead for ConnectPeel {
                     let mut read = ReadBuf::new(&mut chunk);
                     ready!(Pin::new(&mut this.inner).poll_read(cx, &mut read))?;
                     if read.filled().is_empty() {
-                        let error = dial_error(DialStage::ProxyHandshake, format!("CONNECT: EOF before status ({} bytes read)", acc.len()));
+                        let error = dial_error(
+                            DialStage::ProxyHandshake,
+                            format!("CONNECT: EOF before status ({} bytes read)", acc.len()),
+                        );
                         this.state = PeelState::Failed;
                         return Poll::Ready(Err(HttpError::into_io(error)));
                     }
@@ -160,7 +180,9 @@ impl AsyncRead for ConnectPeel {
                             this.state = PeelState::Failed;
                             return Poll::Ready(Err(HttpError::into_io(dial_error(
                                 DialStage::ProxyHandshake,
-                                format!("CONNECT response exceeded {HEADER_BUFFER_CAP} bytes without a header terminator"),
+                                format!(
+                                    "CONNECT response exceeded {HEADER_BUFFER_CAP} bytes without a header terminator"
+                                ),
                             ))));
                         }
                         None => {}

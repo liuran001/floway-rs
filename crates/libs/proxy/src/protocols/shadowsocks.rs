@@ -18,8 +18,8 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 use crate::bytes::{SOCKS_ATYP, encode_atyp_address};
 use crate::config::{Ss2022Method, SsMethod};
 use crate::dial::{
-    DialOptions, DialResult, DialTarget, Entropy, assert_valid_target_host, assert_valid_target_port, connect_or_dial_error, dial_error,
-   
+    DialOptions, DialResult, DialTarget, Entropy, assert_valid_target_host, assert_valid_target_port,
+    connect_or_dial_error, dial_error,
 };
 use crate::encoding::base64_decode;
 
@@ -68,8 +68,12 @@ impl Cipher {
     fn open(&self, counter: u64, sealed: &[u8]) -> Result<Vec<u8>, String> {
         let nonce = le_nonce(counter);
         match self {
-            Self::Aes128(c) => c.decrypt(&nonce.into(), sealed).map_err(|_| "aes-gcm: invalid tag".to_owned()),
-            Self::Aes256(c) => c.decrypt(&nonce.into(), sealed).map_err(|_| "aes-gcm: invalid tag".to_owned()),
+            Self::Aes128(c) => c
+                .decrypt(&nonce.into(), sealed)
+                .map_err(|_| "aes-gcm: invalid tag".to_owned()),
+            Self::Aes256(c) => c
+                .decrypt(&nonce.into(), sealed)
+                .map_err(|_| "aes-gcm: invalid tag".to_owned()),
             Self::Chacha(c) => c.decrypt(&nonce.into(), sealed).map_err(|_| "invalid tag".to_owned()),
         }
     }
@@ -171,7 +175,10 @@ pub(crate) async fn dial_aead(
         eof: false,
         entropy: options.entropy.clone(),
     };
-    Ok(DialResult { stream: Box::new(stream), prefix: None })
+    Ok(DialResult {
+        stream: Box::new(stream),
+        prefix: None,
+    })
 }
 
 pub(crate) async fn dial_2022(
@@ -186,10 +193,17 @@ pub(crate) async fn dial_2022(
     assert_valid_target_host(&target.host, "SS2022", Some(255))?;
     let key_len = key_len_2022(method);
     let psk = base64_decode(password_base64).map_err(|cause| {
-        HttpError::dial(DialStage::Config, "SS2022: invalid base64 in PSK", Some(Box::new(cause)))
+        HttpError::dial(
+            DialStage::Config,
+            "SS2022: invalid base64 in PSK",
+            Some(Box::new(cause)),
+        )
     })?;
     if psk.len() != key_len {
-        return Err(dial_error(DialStage::Config, format!("SS2022: PSK is {} bytes, expected {key_len}", psk.len())));
+        return Err(dial_error(
+            DialStage::Config,
+            format!("SS2022: PSK is {} bytes, expected {key_len}", psk.len()),
+        ));
     }
     let mut socket = connect_or_dial_error(options, host, port, false).await?;
 
@@ -231,7 +245,10 @@ pub(crate) async fn dial_2022(
         eof: false,
         entropy: options.entropy.clone(),
     };
-    Ok(DialResult { stream: Box::new(stream), prefix: None })
+    Ok(DialResult {
+        stream: Box::new(stream),
+        prefix: None,
+    })
 }
 
 enum Flavor {
@@ -355,10 +372,16 @@ impl SsStream {
                 let len = usize::from(u16::from_be_bytes([len_plain[0], len_plain[1]]));
                 match self.flavor {
                     Flavor::Aead { .. } if len == 0 || len > MAX_PAYLOAD_AEAD => {
-                        return Poll::Ready(Err(dial_error(DialStage::ProxyHandshake, format!("SS: bad payload length {len}"))));
+                        return Poll::Ready(Err(dial_error(
+                            DialStage::ProxyHandshake,
+                            format!("SS: bad payload length {len}"),
+                        )));
                     }
                     Flavor::Ss2022 { .. } if len == 0 => {
-                        return Poll::Ready(Err(dial_error(DialStage::ProxyHandshake, "SS2022: zero-length payload")));
+                        return Poll::Ready(Err(dial_error(
+                            DialStage::ProxyHandshake,
+                            "SS2022: zero-length payload",
+                        )));
                     }
                     _ => {}
                 }
@@ -391,7 +414,10 @@ impl SsStream {
                 }
                 let fixed = self.open(n)?;
                 if fixed[0] != 0x01 {
-                    return Poll::Ready(Err(dial_error(DialStage::ProxyHandshake, format!("SS2022: bad response type {}", fixed[0]))));
+                    return Poll::Ready(Err(dial_error(
+                        DialStage::ProxyHandshake,
+                        format!("SS2022: bad response type {}", fixed[0]),
+                    )));
                 }
                 let timestamp = u64::from_be_bytes(fixed[1..9].try_into().expect("8 bytes"));
                 let skew = i128::from(self.entropy.unix_seconds()) - i128::from(timestamp);
@@ -429,7 +455,10 @@ impl SsStream {
             return error;
         }
         let label = self.label();
-        dial_error(DialStage::ProxyHandshake, format!("{label} handshake decrypt failed: {error}"))
+        dial_error(
+            DialStage::ProxyHandshake,
+            format!("{label} handshake decrypt failed: {error}"),
+        )
     }
 
     fn poll_flush_out(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
