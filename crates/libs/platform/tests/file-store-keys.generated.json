@@ -1,0 +1,106 @@
+{
+ "source": "Floway 539572c0588fa511004fe686edc30cc32fccc6ea platforms/node/src/fs-file-store.ts on linux",
+ "vectors": [
+  {
+   "key": "a",
+   "segments": [
+    "a"
+   ]
+  },
+  {
+   "key": "a/b/c.json",
+   "segments": [
+    "a",
+    "b",
+    "c.json"
+   ]
+  },
+  {
+   "key": "a//b",
+   "segments": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "key": "./a/./b",
+   "segments": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "key": "a/../b",
+   "segments": [
+    "b"
+   ]
+  },
+  {
+   "key": "a/b/..",
+   "segments": [
+    "a"
+   ]
+  },
+  {
+   "key": "",
+   "segments": []
+  },
+  {
+   "key": ".",
+   "segments": []
+  },
+  {
+   "key": "..",
+   "error": "FsFileStore: key escapes root (..)"
+  },
+  {
+   "key": "../x",
+   "error": "FsFileStore: key escapes root (../x)"
+  },
+  {
+   "key": "a/../../x",
+   "error": "FsFileStore: key escapes root (a/../../x)"
+  },
+  {
+   "key": "/etc/passwd",
+   "error": "FsFileStore: absolute keys are not supported (/etc/passwd)"
+  },
+  {
+   "key": "dumps/2026-12-21/abc.json.gz",
+   "segments": [
+    "dumps",
+    "2026-12-21",
+    "abc.json.gz"
+   ]
+  },
+  {
+   "key": "responses/k1/s1/0123abcd-text.txt",
+   "segments": [
+    "responses",
+    "k1",
+    "s1",
+    "0123abcd-text.txt"
+   ]
+  },
+  {
+   "key": "imgwebp:abc:10x10:webp:q80",
+   "segments": [
+    "imgwebp:abc:10x10:webp:q80"
+   ]
+  },
+  {
+   "key": "a b/c d",
+   "segments": [
+    "a b",
+    "c d"
+   ]
+  },
+  {
+   "key": "ünï/çødé",
+   "segments": [
+    "ünï",
+    "çødé"
+   ]
+  }
+ ]
+}

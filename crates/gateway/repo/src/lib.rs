@@ -2,6 +2,7 @@
 
 pub mod database;
 pub mod migrations;
+pub mod server_secret;
 
 pub use database::SqlDatabase;
 pub use migrations::{MigrationSource, apply_migrations, embedded_migration_names};

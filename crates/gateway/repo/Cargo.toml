@@ -8,8 +8,16 @@ build = "build.rs"
 
 [dependencies]
 anyhow.workspace = true
+floway-json.workspace = true
+hkdf.workspace = true
+rand.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
 rusqlite.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

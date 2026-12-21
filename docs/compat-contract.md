@@ -49,7 +49,7 @@ environment must drop them, and the binary refuses to start while
 
 | Surface | Requirement | Verified by |
 |---|---|---|
-| File store keys | Same key → path mapping under `FLOWAY_FILES_DIR`. | _pending_ (P2) |
+| File store keys | Same key → path mapping under `FLOWAY_FILES_DIR`. | `crates/libs/platform/tests/file_store_keys.rs` against the Node `FsFileStore` on Linux (`scripts/golden/file-store.mts`). |
 | Dump bodies | Same gzip layout and descriptors as `gateway/dump`. | _pending_ (P5) |
 | Responses item blobs, spilled files | Same paths (`<root><apiKeyHash>/<itemScopeHash>/<sha256>-<suffix>.<ext>`). | _pending_ (P3) |
 | Image cache | Same cache key (`imgwebp:<sha256>:<WxH or orig>:webp:q<quality>`) and WebP output. | _pending_ (P7) |
@@ -60,7 +60,7 @@ environment must drop them, and the binary refuses to start while
 |---|---|---|
 | Passwords | PBKDF2-SHA256 (`pbkdf2-sha256` scheme) plus legacy bcrypt and argon2id verification. | _pending_ (P7) |
 | Sessions, API keys | Same token formats and hashes. | _pending_ (P3) |
-| `serverSecret` subkeys | HKDF-SHA256, salt `floway:server-secret:v1`, info `floway:server-secret:subkey:v1:<domain>` for `affinity`, `responses-content`, `sidecar`. | _pending_ (P3) |
+| `serverSecret` subkeys | HKDF-SHA256, salt `floway:server-secret:v1`, info `floway:server-secret:subkey:v1:<domain>` for `affinity`, `responses-content`, `sidecar`. | `crates/gateway/repo/tests/server_secret.rs` against `scripts/golden/server-secret.mts`. |
 | poly-hash | Bit-identical output of `libs/poly-hash`. | `crates/libs/poly-hash/tests/vectors.rs` against vectors from the TS implementation (`scripts/golden/poly-hash.mts`). |
 | TOTP, recovery codes, passkeys | Secrets, hashes and the CBOR credential encoding read and written as today. | _pending_ (P7) |
 
