@@ -2,6 +2,7 @@
 
 use crate::body::RequestBody;
 use crate::error::{HttpError, ProtocolErrorCode};
+use crate::grammar::{forbidden_value_unit, is_token, json_string};
 
 /// One request on a dialed stream.
 #[derive(Clone, Debug)]
@@ -14,44 +15,7 @@ pub struct HttpRequest {
     pub body: Option<RequestBody>,
 }
 
-/// RFC 9110 §5.6.2 `tchar`.
-fn is_tchar(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
-}
-
-pub(crate) fn is_token(value: &str) -> bool {
-    !value.is_empty() && value.bytes().all(is_tchar)
-}
-
-fn json_string(value: &str) -> String {
-    // `JSON.stringify` of a string, for error messages.
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// First code unit of `value` that `fetchOnStream` refuses in a header value:
-/// a C0 control other than HTAB, or DEL.
-fn forbidden_value_unit(value: &str) -> Option<u32> {
-    value
-        .chars()
-        .map(|c| c as u32)
-        .find(|&c| (c < 0x20 && c != 0x09) || c == 0x7f)
-}
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
 fn bad_headers(message: String, rfc: &'static str) -> HttpError {
     HttpError::protocol(ProtocolErrorCode::BadHeaders, message, Some(rfc))
@@ -117,8 +81,16 @@ pub(crate) fn normalize_request_head(request: &HttpRequest) -> Result<Vec<(Strin
         headers.push((name.clone(), value.clone()));
     }
     headers.push(("Connection".into(), "close".into()));
-    if let Some(body) = &request.body {
-        headers.push(("Content-Length".into(), body.content_length().to_string()));
+    // `Number.isSafeInteger`: the TS layer refuses a length a double cannot
+    // hold exactly.
+    let length = request.body.as_ref().map_or(0, RequestBody::content_length);
+    if length > MAX_SAFE_INTEGER {
+        return Err(HttpError::Local(
+            "HTTP request body content length must be a non-negative safe integer".into(),
+        ));
+    }
+    if request.body.is_some() {
+        headers.push(("Content-Length".into(), length.to_string()));
     }
     Ok(headers)
 }

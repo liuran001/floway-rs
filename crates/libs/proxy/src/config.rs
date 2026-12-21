@@ -1,8 +1,8 @@
 //! `ProxyConfig`: `libs/proxy/shared/src/proxy-config.ts`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SsMethod {
     #[serde(rename = "aes-128-gcm")]
     Aes128Gcm,
@@ -23,7 +23,7 @@ impl SsMethod {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ss2022Method {
     #[serde(rename = "2022-blake3-aes-128-gcm")]
     Blake3Aes128Gcm,
@@ -46,7 +46,7 @@ impl Ss2022Method {
 
 /// One proxy. `name` is the URI fragment if present, else `<host>:<port>`;
 /// `host` is the URL hostname (IPv6 literals keep their brackets).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all_fields = "camelCase")]
 pub enum ProxyConfig {
     #[serde(rename = "http")]

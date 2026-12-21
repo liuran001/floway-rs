@@ -1,17 +1,20 @@
 //! `fetchOnStream`: one HTTP/1.1 request over an established stream.
 
 use bytes::Bytes;
-use futures_util::TryStreamExt;
-use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
-use http_body_util::BodyStream as HttpBodyStream;
-use hyper::ext::ReasonPhrase;
-use hyper_util::rt::TokioIo;
+use futures_util::StreamExt;
+use http::HeaderMap;
+use tokio::io::AsyncWriteExt;
 
-use crate::body::{FailureSlot, OutboundBody, ResponseBody};
+use crate::body::{ReplayableBody, RequestBody, ResponseBody};
 use crate::decode::decode_content_encoding;
-use crate::error::{HttpError, ProtocolErrorCode, from_hyper};
-use crate::io::{BoxedIo, PrefixedIo};
+use crate::error::{HttpError, ProtocolErrorCode};
+use crate::io::BoxedIo;
+use crate::parser::{RawResponse, parse_http_response};
 use crate::request::{HttpRequest, normalize_request_head};
+
+/// Plaintext size of one body write. Each write maps 1:1 to one record on a
+/// record-framed stream (TLS, Shadowsocks), as in the TS layer.
+const BODY_WRITE_CHUNK_SIZE: usize = 16384;
 
 /// A final (non-1xx) upstream response.
 #[derive(Debug)]
@@ -23,54 +26,97 @@ pub struct HttpResponse {
     pub body: ResponseBody,
 }
 
-/// Run `request` over `stream` and parse the response. `prefix` is written
-/// ahead of the request head in the same write. The connection is
-/// single-use (`Connection: close`) and closes once the body is read to its
-/// end or dropped.
+/// Run `request` over `stream` and parse the response. The head goes out in
+/// one write, joined behind `prefix`; the body follows in writes of at most
+/// 16 KiB, and the response is read once the request is fully written. The
+/// connection is single-use (`Connection: close`) and closes once the body
+/// is read to its end or dropped.
 pub async fn fetch_on_stream(
-    stream: BoxedIo,
+    mut stream: BoxedIo,
     request: &HttpRequest,
     prefix: Option<Bytes>,
 ) -> Result<HttpResponse, HttpError> {
     let headers = normalize_request_head(request)?;
 
-    let method = Method::from_bytes(request.method.as_bytes()).map_err(|error| HttpError::Local(error.to_string()))?;
-    let mut builder = http::Request::builder().method(method).uri(request.path.as_str());
-    let header_map = builder.headers_mut().expect("a fresh builder holds no error");
+    let prefix = prefix.unwrap_or_default();
+    let mut head = Vec::with_capacity(prefix.len() + 256);
+    head.extend_from_slice(&prefix);
+    head.extend_from_slice(request.method.as_bytes());
+    head.push(b' ');
+    head.extend_from_slice(request.path.as_bytes());
+    head.extend_from_slice(b" HTTP/1.1\r\n");
     for (name, value) in &headers {
-        let name = HeaderName::from_bytes(name.as_bytes()).map_err(|error| HttpError::Local(error.to_string()))?;
-        let value = HeaderValue::from_bytes(value.as_bytes()).map_err(|error| HttpError::Local(error.to_string()))?;
-        header_map.append(name, value);
+        head.extend_from_slice(name.as_bytes());
+        head.extend_from_slice(b": ");
+        head.extend_from_slice(value.as_bytes());
+        head.extend_from_slice(b"\r\n");
     }
-    let failure = FailureSlot::default();
-    let outbound = builder
-        .body(OutboundBody::new(request.body.as_ref(), failure.clone()))
-        .map_err(|error| HttpError::Local(error.to_string()))?;
+    head.extend_from_slice(b"\r\n");
+    write(&mut stream, &head).await?;
+    drop(head);
 
-    let io = TokioIo::new(PrefixedIo::new(stream, prefix));
-    let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
-        .handshake::<_, OutboundBody>(io)
-        .await
-        .map_err(from_hyper)?;
-    tokio::spawn(async move {
-        // Errors surface through the response or its body.
-        let _ = connection.await;
-    });
+    match &request.body {
+        None => {}
+        Some(RequestBody::Bytes(bytes)) => write_bytes(&mut stream, bytes).await?,
+        Some(RequestBody::Replayable(body)) => write_stream_body(&mut stream, body.as_ref()).await?,
+    }
 
-    let response = sender.send_request(outbound).await.map_err(|error| {
-        // A body failure is the cause, whatever hyper reports around it.
-        failure
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-            .unwrap_or_else(|| from_hyper(error))
-    })?;
-    to_response(response)
+    to_response(parse_http_response(stream).await?)
 }
 
-fn to_response(response: http::Response<hyper::body::Incoming>) -> Result<HttpResponse, HttpError> {
-    let (parts, incoming) = response.into_parts();
-    let status = parts.status.as_u16();
+async fn write(stream: &mut BoxedIo, bytes: &[u8]) -> Result<(), HttpError> {
+    stream.write_all(bytes).await.map_err(HttpError::from_io)?;
+    stream.flush().await.map_err(HttpError::from_io)
+}
+
+async fn write_bytes(stream: &mut BoxedIo, bytes: &[u8]) -> Result<(), HttpError> {
+    for chunk in bytes.chunks(BODY_WRITE_CHUNK_SIZE) {
+        write(stream, chunk).await?;
+    }
+    Ok(())
+}
+
+async fn write_stream_body(stream: &mut BoxedIo, body: &dyn ReplayableBody) -> Result<(), HttpError> {
+    let declared = body.content_length();
+    let mut source = body.open();
+    let mut written = 0u64;
+    while let Some(chunk) = source.next().await {
+        let chunk = chunk?;
+        written += chunk.len() as u64;
+        if written > declared {
+            return Err(HttpError::Local(
+                "HTTP request body stream exceeded its declared content length".into(),
+            ));
+        }
+        write_bytes(stream, &chunk).await?;
+    }
+    if written != declared {
+        return Err(HttpError::Local(
+            "HTTP request body stream ended before its declared content length".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Fetch §response-class `reason-phrase`: HTAB, SP, VCHAR or obs-text, as
+/// the Web `Response` constructor holds `statusText` to.
+fn is_reason_phrase(text: &str) -> bool {
+    text.chars()
+        .all(|c| c == '\t' || (' '..='~').contains(&c) || ('\u{80}'..='\u{ff}').contains(&c))
+}
+
+fn invalid_status_text() -> HttpError {
+    HttpError::Local("Invalid statusText".into())
+}
+
+/// `toWebResponse`.
+fn to_response(raw: RawResponse) -> Result<HttpResponse, HttpError> {
+    let RawResponse {
+        status,
+        status_text,
+        mut headers,
+        body,
+    } = raw;
     if !(200..=599).contains(&status) {
         return Err(HttpError::protocol(
             ProtocolErrorCode::BadStatusLine,
@@ -78,19 +124,12 @@ fn to_response(response: http::Response<hyper::body::Incoming>) -> Result<HttpRe
             Some("WHATWG Fetch §response-class"),
         ));
     }
-    let status_text = parts
-        .extensions
-        .get::<ReasonPhrase>()
-        .map(|reason| String::from_utf8_lossy(reason.as_bytes()).into_owned())
-        .unwrap_or_else(|| parts.status.canonical_reason().unwrap_or("").to_owned());
-    let mut headers = parts.headers;
-    // Framing is undone here, so its header goes with it, as the TS parser
-    // drops it once it has decoded the chunks.
-    headers.remove(http::header::TRANSFER_ENCODING);
-
     // RFC 9110 §15.3.5, §15.4.5: 204 and 304 carry no body.
-    if parts.status == StatusCode::NO_CONTENT || parts.status == StatusCode::NOT_MODIFIED {
-        drop(incoming);
+    if status == 204 || status == 304 {
+        drop(body);
+        if !is_reason_phrase(&status_text) {
+            return Err(invalid_status_text());
+        }
         return Ok(HttpResponse {
             status,
             status_text,
@@ -98,13 +137,10 @@ fn to_response(response: http::Response<hyper::body::Incoming>) -> Result<HttpRe
             body: ResponseBody::empty(),
         });
     }
-
-    let raw = Box::pin(
-        HttpBodyStream::new(incoming)
-            .try_filter_map(|frame| async move { Ok(frame.into_data().ok()) })
-            .map_err(from_hyper),
-    );
-    let body = decode_content_encoding(raw, &mut headers)?;
+    let body = decode_content_encoding(body, &mut headers)?;
+    if !is_reason_phrase(&status_text) {
+        return Err(invalid_status_text());
+    }
     Ok(HttpResponse {
         status,
         status_text,

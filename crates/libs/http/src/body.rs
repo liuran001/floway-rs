@@ -6,7 +6,6 @@ use std::task::{Context, Poll};
 
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
-use http_body::{Body, Frame, SizeHint};
 
 use crate::error::HttpError;
 
@@ -64,102 +63,6 @@ pub async fn read_replayable_body(body: &dyn ReplayableBody) -> Result<Bytes, Ht
         ));
     }
     Ok(Bytes::from(out))
-}
-
-/// The outbound body handed to hyper. A replayable stream is held to its
-/// declared length with the messages `fetchOnStream` throws.
-///
-/// hyper keeps a body error only as a borrowed cause, so the typed error is
-/// parked in `failure` and hyper sees the [`BodyFailed`] marker.
-pub(crate) struct OutboundBody {
-    state: OutboundState,
-    declared: u64,
-    written: u64,
-    failure: FailureSlot,
-}
-
-pub(crate) type FailureSlot = Arc<std::sync::Mutex<Option<HttpError>>>;
-
-#[derive(Debug, thiserror::Error)]
-#[error("the request body failed")]
-pub(crate) struct BodyFailed;
-
-enum OutboundState {
-    Empty,
-    Bytes(Option<Bytes>),
-    Stream(BodyStream),
-    Done,
-}
-
-impl OutboundBody {
-    pub(crate) fn new(body: Option<&RequestBody>, failure: FailureSlot) -> Self {
-        let (state, declared) = match body {
-            None => (OutboundState::Empty, 0),
-            Some(RequestBody::Bytes(bytes)) => (OutboundState::Bytes(Some(bytes.clone())), bytes.len() as u64),
-            Some(RequestBody::Replayable(body)) => (OutboundState::Stream(body.open()), body.content_length()),
-        };
-        Self {
-            state,
-            declared,
-            written: 0,
-            failure,
-        }
-    }
-
-    fn fail(&mut self, error: HttpError) -> Poll<Option<Result<Frame<Bytes>, BodyFailed>>> {
-        self.state = OutboundState::Done;
-        *self.failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
-        Poll::Ready(Some(Err(BodyFailed)))
-    }
-}
-
-impl Body for OutboundBody {
-    type Data = Bytes;
-    type Error = BodyFailed;
-
-    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BodyFailed>>> {
-        let this = self.get_mut();
-        match &mut this.state {
-            OutboundState::Empty | OutboundState::Done => Poll::Ready(None),
-            OutboundState::Bytes(bytes) => {
-                Poll::Ready(bytes.take().filter(|b| !b.is_empty()).map(|b| Ok(Frame::data(b))))
-            }
-            OutboundState::Stream(stream) => match stream.as_mut().poll_next(cx) {
-                Poll::Pending => Poll::Pending,
-                Poll::Ready(Some(Ok(chunk))) => {
-                    this.written += chunk.len() as u64;
-                    if this.written > this.declared {
-                        return this.fail(HttpError::Local(
-                            "HTTP request body stream exceeded its declared content length".into(),
-                        ));
-                    }
-                    Poll::Ready(Some(Ok(Frame::data(chunk))))
-                }
-                Poll::Ready(Some(Err(error))) => this.fail(error),
-                Poll::Ready(None) => {
-                    if this.written != this.declared {
-                        return this.fail(HttpError::Local(
-                            "HTTP request body stream ended before its declared content length".into(),
-                        ));
-                    }
-                    this.state = OutboundState::Done;
-                    Poll::Ready(None)
-                }
-            },
-        }
-    }
-
-    fn is_end_stream(&self) -> bool {
-        match &self.state {
-            OutboundState::Empty | OutboundState::Done => true,
-            OutboundState::Bytes(bytes) => bytes.as_ref().is_none_or(Bytes::is_empty),
-            OutboundState::Stream(_) => false,
-        }
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        SizeHint::with_exact(self.declared)
-    }
 }
 
 /// An upstream response body: decoded bytes, or the failure that ended it.

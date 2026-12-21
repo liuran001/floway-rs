@@ -213,20 +213,23 @@ pub fn is_failover_transport_error(error: &HttpError) -> bool {
     }
 }
 
-/// Classify a hyper failure that did not come from the request body.
-pub(crate) fn from_hyper(error: hyper::Error) -> HttpError {
-    if error.is_parse() || error.is_parse_status() {
-        let code = if error.is_parse_status() {
-            ProtocolErrorCode::BadStatusLine
-        } else {
-            ProtocolErrorCode::BadHeaders
-        };
-        return HttpError::protocol(code, error.to_string(), None);
+impl HttpError {
+    /// The typed failure a stream layer carried through `io::Error` (a proxy
+    /// handshake that failed on first read), or a transport failure of the
+    /// stream itself.
+    pub fn from_io(error: std::io::Error) -> Self {
+        if error.get_ref().is_some_and(|inner| inner.is::<HttpError>()) {
+            let inner = error.into_inner().expect("a custom error was just seen");
+            return *inner.downcast::<HttpError>().expect("the inner error was just checked");
+        }
+        Self::transport(error)
     }
-    if error.is_incomplete_message() {
-        return HttpError::protocol(ProtocolErrorCode::Eof, error.to_string(), None);
+
+    /// Carry this failure through an `AsyncRead` / `AsyncWrite` layer, for
+    /// [`HttpError::from_io`] to take back out.
+    pub fn into_io(self) -> std::io::Error {
+        std::io::Error::other(self)
     }
-    HttpError::transport(error)
 }
 
 pub struct DisplayChain<'a>(pub &'a (dyn StdError + 'static));

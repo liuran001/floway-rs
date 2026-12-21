@@ -1,12 +1,16 @@
 //! `fetch_on_stream` against vectors recorded from the TS `fetchOnStream`
 //! with Node's content decoders (scripts/golden/http.mts).
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::io;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 
 use bytes::Bytes;
 use floway_http::{BodyStream, HttpError, HttpRequest, ReplayableBody, RequestBody, fetch_on_stream};
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 const VECTORS: &str = include_str!("fetch-on-stream.generated.json");
 
@@ -75,54 +79,63 @@ fn request_from(case: &Value) -> HttpRequest {
     }
 }
 
-/// Reads one request (head plus Content-Length body), answers with
-/// `response`, then closes. Returns everything the client wrote.
-async fn serve_once(mut server: DuplexStream, response: Vec<u8>) -> Vec<u8> {
-    let mut seen = Vec::new();
-    let mut buf = [0u8; 4096];
-    loop {
-        if let Some(end) = find(&seen, b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&seen[..end]).to_ascii_lowercase();
-            let length: usize = head
-                .lines()
-                .find_map(|line| line.strip_prefix("content-length:"))
-                .map_or(0, |v| v.trim().parse().unwrap());
-            if seen.len() >= end + 4 + length {
-                break;
+/// A stream that answers each read with the next scripted chunk (as the
+/// generator's readable enqueues them) and records every write.
+struct ScriptedIo {
+    reads: VecDeque<Vec<u8>>,
+    writes: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+impl ScriptedIo {
+    fn new(reads: Vec<Vec<u8>>) -> (Self, Arc<Mutex<Vec<Vec<u8>>>>) {
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let io = Self {
+            reads: reads.into_iter().filter(|r| !r.is_empty()).collect(),
+            writes: writes.clone(),
+        };
+        (io, writes)
+    }
+}
+
+impl AsyncRead for ScriptedIo {
+    fn poll_read(mut self: Pin<&mut Self>, _: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        if let Some(mut chunk) = self.reads.pop_front() {
+            let n = chunk.len().min(buf.remaining());
+            buf.put_slice(&chunk[..n]);
+            if n < chunk.len() {
+                self.reads.push_front(chunk.split_off(n));
             }
         }
-        match server.read(&mut buf).await {
-            Ok(0) | Err(_) => return seen,
-            Ok(n) => seen.extend_from_slice(&buf[..n]),
-        }
+        Poll::Ready(Ok(()))
     }
-    let _ = server.write_all(&response).await;
-    let _ = server.shutdown().await;
-    seen
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack.windows(needle.len()).position(|w| w == needle)
+impl AsyncWrite for ScriptedIo {
+    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        self.writes.lock().unwrap().push(buf.to_vec());
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
 }
 
-/// Header names are case-insensitive and hyper writes them in lower case;
-/// everything else must match byte for byte.
-fn normalize_request(bytes: &[u8]) -> Vec<u8> {
-    let end = find(bytes, b"\r\n\r\n").expect("a complete head");
-    let head = &bytes[..end];
-    let mut out = Vec::new();
-    for (i, line) in head.split(|b| *b == b'\n').enumerate() {
-        if i > 0 {
-            out.push(b'\n');
-            let colon = line.iter().position(|b| *b == b':').unwrap();
-            out.extend(line[..colon].to_ascii_lowercase());
-            out.extend_from_slice(&line[colon..]);
-        } else {
-            out.extend_from_slice(line);
+/// The generator's deliveries: the reads a response arrives in.
+fn deliver(raw: &[u8], delivery: &str) -> Vec<Vec<u8>> {
+    match delivery {
+        "whole" => vec![raw.to_vec()],
+        "bytewise" => raw.iter().map(|b| vec![*b]).collect(),
+        "head then rest" => {
+            let end = raw.windows(4).position(|w| w == b"\r\n\r\n").map_or(raw.len(), |at| at + 4);
+            vec![raw[..end].to_vec(), raw[end..].to_vec()]
         }
+        other => panic!("unknown delivery {other}"),
     }
-    out.extend_from_slice(&bytes[end..]);
-    out
 }
 
 fn error_parts(error: &HttpError) -> (String, Option<String>, String) {
@@ -155,23 +168,20 @@ fn assert_error_matches(name: &str, actual: &HttpError, expected: &Value, compar
 
 #[tokio::test]
 async fn request_bytes_match_fetch_on_stream() {
-    let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec();
+    let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
     for case in vectors()["requests"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let (client, server) = tokio::io::duplex(1 << 20);
-        let served = tokio::spawn(serve_once(server, ok.clone()));
+        let (io, writes) = ScriptedIo::new(vec![ok.to_vec()]);
         let prefix = case["prefix"].as_str().map(|p| Bytes::from(p.to_owned()));
-        let result = fetch_on_stream(Box::new(client), &request_from(case), prefix).await;
+        let result = fetch_on_stream(Box::new(io), &request_from(case), prefix).await;
         match (result, case.get("error")) {
             (Ok(response), None) => {
                 response.body.collect().await.unwrap();
-                let written = served.await.unwrap();
-                let expected = unhex(case["written"].as_str().unwrap());
-                assert_eq!(
-                    String::from_utf8_lossy(&normalize_request(&written)),
-                    String::from_utf8_lossy(&normalize_request(&expected)),
-                    "{name}"
-                );
+                let writes = writes.lock().unwrap();
+                assert_eq!(hex(&writes.concat()), case["written"].as_str().unwrap(), "{name}: bytes");
+                let sizes: Vec<u64> = writes.iter().map(|w| w.len() as u64).collect();
+                let expected: Vec<u64> = case["writes"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).collect();
+                assert_eq!(sizes, expected, "{name}: write boundaries");
             }
             (Err(error), Some(expected)) => assert_error_matches(name, &error, expected, true),
             (Ok(_), Some(expected)) => panic!("{name}: expected {expected}, got a response"),
@@ -204,16 +214,15 @@ fn fetch_header_entries(headers: &http::HeaderMap) -> Vec<(String, String)> {
 #[tokio::test]
 async fn responses_match_fetch_on_stream() {
     for case in vectors()["responses"].as_array().unwrap() {
-        let name = case["name"].as_str().unwrap();
-        let (client, server) = tokio::io::duplex(1 << 20);
-        tokio::spawn(serve_once(server, unhex(case["raw"].as_str().unwrap())));
+        let name = &format!("{} ({})", case["name"].as_str().unwrap(), case["delivery"].as_str().unwrap());
+        let (io, _) = ScriptedIo::new(deliver(&unhex(case["raw"].as_str().unwrap()), case["delivery"].as_str().unwrap()));
         let request = HttpRequest {
             method: "GET".into(),
             path: "/".into(),
             headers: vec![("Host".into(), "h".into())],
             body: None,
         };
-        let result = fetch_on_stream(Box::new(client), &request, None).await;
+        let result = fetch_on_stream(Box::new(io), &request, None).await;
         match (result, case.get("error")) {
             (Ok(response), None) => {
                 assert_eq!(
@@ -241,8 +250,12 @@ async fn responses_match_fetch_on_stream() {
                 match (body, case["body"].get("error")) {
                     (Ok(bytes), None) => assert_eq!(hex(&bytes), case["body"]["hex"].as_str().unwrap(), "{name}: body"),
                     // Decoder messages are zlib's in Node and the decoder
-                    // crate's here; the class is what callers see.
-                    (Err(error), Some(expected)) => assert_error_matches(name, &error, expected, false),
+                    // crate's here; the class is what callers see. Framing
+                    // failures are this layer's own and match exactly.
+                    (Err(error), Some(expected)) => {
+                        let framing = expected["name"] == "HttpProtocolError";
+                        assert_error_matches(name, &error, expected, framing);
+                    }
                     (Ok(_), Some(expected)) => panic!("{name}: expected body error {expected}"),
                     (Err(error), None) => panic!("{name}: unexpected body error {error:?}"),
                 }

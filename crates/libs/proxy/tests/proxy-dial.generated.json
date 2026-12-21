@@ -1,0 +1,2197 @@
+{
+  "fixedNowSeconds": 1800000000,
+  "request": {
+    "method": "GET",
+    "path": "/v1/models",
+    "headers": [
+      [
+        "accept",
+        "application/json"
+      ]
+    ]
+  },
+  "transcripts": [
+    {
+      "name": "connect plain target",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 3128,
+        "tls": false
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "proxy.local",
+          "port": 3128,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 190,
+          "data": "485454502f312e312032303020436f6e6e656374696f6e2065737461626c69736865640d0a0d0a485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "434f4e4e454354206170692e6578616d706c652e636f6d3a383020485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d3a38300d0a50726f78792d436f6e6e656374696f6e3a206b6565702d616c6976650d0a0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "connect tls target with auth",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 3128,
+        "tls": false,
+        "username": "üser",
+        "password": "p:w"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "proxy.local",
+          "port": 3128,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "api.example.com",
+          "verifyHost": "api.example.com",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 233,
+          "data": "485454502f312e3120323030204f4b0d0a5669613a20780d0a0d0a485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "434f4e4e454354206170692e6578616d706c652e636f6d3a34343320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d3a3434330d0a50726f78792d436f6e6e656374696f6e3a206b6565702d616c6976650d0a50726f78792d417574686f72697a6174696f6e3a204261736963207737787a5a584936634470330d0a0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "connect https proxy ipv6 target",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 443,
+        "tls": true,
+        "username": "u"
+      },
+      "target": {
+        "host": "2001:db8::1",
+        "port": 8443,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "proxy.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 226,
+          "data": "485454502f312e3020323030200d0a0d0a485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "434f4e4e454354205b323030313a6462383a3a315d3a3834343320485454502f312e310d0a486f73743a205b323030313a6462383a3a315d3a383434330d0a50726f78792d436f6e6e656374696f6e3a206b6565702d616c6976650d0a50726f78792d417574686f72697a6174696f6e3a2042617369632064546f3d0d0a0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a205b323030313a6462383a3a315d3a383434330d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "connect refused",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 3128,
+        "tls": false
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "proxy.local",
+          "port": 3128,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "485454502f312e31203430372050726f78792041757468656e7469636174696f6e2052657175697265640d0a50726f78792d41757468656e7469636174653a2042617369630d0a0d0a"
+        }
+      ],
+      "written": "434f4e4e454354206170692e6578616d706c652e636f6d3a383020485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d3a38300d0a50726f78792d436f6e6e656374696f6e3a206b6565702d616c6976650d0a0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "CONNECT replied 407 Proxy Authentication Required"
+      }
+    },
+    {
+      "name": "connect refused tls target",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 3128,
+        "tls": false
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "proxy.local",
+          "port": 3128,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "api.example.com",
+          "verifyHost": "api.example.com",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "485454502f312e312034303320466f7262696464656e0d0a0d0a"
+        }
+      ],
+      "written": "434f4e4e454354206170692e6578616d706c652e636f6d3a34343320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d3a3434330d0a50726f78792d436f6e6e656374696f6e3a206b6565702d616c6976650d0a0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "CONNECT replied 403 Forbidden"
+      }
+    },
+    {
+      "name": "connect bad status line",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 3128,
+        "tls": false
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "proxy.local",
+          "port": 3128,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "485454502f32203230300d0a0d0a"
+        }
+      ],
+      "written": "434f4e4e454354206170692e6578616d706c652e636f6d3a383020485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d3a38300d0a50726f78792d436f6e6e656374696f6e3a206b6565702d616c6976650d0a0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "CONNECT bad status line: \"HTTP/2 200\""
+      }
+    },
+    {
+      "name": "connect eof",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 3128,
+        "tls": false
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "proxy.local",
+          "port": 3128,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "485454502f312e3120323030"
+        }
+      ],
+      "written": "434f4e4e454354206170692e6578616d706c652e636f6d3a383020485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d3a38300d0a50726f78792d436f6e6e656374696f6e3a206b6565702d616c6976650d0a0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "CONNECT: EOF before status (12 bytes read)"
+      }
+    },
+    {
+      "name": "connect bad target host",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 3128,
+        "tls": false
+      },
+      "target": {
+        "host": "bad host",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [],
+      "tls": [],
+      "events": [],
+      "written": "",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "config",
+        "message": "CONNECT: target host contains a forbidden byte 0x20"
+      }
+    },
+    {
+      "name": "connect non-ascii target",
+      "config": {
+        "kind": "http",
+        "name": "p",
+        "host": "proxy.local",
+        "port": 3128,
+        "tls": false
+      },
+      "target": {
+        "host": "bücher.de",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [],
+      "tls": [],
+      "events": [],
+      "written": "",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "config",
+        "message": "CONNECT: target host must be ASCII (punycode IDN before dial): bücher.de"
+      }
+    },
+    {
+      "name": "socks5 no auth",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0500"
+        },
+        {
+          "afterWritten": 25,
+          "data": "05000001010203041f90"
+        },
+        {
+          "afterWritten": 120,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "050100050100030f6170692e6578616d706c652e636f6d0050474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "socks5 auth",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080,
+        "username": "user",
+        "password": "pass"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "api.example.com",
+          "verifyHost": "api.example.com",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0502"
+        },
+        {
+          "afterWritten": 15,
+          "data": "0100"
+        },
+        {
+          "afterWritten": 37,
+          "data": "05000001010203041f90"
+        },
+        {
+          "afterWritten": 132,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "050200020104757365720470617373050100030f6170692e6578616d706c652e636f6d01bb474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "socks5 ipv4 target",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "10.1.2.3",
+        "port": 8080,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0500"
+        },
+        {
+          "afterWritten": 13,
+          "data": "05000001010203041f90"
+        },
+        {
+          "afterWritten": 106,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "050100050100010a0102031f90474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a2031302e312e322e333a383038300d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "socks5 ipv6 target domain reply",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "::1",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0500"
+        },
+        {
+          "afterWritten": 25,
+          "data": "0500000304686f73740050"
+        },
+        {
+          "afterWritten": 110,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "05010005010004000000000000000000000000000000010050474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a205b3a3a315d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "socks5 auth demanded without creds",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0502"
+        }
+      ],
+      "written": "050100",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SOCKS5 server demanded user/pass but no creds"
+      }
+    },
+    {
+      "name": "socks5 no acceptable methods",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "05ff"
+        }
+      ],
+      "written": "050100",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SOCKS5 no acceptable methods"
+      }
+    },
+    {
+      "name": "socks5 bad version",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0400"
+        }
+      ],
+      "written": "050100",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SOCKS5 bad version in method-select: 4"
+      }
+    },
+    {
+      "name": "socks5 auth failed",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080,
+        "username": "u",
+        "password": "bad"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0502"
+        },
+        {
+          "afterWritten": 11,
+          "data": "0101"
+        }
+      ],
+      "written": "0502000201017503626164",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SOCKS5 auth failed status=1"
+      }
+    },
+    {
+      "name": "socks5 connect failed",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0500"
+        },
+        {
+          "afterWritten": 25,
+          "data": "05050001000000000000"
+        }
+      ],
+      "written": "050100050100030f6170692e6578616d706c652e636f6d0050",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SOCKS5 connect failed status=5"
+      }
+    },
+    {
+      "name": "socks5 rsv non-zero",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0500"
+        },
+        {
+          "afterWritten": 25,
+          "data": "05000701000000000000"
+        }
+      ],
+      "written": "050100050100030f6170692e6578616d706c652e636f6d0050",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SOCKS5 reply RSV byte non-zero (got 0x07)"
+      }
+    },
+    {
+      "name": "socks5 unknown atyp",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0500"
+        },
+        {
+          "afterWritten": 25,
+          "data": "05000009"
+        }
+      ],
+      "written": "050100050100030f6170692e6578616d706c652e636f6d0050",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SOCKS5 reply unknown ATYP: 9"
+      }
+    },
+    {
+      "name": "socks5 eof",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "socks.local",
+          "port": 1080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "05"
+        }
+      ],
+      "written": "050100",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SOCKS5: unexpected EOF, want 2 got 1"
+      }
+    },
+    {
+      "name": "socks5 host too long",
+      "config": {
+        "kind": "socks5",
+        "name": "s",
+        "host": "socks.local",
+        "port": 1080
+      },
+      "target": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [],
+      "tls": [],
+      "events": [],
+      "written": "",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "config",
+        "message": "SOCKS5: target host too long (256 bytes; ATYP domain is 1-byte length-prefixed, max 255)"
+      }
+    },
+    {
+      "name": "trojan plain target",
+      "config": {
+        "kind": "trojan",
+        "name": "t",
+        "host": "trojan.local",
+        "port": 443,
+        "password": "secret"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "trojan.local",
+          "port": 443,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "trojan.local",
+          "verifyHost": null,
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 175,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "39356337666263613932616335303833616664613632613536346133643031346663336237326339313430653363623939656136626631320d0a01030f6170692e6578616d706c652e636f6d00500d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "trojan tls target sni insecure",
+      "config": {
+        "kind": "trojan",
+        "name": "t",
+        "host": "trojan.local",
+        "port": 443,
+        "password": "pässword",
+        "sni": "front.example",
+        "allowInsecure": true
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 443,
+        "tls": true,
+        "sni": "sni.example",
+        "alpn": [
+          "http/1.1"
+        ]
+      },
+      "connects": [
+        {
+          "host": "trojan.local",
+          "port": 443,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "front.example",
+          "verifyHost": null,
+          "alpn": null,
+          "insecure": true
+        },
+        {
+          "host": "sni.example",
+          "verifyHost": "sni.example",
+          "alpn": [
+            "http/1.1"
+          ],
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 175,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "36376331636336646132316161306164363064653964366635323634356437313561303161316334656634653733656530623134643866370d0a01030f6170692e6578616d706c652e636f6d01bb0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "trojan ipv4 target verify host",
+      "config": {
+        "kind": "trojan",
+        "name": "t",
+        "host": "trojan.local",
+        "port": 443,
+        "password": "x",
+        "allowInsecure": false
+      },
+      "target": {
+        "host": "192.0.2.10",
+        "port": 443,
+        "tls": true,
+        "verifyHost": "cert.example"
+      },
+      "connects": [
+        {
+          "host": "trojan.local",
+          "port": 443,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "trojan.local",
+          "verifyHost": null,
+          "alpn": null,
+          "insecure": false
+        },
+        {
+          "host": "192.0.2.10",
+          "verifyHost": "cert.example",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 158,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "35346132663766393261356639373564383039366166373761313236656464613764613630633561613837326566316238373137303161650d0a0101c000020a01bb0d0a474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a203139322e302e322e31300d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "vless tcp",
+      "config": {
+        "kind": "vless-tcp",
+        "name": "v",
+        "host": "vless.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "vless.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 133,
+          "data": "0000485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "000123456789abcdef0123456789abcdef00010050020f6170692e6578616d706c652e636f6d474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "vless tcp addons split",
+      "config": {
+        "kind": "vless-tcp",
+        "name": "v",
+        "host": "vless.local",
+        "port": 443,
+        "uuid": "0123456789ABCDEF0123456789ABCDEF"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "vless.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [
+        {
+          "host": "api.example.com",
+          "verifyHost": "api.example.com",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 133,
+          "data": "0003090909485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "000123456789abcdef0123456789abcdef000101bb020f6170692e6578616d706c652e636f6d474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "vless bad version",
+      "config": {
+        "kind": "vless-tcp",
+        "name": "v",
+        "host": "vless.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "vless.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 133,
+          "data": "0100"
+        }
+      ],
+      "written": "000123456789abcdef0123456789abcdef00010050020f6170692e6578616d706c652e636f6d474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "VLESS reply: bad version 0x1"
+      }
+    },
+    {
+      "name": "vless bad version tls target",
+      "config": {
+        "kind": "vless-tcp",
+        "name": "v",
+        "host": "vless.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "vless.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [
+        {
+          "host": "api.example.com",
+          "verifyHost": "api.example.com",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0200"
+        }
+      ],
+      "written": "000123456789abcdef0123456789abcdef000101bb020f6170692e6578616d706c652e636f6d474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "VLESS reply: bad version 0x2"
+      }
+    },
+    {
+      "name": "vless eof in addons",
+      "config": {
+        "kind": "vless-tcp",
+        "name": "v",
+        "host": "vless.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "vless.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 133,
+          "data": "000501"
+        }
+      ],
+      "written": "000123456789abcdef0123456789abcdef00010050020f6170692e6578616d706c652e636f6d474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "VLESS reply: EOF in addons"
+      }
+    },
+    {
+      "name": "vless eof before prefix",
+      "config": {
+        "kind": "vless-tcp",
+        "name": "v",
+        "host": "vless.local",
+        "port": 443,
+        "uuid": "01234567-89ab-cdef-0123-456789abcdef"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "vless.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 133,
+          "data": "00"
+        }
+      ],
+      "written": "000123456789abcdef0123456789abcdef00010050020f6170692e6578616d706c652e636f6d474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "VLESS reply: EOF before prefix"
+      }
+    },
+    {
+      "name": "vless malformed uuid",
+      "config": {
+        "kind": "vless-tcp",
+        "name": "v",
+        "host": "vless.local",
+        "port": 443,
+        "uuid": "not-a-uuid"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "vless.local",
+          "port": 443,
+          "tls": true
+        }
+      ],
+      "tls": [],
+      "events": [],
+      "written": "",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "VLESS: malformed UUID"
+      }
+    },
+    {
+      "name": "ss aes-128-gcm",
+      "config": {
+        "kind": "ss",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "aes-128-gcm",
+        "password": "pässword"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 198,
+          "data": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a58c06babc18ea66afbaca1c7984d711ceb75f675d967e39d4f2161d8054e9b944984146196dc5d42a6b69e61f2a6a9e94e52b67023be1b662670b358bd8731751405649a314c8e8a7d287335680927452027cde479213e7110155756ed843656197cca209c70c6e9b6dc08c6a95e07ac5f9d0afbd00f31802cadebe0491915047f2bb39e0145e91bda20f3125054e9e0dfd88155b07f59e848b7fec0fac40b76bb1d80095e0614b8d3685572ac64fbde9130b83ee93d095a74daa75eea59758517f3b2befca1919930db8e6b07873d0957ce9612fd589693764ace515d017ce80deee3a522d54ff3ed5f75f3b353f763108006906f33b28edfaba4940282c8d7232cf23177e8c74b92cedad590ef77c2e53657bf679b4a2d0e226f66f69462c521d58811dd4046c454242171b485ec905219b68708b131d846c95678c760ce214298ce3a5585c02bdaec006a44a56006dbbd88aefbac4513d0476ea392826cfce06ebd7ffa342a74ec7973c4ea811cadb5eb715abe170fa44c73b665119a6b096fe93f4021338607bf3173ef6b4ebb8563af5f65a89e5bd47490319ce5bfce465349ca1e186571f65e3a7282894a9a686c6097b051eb033cf2e088b1359989b890ffa"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f5c3917ec62d55c6aa4ff7f6e166f2752099394022839d77c285faafc594cc6dbf20159c4e4ab255e0e806b2bbe1d72f98c0677073e2dcc6ac681b1dc4e88b7e93a9eb5446ce0877de2cf262f3da4d8fbc4ae208df3bbb6f3734f5bd0e57c01798d55d925068314690b09d327d0ed455f38b8e3c955b2c0930b83d54c61e13f965d9779e5999b04e36b46ddb42756fdbf62d20db0dfcb394e81618dc695528e20e711552f04111d186896937ab152feda8a94d2cc0250",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "ss aes-256-gcm",
+      "config": {
+        "kind": "ss",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "aes-256-gcm",
+        "password": "pässword"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 214,
+          "data": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a51acd7c7ed0d3137b4f3bf23311f2c0b8175a09929d373932e9afa8913d29142a7e9b6c6e9de8635e8ddacadcec492dcf5969f135993aed64692754967f357b91d48dc9f5d31838b2d5c9fb79c43de55660ce43543304a6dbeea2ce1aba2c654fd03d3eacd370d4b1588c8de8b9855cc14cbf20792b9633bdb96b4be61ecc96f8628ec362651e637086c10c4e0912ef554268a9bb75538a81a4a516b4c9af5a16238c1e3994cf0b7ae027a8ab246bc589847fe07a3d88ecfdb15fb3388eef5072df92ba741b538c73f8dbcf760e6f852c22d14e18ca7b36095123037ba4b45ee373495f300c43ca785d63f612bbd16391b2da8db643640acd26156add01079e7d51e3e93752805d9fccd65b4377f7fd0e5ac3ba18b404d99ab7a69458ffb17bf5253bb67398a534820cbd2feb9608fdb594d33c46566455ed28bc9bfa5e2b9566bb5d2a6f0798920a2b8b46d9f671e7253f38c9c0130649d2c0552f373bec1d4874935d060858e8d3bc2c3d34ab69671bdb73fc421768d29e0853bc4b52b5e2e85f0364a81562aa2f941beee01c040700ae7ad1defd61f1e4654619bf826f2b6f16aab9a6b713b7e7ee0ab273d5ab81e4e21e11cf8779d3d340d85471e43b044ffdf1"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f12ff4eef99c12bbcfc04861b94c752f444b4ace30598204709f0908d6fb69037ac327fe4a7458eb662585a32fc02e6410a9ee76a1a15c48d410fb9cc3caf30b8a8306b1a143e3d68bdb8e5d454f7fb8095fcb845557cb815efbcdd1e976528a53fc89020af1b39f87e5f106105283b4e7a357f9e21b021cdd8711f456ddf0ee91450c715c3c10f31e227e852ebdda2a1842068ae9179116f0d03dbad74d24056cbfd06f1c0616acf0ab3d2b223464aaef08f923f2823",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "ss chacha20-ietf-poly1305",
+      "config": {
+        "kind": "ss",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "chacha20-ietf-poly1305",
+        "password": "pässword"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 214,
+          "data": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5bacf2cfe3857c35d4fbc4c2325bacbc17f603b5cf964fc807af963263a4de91fc8f86fb2114c87de20436c1b1ceb6fe23baf1a17300ed1c81ce93507c9172d7bf1411a8a8ede078cd76a4691c80d4ed9fedbc527945ea5c817588749f16ead33c2944f88e5fec95f74589c1e20c332d0c39739bf93efa54df404cb3cad4ca858356b74c9cb67afb926902d903d42c32440390c48fef97f26ed59056060adacc51b15c1e6123e17550d545b9bd635351b72cc9a4e429b29d1ecea96c738946ce7191c37975386029272aa6bc9cb960c642a1a0d377f476426ef4b96a7867d0b51a0e9b7e1465ece4055d28263372e814a18d05d7ce9eddacc21ecfdb87ba28b5a9e1d04887824eb5b552fa1f4aab41479d5ed17037e3c45f47c61165520895c527a85f07348d9dfe3a45f2ebbeb6127974a54daecc305a31da84df0bb300963942bda73a42b66f6259f642915b3c503334eb0b553591c3302dfbb367d45dbf8b2db65d6232b441206e8b4c7f56e173a64f27dc42fc014b7fddf9a6be060cefb67f53035cf4f213a0f6e18c2b7ba11adbc4677678fa02da65e2e7c5b8eb22bb4bc98ffdc6bf5339b21fe2491cb8adafd51f3f29251cc1e85f278b6855ca2121268c7e7"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fc32019b1e53b44e89e41a7dee07dc5c2356f85a7b0c7747cc39b2fcbba38e6aa3f79badd3ea7c4896629221be2213c4862b5006037e84eb1c2760a29554ba15c604b325f1b98ef90a1bcdf7498fd99936dfbe8f05bae500f6e247144711c3660ce77a3602ab426fc3e7d42d3e0c754cfc37c8453275c0b7784cd54b5bdaed94843c85054d4a024a098dd30c7f1518cc26edfd94af312b06732ae74d28cf0c5c4b964d7d325880cc981c0daeca6518ab7433d67f603cf",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "ss tls target",
+      "config": {
+        "kind": "ss",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "aes-256-gcm",
+        "password": "pw"
+      },
+      "target": {
+        "host": "2001:db8::2",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "2001:db8::2",
+          "verifyHost": "2001:db8::2",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 212,
+          "data": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a510b9717b3297570c0e1ec9ceddbf8d850dbf2268870fe53f61f709e9d4621e83bddac14f23433ec5e804ca6c2a3ed939e6a8e2e2430bf4b039869cfcd5cd3ce5dd9a4bf8f5b6ef8807aee9327cdba5bb2ca6dcc27c1c975362152a1c6c4d807c2ecce7141841cb74c17fe06cb583"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f691010b0b4ba1b721f20805560eb6180758388bb7842ae216f5174b294f14e638b2c2978610b620273b786b734f63985c3924be8da8b581d0496424959283ae93df7c458cbc18bc997d2ad84f88f7bc47dcb61d06c0d576530384d7ddf8a3e8573c63f5f27e5e38183bb646b2e9dcba1444f3e6b928d0ea0706e66e1cc61895b5e9fd1adb915d8c87ca6862ad5d3bbae0090361ecac2625554b7636ef339e1225e62a2fd163ee6c3f5f5256c918de7f5fe2e7e54",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "ss tampered first chunk",
+      "config": {
+        "kind": "ss",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "aes-128-gcm",
+        "password": "pw"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 198,
+          "data": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a555693695d397ec068b03914c58f885ea85a8eb6a4f497227035a1031de0eac8b6c6257d63bdaa7b93b19aeb4e8ba179715e4a298119d13b037020f619df5d69e636075a5c159cb23eb246f0374187e4839e527882845b7ab7d44a228c3c28d8d178904df0fcff08bd14a3708ec51"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f1d565241d97f1b30a9191de588719abd88be52bc1c5a0e5a908318661f63b92eb74e6145672f8ed74ccbc53d046b8acc90cd610d02ff90455473c990580d0bf8cd55ac553e8e8b625be26c91e2cf5e4098a49525504b6ebda722325c99f2eb648f068898df9d0f71ac98464774734de8a38d09a33c4b09f5d252b8ba7697f866edd97640a98be0d3277aeaa8c01e190e65aa33093942db2638fc43ed5fb77184bfc66b305e1bc4f9169e5015617e70efb9755c85435d",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SS handshake decrypt failed: aes-gcm: invalid tag"
+      }
+    },
+    {
+      "name": "ss tampered chacha",
+      "config": {
+        "kind": "ss",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "chacha20-ietf-poly1305",
+        "password": "pw"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 214,
+          "data": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a583cfd4a5d615b05f7b931c1e07ac88152bd8285cfafb5172be371e091a11b3cd8ef080dd4b11b785137ff2e339c87b20197ef809d5793f650f8687c51ec654b9436ecc4cee1a803875020ef8f215cd02eaa35ebffb37af2418fbda942e7d7399e8cab97b13eae5d6d258e1251892"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f04374addeec8a711a4ca2adab850901e35aa263b41d7ec84409ede9141f52bd88101fed6d5a433311999a97e03ee67092f9e0ad75c4702b7057bcd3f060469cb066c39afadddf85cad2f43903eb43ef451b7feceb6b2a7121a24c0aff6d25d102ec531b93c245716c4662b4c2e421f0fec2fa75be956c3ebf83ae82a919b5e74714527b0f6ce2727e8993dcc94fee043c19ee34470fe5d4cba882c901a18a302517038d41216135be5b4ff89e89469db66c4c14a4b17",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SS handshake decrypt failed: invalid tag"
+      }
+    },
+    {
+      "name": "ss zero length chunk",
+      "config": {
+        "kind": "ss",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "aes-128-gcm",
+        "password": "pw"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 198,
+          "data": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a55525acbdc3119c33080c14da0e62182ec4dd"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f1d565241d97f1b30a9191de588719abd88be52bc1c5a0e5a908318661f63b92eb74e6145672f8ed74ccbc53d046b8acc90cd610d02ff90455473c990580d0bf8cd55ac553e8e8b625be26c91e2cf5e4098a49525504b6ebda722325c99f2eb648f068898df9d0f71ac98464774734de8a38d09a33c4b09f5d252b8ba7697f866edd97640a98be0d3277aeaa8c01e190e65aa33093942db2638fc43ed5fb77184bfc66b305e1bc4f9169e5015617e70efb9755c85435d",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SS: bad payload length 0"
+      }
+    },
+    {
+      "name": "ss eof before salt",
+      "config": {
+        "kind": "ss",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "aes-128-gcm",
+        "password": "pw"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 0,
+          "data": "0000000000"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f1d565241d97f1b30a9191de588719abd88be52bc1c5a0e5a908318661f63b92eb74e6145672f8ed74ccbc53d046b8acc90cd610d02ff90455473c990580d0bf8cd55ac553e8e8b625be26c91e2cf5e4098a49525504b6ebda722325c99f2eb648f068898df9d0f71ac98464774734de8a38d09a33c4b09f5d252b8ba7697f866edd97640a98be0d3277aeaa8c01e190e65aa33093942db2638fc43ed5fb77184bfc66b305e1bc4f9169e5015617e70efb9755c85435d",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SS handshake decrypt failed: SS: EOF, want 16 got 5"
+      }
+    },
+    {
+      "name": "ss2022 aes-128",
+      "config": {
+        "kind": "ss2022",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "2022-blake3-aes-128-gcm",
+        "passwordBase64": "BwcHBwcHBwcHBwcHBwcHBw=="
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 96,
+          "data": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00d4de63459f861addc08c5f64299423987bb889170199ee361c4397ff6c3e79861a03d4dcb0083ca2a8c85e727458df84526bcff7e8bfbc45d423be06174d74f5e8e698c53ec9ad7cbc9f3df6e15887b7047e297546e8b7efdb235d208b60a7881778f05719e6e310ee88a5a4a95e41fb6eaf6c35b221ea59d472a395c0bb9ba9bf38500c2300"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f376c9fe92417f8b5ccbd74171d887a5439af03a31b7b54e937136d3ea847e95fa1f89d922b1f9a37c555b3f72b309ee99bcf92630533b8885d50f6224de466f6c00f8aba31f49a4ef2b01821ea582cd3722a96f557489af9db04f912c913cf3b35bd212d9e602913766673fa152c90f9a3fee7c2b70c2412e1fafd863ce5cde39219441af6e588d5816db84b2921b88f27c0989034382d31fda38693c3007e372dfd78905c3c0d8e815d65fda7aedb7c374e924a19f4bfc7d8002e5c7c6ef654746b5c93a0f890e4bcac44c7ee1c71273f",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "ss2022 aes-256 split",
+      "config": {
+        "kind": "ss2022",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "2022-blake3-aes-256-gcm",
+        "passwordBase64": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk="
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "api.example.com",
+          "verifyHost": "api.example.com",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 112,
+          "data": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5ac006e028848f35f75bdd78ef61984ac1898acaf315638ba09c28b897d0cd7ef824c7c37e10cd16536ca3e32d14a3151fa1f620c54bb06d7a27a96965949d06ebedafce513e0ec871e89bc1d4d5b2aef8b51ac659717dadccf1a8ea24ae7dd0b2c8382b5f689d2fb7bd41cd13ae360b7f5dd25b88019a242ea79bf519fcc94a21332c5980ca764d53f428555e1abb26e39f72f136e3e76699f2470d1c306e971302ab93076b76c977ca781c133f99625299c524c4f3242a5af9"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f9bbe6d0f536eb580ead759d37fa0abbc7d61cff5d39aedb63143fe9c583592853bd92a456448727466dc7c203a5ad378e08f9bbc6258e20e19881ff6c180503ebb2ce0d84857d1507d610feaea3497b2793aef1b122e1ce6b4fcee93e1667a6232f3113fd0dab18acc43c17f6e27cd21701faa30d6f603215a77b180109e812e82d11ea4d47c2aaeed9a39d782f3afe05ba0616d777e38d28e1ce92a634815cb426717e52722938fb678fca9335e29626c1d2eed733cf508983b12af1e058b805ca092bd2c12c32ccc2aa34ab4e0f24e0b",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "ss2022 chacha",
+      "config": {
+        "kind": "ss2022",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "2022-blake3-chacha20-poly1305",
+        "passwordBase64": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk="
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 112,
+          "data": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a04abcbb4712a158a36bd1638ebf896e2f80f3bc04b0589a10fa7b26d0e1abcd2c378d4741bc0145e23ed7bbbfced59c3d177eee6a8c31d6552b1c92efdaf35464ecc19bf512a067e4d0d2f6a29d3cff2221c8cefe3c4c3e3e603d809057a6fab2e504fdc21a0018c8b550a8416f64984dc557adc56162fc6ea7dc51e87f536ba42c1436b05b90736be05de71ec44b564d3d307f10aedfb"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fc305f8c002749f58ec156f4826b3a19165c09723585f4b81d8ed0aa0abfe9b719e3da7addc54fb7a4211ae64946c3caf0eb0fa19867d2f5863e0b79d9c886cfaf50cc0fa82fff31c4d94090a5a049be9f20e19cda32ca42b5951ea69e01a38c8adb89a97027d3ed7b0f53f6e8eee25acc486c1e6b4a6e8a0c9237942e2b38d6c8e1670a55e7601420c13489afba8fcd23f0a5d01306d1f5ae577491a1ab95fa6c5bcb8903f54cf42aeef820d71fbe7f76c36cea166373319a2b56a112650901330eb7961e6ba559ea92a0470e7010a54b7",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "ss2022 skew",
+      "config": {
+        "kind": "ss2022",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "2022-blake3-aes-128-gcm",
+        "passwordBase64": "BwcHBwcHBwcHBwcHBwcHBw=="
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 96,
+          "data": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00d4de63459f861ac2c08c5f64299423987bb889170199ee361c43199e4c82dd42d3f666211fe8757c0b715e727458df84526bcff7e8bfbc45d423be06174d74f5e8e698c53ec9ad7cbc9f3df6e15887b7047e297546e8b7efdb235d208b60a7881778f05719e6e310ee88a5a4a95e41fb6eaf6c35b221ea59d472a395c0bb9ba9bf38500c2300"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f376c9fe92417f8b5ccbd74171d887a5439af03a31b7b54e937136d3ea847e95fa1f89d922b1f9a37c555b3f72b309ee99bcf92630533b8885d50f6224de466f6c00f8aba31f49a4ef2b01821ea582cd3722a96f557489af9db04f912c913cf3b35bd212d9e602913766673fa152c90f9a3fee7c2b70c2412e1fafd863ce5cde39219441af6e588d5816db84b2921b88f27c0989034382d31fda38693c3007e372dfd78905c3c0d8e815d65fda7aedb7c374e924a19f4bfc7d8002e5c7c6ef654746b5c93a0f890e4bcac44c7ee1c71273f",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SS2022: response timestamp skew -31s outside ±30s window"
+      }
+    },
+    {
+      "name": "ss2022 bad echo",
+      "config": {
+        "kind": "ss2022",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "2022-blake3-aes-128-gcm",
+        "passwordBase64": "BwcHBwcHBwcHBwcHBwcHBw=="
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 96,
+          "data": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a00d4de63459f861add3f8c5f64299423987bb889170199ee361c432bcc1dbe9e7afd50ad29643bdefce16d5e727458df84526bcff7e8bfbc45d423be06174d74f5e8e698c53ec9ad7cbc9f3df6e15887b7047e297546e8b7efdb235d208b60a7881778f05719e6e310ee88a5a4a95e41fb6eaf6c35b221ea59d472a395c0bb9ba9bf38500c2300"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f376c9fe92417f8b5ccbd74171d887a5439af03a31b7b54e937136d3ea847e95fa1f89d922b1f9a37c555b3f72b309ee99bcf92630533b8885d50f6224de466f6c00f8aba31f49a4ef2b01821ea582cd3722a96f557489af9db04f912c913cf3b35bd212d9e602913766673fa152c90f9a3fee7c2b70c2412e1fafd863ce5cde39219441af6e588d5816db84b2921b88f27c0989034382d31fda38693c3007e372dfd78905c3c0d8e815d65fda7aedb7c374e924a19f4bfc7d8002e5c7c6ef654746b5c93a0f890e4bcac44c7ee1c71273f",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SS2022: salt-echo mismatch"
+      }
+    },
+    {
+      "name": "ss2022 bad type",
+      "config": {
+        "kind": "ss2022",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "2022-blake3-aes-128-gcm",
+        "passwordBase64": "BwcHBwcHBwcHBwcHBwcHBw=="
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "ss.local",
+          "port": 8388,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 96,
+          "data": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a01d4de63459f861addc08c5f64299423987bb889170199ee361c435ff7181e7f6224d301c1aea5991b0b075e727458df84526bcff7e8bfbc45d423be06174d74f5e8e698c53ec9ad7cbc9f3df6e15887b7047e297546e8b7efdb235d208b60a7881778f05719e6e310ee88a5a4a95e41fb6eaf6c35b221ea59d472a395c0bb9ba9bf38500c2300"
+        }
+      ],
+      "written": "000102030405060708090a0b0c0d0e0f376c9fe92417f8b5ccbd74171d887a5439af03a31b7b54e937136d3ea847e95fa1f89d922b1f9a37c555b3f72b309ee99bcf92630533b8885d50f6224de466f6c00f8aba31f49a4ef2b01821ea582cd3722a96f557489af9db04f912c913cf3b35bd212d9e602913766673fa152c90f9a3fee7c2b70c2412e1fafd863ce5cde39219441af6e588d5816db84b2921b88f27c0989034382d31fda38693c3007e372dfd78905c3c0d8e815d65fda7aedb7c374e924a19f4bfc7d8002e5c7c6ef654746b5c93a0f890e4bcac44c7ee1c71273f",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "proxy-handshake",
+        "message": "SS2022: bad response type 0"
+      }
+    },
+    {
+      "name": "ss2022 psk length",
+      "config": {
+        "kind": "ss2022",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "2022-blake3-aes-256-gcm",
+        "passwordBase64": "BwcHBwcHBwcHBwcHBwcHBw=="
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [],
+      "tls": [],
+      "events": [],
+      "written": "",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "config",
+        "message": "SS2022: PSK is 16 bytes, expected 32"
+      }
+    },
+    {
+      "name": "ss2022 psk base64",
+      "config": {
+        "kind": "ss2022",
+        "name": "s",
+        "host": "ss.local",
+        "port": 8388,
+        "method": "2022-blake3-aes-256-gcm",
+        "passwordBase64": "a"
+      },
+      "target": {
+        "host": "api.example.com",
+        "port": 80,
+        "tls": false
+      },
+      "connects": [],
+      "tls": [],
+      "events": [],
+      "written": "",
+      "error": {
+        "name": "ProxyDialError",
+        "stage": "config",
+        "message": "SS2022: invalid base64 in PSK"
+      }
+    },
+    {
+      "name": "direct plain",
+      "config": null,
+      "target": {
+        "host": "api.example.com",
+        "port": 8080,
+        "tls": false
+      },
+      "connects": [
+        {
+          "host": "api.example.com",
+          "port": 8080,
+          "tls": false
+        }
+      ],
+      "tls": [],
+      "events": [
+        {
+          "afterWritten": 100,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d3a383038300d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    },
+    {
+      "name": "direct tls ipv6",
+      "config": null,
+      "target": {
+        "host": "2001:db8::3",
+        "port": 443,
+        "tls": true
+      },
+      "connects": [
+        {
+          "host": "2001:db8::3",
+          "port": 443,
+          "tls": false
+        }
+      ],
+      "tls": [
+        {
+          "host": "2001:db8::3",
+          "verifyHost": "2001:db8::3",
+          "alpn": null,
+          "insecure": false
+        }
+      ],
+      "events": [
+        {
+          "afterWritten": 93,
+          "data": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f2070726f7879"
+        }
+      ],
+      "written": "474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a205b323030313a6462383a3a335d0d0a6163636570743a206170706c69636174696f6e2f6a736f6e0d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a",
+      "status": 200,
+      "headers": [
+        [
+          "content-length",
+          "11"
+        ],
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "text": "hello proxy"
+      }
+    }
+  ],
+  "atyp": [
+    {
+      "host": "1.2.3.4",
+      "hex": "0101020304"
+    },
+    {
+      "host": "0.0.0.0",
+      "hex": "0100000000"
+    },
+    {
+      "host": "255.255.255.255",
+      "hex": "01ffffffff"
+    },
+    {
+      "host": "256.1.1.1",
+      "hex": "03093235362e312e312e31"
+    },
+    {
+      "host": "01.2.3.4",
+      "hex": "030830312e322e332e34"
+    },
+    {
+      "host": "1.2.3.04",
+      "hex": "0308312e322e332e3034"
+    },
+    {
+      "host": "1.2.3",
+      "hex": "0305312e322e33"
+    },
+    {
+      "host": "1.2.3.4.5",
+      "hex": "0309312e322e332e342e35"
+    },
+    {
+      "host": "1.2.3.4.",
+      "hex": "0308312e322e332e342e"
+    },
+    {
+      "host": "0x7f.0.0.1",
+      "hex": "030a307837662e302e302e31"
+    },
+    {
+      "host": " 1.2.3.4",
+      "hex": "030820312e322e332e34"
+    },
+    {
+      "host": "1.2.3.4 ",
+      "hex": "0308312e322e332e3420"
+    },
+    {
+      "host": "::",
+      "hex": "0400000000000000000000000000000000"
+    },
+    {
+      "host": "::1",
+      "hex": "0400000000000000000000000000000001"
+    },
+    {
+      "host": ":::1",
+      "hex": "03043a3a3a31"
+    },
+    {
+      "host": "2001:db8::1",
+      "hex": "0420010db8000000000000000000000001"
+    },
+    {
+      "host": "2001:DB8::A",
+      "hex": "0420010db800000000000000000000000a"
+    },
+    {
+      "host": "0001:0002::0003",
+      "hex": "0400010002000000000000000000000003"
+    },
+    {
+      "host": "00001::1",
+      "hex": "030830303030313a3a31"
+    },
+    {
+      "host": "1:2:3:4:5:6:7:8",
+      "hex": "0400010002000300040005000600070008"
+    },
+    {
+      "host": "1:2:3:4:5:6:7:8:9",
+      "hex": "0311313a323a333a343a353a363a373a383a39"
+    },
+    {
+      "host": "1::2:3:4:5:6:7",
+      "hex": "0400010000000200030004000500060007"
+    },
+    {
+      "host": "1:2:3:4:5:6:7::",
+      "hex": "0400010002000300040005000600070000"
+    },
+    {
+      "host": "::2:3:4:5:6:7:8",
+      "hex": "0400000002000300040005000600070008"
+    },
+    {
+      "host": "::ffff:1.2.3.4",
+      "hex": "0400000000000000000000ffff01020304"
+    },
+    {
+      "host": "::FFFF:1.2.3.4",
+      "hex": "0400000000000000000000ffff01020304"
+    },
+    {
+      "host": "::1.2.3.4",
+      "hex": "0400000000000000000000000001020304"
+    },
+    {
+      "host": "::ffff:01.2.3.4",
+      "hex": "030f3a3a666666663a30312e322e332e34"
+    },
+    {
+      "host": "::ffff:1.2.3",
+      "hex": "030c3a3a666666663a312e322e33"
+    },
+    {
+      "host": "64:ff9b::192.0.2.33",
+      "hex": "040064ff9b0000000000000000c0000221"
+    },
+    {
+      "host": "1:2:3:4:5:6:1.2.3.4",
+      "hex": "0400010002000300040005000601020304"
+    },
+    {
+      "host": "1:2:3:4:5:6:7:1.2.3.4",
+      "hex": "0315313a323a333a343a353a363a373a312e322e332e34"
+    },
+    {
+      "host": "fe80::1%eth0",
+      "hex": "030c666538303a3a312565746830"
+    },
+    {
+      "host": "fe80::1%25eth0",
+      "hex": "030e666538303a3a3125323565746830"
+    },
+    {
+      "host": "[::1]",
+      "hex": "03055b3a3a315d"
+    },
+    {
+      "host": "example.com",
+      "hex": "030b6578616d706c652e636f6d"
+    },
+    {
+      "host": "EXAMPLE.com",
+      "hex": "030b4558414d504c452e636f6d"
+    },
+    {
+      "host": "a",
+      "hex": "030161"
+    }
+  ]
+}

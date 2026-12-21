@@ -19,21 +19,21 @@ floway-poly-hash = { path = "crates/libs/poly-hash" }
 floway-pricing = { path = "crates/libs/pricing" }
 floway-proxy = { path = "crates/libs/proxy" }
 
+aes-gcm = "0.11.1"
 anyhow = "1.0.105"
 async-compression = { version = "0.4.54", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 axum = "0.8.9"
+blake3 = "1.8.9"
 brotli = "9.1.6"
 bytes = "1.12.2"
+chacha20poly1305 = "0.11.0"
 clap = { version = "4.6.10", features = ["derive"] }
 flate2 = "1.1.11"
 futures-util = "0.3.34"
 hkdf = "0.13.0"
 hmac = "0.13.0"
 http = "1.6.0"
-http-body = "1.1.0"
-http-body-util = "0.1.5"
-hyper = { version = "1.13.1", features = ["client", "http1"] }
-hyper-util = { version = "0.1.22", features = ["tokio"] }
+md-5 = "0.11.0"
 num-bigint = "0.5.1"
 num-integer = "0.1.47"
 pin-project-lite = "0.2.19"
@@ -47,6 +47,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 # preserve_order: object keys keep source order. arbitrary_precision: every
 # number keeps its source token, as Floway's parseJSONWithRawNumbers does.
 serde_json = { version = "1.0.157", features = ["preserve_order", "arbitrary_precision"] }
+sha1 = "0.11.0"
 sha2 = "0.11.3"
 socket2 = { version = "0.6.7", features = ["all"] }
 tempfile = "3.27.0"
