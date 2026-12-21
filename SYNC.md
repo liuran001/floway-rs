@@ -21,3 +21,4 @@ must be ported before the submodule moves past it.
 |---|---|---|---|
 | `6b60af758d027a5e37966d99d2bb7cecad715e24` | 2026-12-21 | baseline | Rewrite starts from this commit. |
 | `a91561950a7efef6ef072a760c8269eb2f121000` | 2026-12-21 | nothing (web) | Sidebar collapse animation, overview cards. |
+| `539572c0588fa511004fe686edc30cc32fccc6ea` | 2026-12-21 | nothing (web) | Relative timestamps clamp to now in the dashboard; server untouched, goldens stay valid. |
