@@ -1,0 +1,245 @@
+{
+ "scenario": "control-plane/public",
+ "flowayCommit": "a91561950a7efef6ef072a760c8269eb2f121000",
+ "mockPort": 18799,
+ "seed": {
+  "rows": {
+   "access_records": [
+    {
+     "id": 1,
+     "principal_type": "user",
+     "principal_id": 1,
+     "scope_json": "{\"kind\":\"upstreams\"}",
+     "scope_key": "upstreams",
+     "sort_order": 0,
+     "values_json": "{\"Model.Use\":true}",
+     "created_at": "2026-12-21T11:45:45.904Z",
+     "updated_at": "2026-12-21T11:45:45.904Z"
+    }
+   ],
+   "cleanup_backfills": [
+    {
+     "source": "responses_items",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_snapshots",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "dump_records",
+     "next_rowid": 0,
+     "complete": 0
+    }
+   ],
+   "scheduled_maintenance": [
+    {
+     "singleton": 1,
+     "claim_token": null,
+     "claimed_at": null
+    }
+   ],
+   "search_config": [
+    {
+     "id": 1,
+     "backend": "disabled",
+     "tavily_api_key": "",
+     "microsoft_web_iq_api_key": "",
+     "updated_at": "2026-12-21T11:45:45.921Z",
+     "jina_api_key": "",
+     "passthrough_openai_search": 0,
+     "alpha_search_upstream_id": "",
+     "alpha_search_model": ""
+    }
+   ],
+   "site_settings": [
+    {
+     "id": 1,
+     "site_name": null,
+     "updated_at": "2026-12-21T11:45:46.225Z",
+     "request_log_enabled": 1,
+     "request_log_retention_days": null,
+     "request_log_record_ip": 1,
+     "request_log_user_max_range_days": 90,
+     "request_log_user_export_enabled": 1,
+     "announcement": null
+    }
+   ],
+   "sqlite_sequence": [
+    {
+     "name": "access_records",
+     "seq": 1
+    }
+   ],
+   "users": [
+    {
+     "id": 1,
+     "username": "admin",
+     "password_hash": null,
+     "is_admin": 1,
+     "created_at": "2026-12-21T11:45:45.904Z",
+     "deleted_at": null,
+     "password_change_required": 0,
+     "enabled": 1
+    }
+   ]
+  },
+  "files": {}
+ },
+ "result": {
+  "startup": [],
+  "steps": [
+   {
+    "name": "GET /api/health",
+    "response": {
+     "status": 200,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "content-type": "application/json"
+     },
+     "json": {
+      "status": "ok",
+      "service": "floway"
+     }
+    },
+    "upstream": []
+   },
+   {
+    "name": "GET /favicon.ico",
+    "response": {
+     "status": 204,
+     "headers": {
+      "access-control-allow-origin": "*"
+     }
+    },
+    "upstream": []
+   },
+   {
+    "name": "GET /api/site-settings",
+    "response": {
+     "status": 200,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "content-type": "application/json"
+     },
+     "json": {
+      "site_name": null,
+      "announcement": null
+     }
+    },
+    "upstream": []
+   },
+   {
+    "name": "GET /api/oauth/providers",
+    "response": {
+     "status": 200,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "content-type": "application/json"
+     },
+     "json": {
+      "providers": []
+     }
+    },
+    "upstream": []
+   },
+   {
+    "name": "GET /auth/me",
+    "response": {
+     "status": 401,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "content-type": "application/json"
+     },
+     "json": {
+      "error": "Unauthorized"
+     }
+    },
+    "upstream": []
+   }
+  ],
+  "db": {
+   "access_records": [
+    {
+     "id": 1,
+     "principal_type": "user",
+     "principal_id": 1,
+     "scope_json": "{\"kind\":\"upstreams\"}",
+     "scope_key": "upstreams",
+     "sort_order": 0,
+     "values_json": "{\"Model.Use\":true}",
+     "created_at": "<timestamp>",
+     "updated_at": "<timestamp>"
+    }
+   ],
+   "cleanup_backfills": [
+    {
+     "source": "dump_records",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_items",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_snapshots",
+     "next_rowid": 0,
+     "complete": 0
+    }
+   ],
+   "search_config": [
+    {
+     "id": 1,
+     "backend": "disabled",
+     "tavily_api_key": "",
+     "microsoft_web_iq_api_key": "",
+     "updated_at": "<timestamp>",
+     "jina_api_key": "",
+     "passthrough_openai_search": 0,
+     "alpha_search_upstream_id": "",
+     "alpha_search_model": ""
+    }
+   ],
+   "site_settings": [
+    {
+     "id": 1,
+     "site_name": null,
+     "updated_at": "<timestamp>",
+     "request_log_enabled": 1,
+     "request_log_retention_days": null,
+     "request_log_record_ip": 1,
+     "request_log_user_max_range_days": 90,
+     "request_log_user_export_enabled": 1,
+     "announcement": null
+    }
+   ],
+   "sqlite_sequence": [
+    {
+     "name": "access_records",
+     "seq": 1
+    },
+    {
+     "name": "access_records",
+     "seq": 1
+    }
+   ],
+   "users": [
+    {
+     "id": 1,
+     "username": "admin",
+     "password_hash": null,
+     "is_admin": 1,
+     "created_at": "<timestamp>",
+     "deleted_at": null,
+     "password_change_required": 0,
+     "enabled": 1
+    }
+   ]
+  },
+  "files": {}
+ }
+}

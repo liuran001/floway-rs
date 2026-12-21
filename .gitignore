@@ -1,2 +1,5 @@
 /target
 /data
+/.tools
+/parity/out
+/parity/local

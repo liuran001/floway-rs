@@ -20,3 +20,4 @@ must be ported before the submodule moves past it.
 | Synced to | Date | Ported | Notes |
 |---|---|---|---|
 | `6b60af758d027a5e37966d99d2bb7cecad715e24` | 2026-12-21 | baseline | Rewrite starts from this commit. |
+| `a91561950a7efef6ef072a760c8269eb2f121000` | 2026-12-21 | nothing (web) | Sidebar collapse animation, overview cards. |

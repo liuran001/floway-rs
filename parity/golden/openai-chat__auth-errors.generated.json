@@ -1,0 +1,387 @@
+{
+ "scenario": "openai-chat/auth-errors",
+ "flowayCommit": "a91561950a7efef6ef072a760c8269eb2f121000",
+ "mockPort": 18799,
+ "seed": {
+  "rows": {
+   "access_records": [
+    {
+     "id": 1,
+     "principal_type": "user",
+     "principal_id": 1,
+     "scope_json": "{\"kind\":\"upstreams\"}",
+     "scope_key": "upstreams",
+     "sort_order": 0,
+     "values_json": "{\"Model.Use\":true}",
+     "created_at": "2026-12-21T11:47:02.016Z",
+     "updated_at": "2026-12-21T11:47:02.016Z"
+    }
+   ],
+   "api_keys": [
+    {
+     "id": "e2272fad-86bd-4532-b250-ee49714d8535",
+     "user_id": 1,
+     "name": "parity",
+     "key": "sk-parity-key",
+     "enabled": 1,
+     "created_at": "2026-12-21T11:47:04.255Z",
+     "last_used_at": null,
+     "upstream_ids": null,
+     "deleted_at": null,
+     "dump_retention_seconds": null,
+     "server_secret": "955ecb953833b25f9a5adb45f110788b877ab347a3df727e026cde17a77fd3c1"
+    }
+   ],
+   "cleanup_backfills": [
+    {
+     "source": "responses_items",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_snapshots",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "dump_records",
+     "next_rowid": 0,
+     "complete": 0
+    }
+   ],
+   "scheduled_maintenance": [
+    {
+     "singleton": 1,
+     "claim_token": null,
+     "claimed_at": null
+    }
+   ],
+   "search_config": [
+    {
+     "id": 1,
+     "backend": "disabled",
+     "tavily_api_key": "",
+     "microsoft_web_iq_api_key": "",
+     "updated_at": "2026-12-21T11:47:02.039Z",
+     "jina_api_key": "",
+     "passthrough_openai_search": 0,
+     "alpha_search_upstream_id": "",
+     "alpha_search_model": ""
+    }
+   ],
+   "site_settings": [
+    {
+     "id": 1,
+     "site_name": null,
+     "updated_at": "2026-12-21T11:47:02.361Z",
+     "request_log_enabled": 1,
+     "request_log_retention_days": null,
+     "request_log_record_ip": 1,
+     "request_log_user_max_range_days": 90,
+     "request_log_user_export_enabled": 1,
+     "announcement": null
+    }
+   ],
+   "sqlite_sequence": [
+    {
+     "name": "access_records",
+     "seq": 1
+    }
+   ],
+   "upstream_models": [
+    {
+     "upstream_id": "up_50d6237ca15a4144b96a32eb",
+     "model_id": "mock-model",
+     "upstream_model_id": "mock-model",
+     "kind": "generation",
+     "source": "auto",
+     "disabled": 0,
+     "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"mock-model\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"mock-model\",\"upstreamModelId\":\"mock-model\"}"
+    }
+   ],
+   "upstreams": [
+    {
+     "id": "up_50d6237ca15a4144b96a32eb",
+     "kind": "custom",
+     "name": "Parity mock",
+     "enabled": 1,
+     "sort_order": 0,
+     "created_at": "2026-12-21T11:47:04.227Z",
+     "updated_at": "2026-12-21T11:47:04.227Z",
+     "config_json": "{\"apiKey\":\"sk-upstream-secret\",\"baseUrl\":\"http://127.0.0.1:18799\",\"endpoints\":{\"openaiChatCompletions\":{}},\"ingressHeadersRules\":[],\"modelsFetch\":{\"authStyle\":\"bearer\",\"enabled\":true,\"endpoint\":\"/v1/models\"},\"openaiResponsesRetentionSeconds\":0,\"openaiResponsesWebSocket\":false}",
+     "state_json": null,
+     "option_overrides": "{}",
+     "disabled_public_model_ids": "[]",
+     "proxy_fallback_list_json": "[]",
+     "model_prefix": null,
+     "model_prefix_addressable": null,
+     "model_prefix_listed": null,
+     "models_cache_revision": 44,
+     "models_cache_fetched_at": 1797853624248,
+     "models_cache_error_message": null,
+     "models_cache_error_at": null,
+     "models_cache_failure_count": 0,
+     "hue": 210,
+     "version": 141282227564622,
+     "usage_refresh_interval_minutes": 0
+    }
+   ],
+   "users": [
+    {
+     "id": 1,
+     "username": "admin",
+     "password_hash": null,
+     "is_admin": 1,
+     "created_at": "2026-12-21T11:47:02.016Z",
+     "deleted_at": null,
+     "password_change_required": 0,
+     "enabled": 1
+    }
+   ]
+  },
+  "files": {}
+ },
+ "result": {
+  "startup": [],
+  "steps": [
+   {
+    "name": "missing key",
+    "response": {
+     "status": 401,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "content-type": "application/json"
+     },
+     "json": {
+      "error": {
+       "message": "Missing API key.",
+       "type": "authentication_error",
+       "code": "missing_credentials"
+      }
+     }
+    },
+    "upstream": []
+   },
+   {
+    "name": "unknown key",
+    "response": {
+     "status": 401,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "content-type": "application/json"
+     },
+     "json": {
+      "error": {
+       "message": "Invalid API key.",
+       "type": "authentication_error",
+       "code": "invalid_api_key"
+      }
+     }
+    },
+    "upstream": []
+   },
+   {
+    "name": "admin key on data plane",
+    "response": {
+     "status": 401,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "content-type": "application/json"
+     },
+     "json": {
+      "error": {
+       "message": "ADMIN_KEY is only valid via the x-floway-admin-key header on control-plane routes or POST /auth/login (leave username blank).",
+       "type": "authentication_error",
+       "code": "admin_key_login_only"
+      }
+     }
+    },
+    "upstream": []
+   },
+   {
+    "name": "unknown model",
+    "response": {
+     "status": 404,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "content-type": "application/json"
+     },
+     "json": {
+      "error": {
+       "message": "Model no-such-model is not available on any configured upstream.",
+       "type": "invalid_request_error"
+      }
+     }
+    },
+    "upstream": []
+   }
+  ],
+  "db": {
+   "access_records": [
+    {
+     "id": 1,
+     "principal_type": "user",
+     "principal_id": 1,
+     "scope_json": "{\"kind\":\"upstreams\"}",
+     "scope_key": "upstreams",
+     "sort_order": 0,
+     "values_json": "{\"Model.Use\":true}",
+     "created_at": "<timestamp>",
+     "updated_at": "<timestamp>"
+    }
+   ],
+   "api_keys": [
+    {
+     "id": "<uuid#1>",
+     "user_id": 1,
+     "name": "parity",
+     "key": "sk-parity-key",
+     "enabled": 1,
+     "created_at": "<timestamp>",
+     "last_used_at": null,
+     "upstream_ids": null,
+     "deleted_at": null,
+     "dump_retention_seconds": null,
+     "server_secret": "955ecb953833b25f9a5adb45f110788b877ab347a3df727e026cde17a77fd3c1"
+    }
+   ],
+   "cleanup_backfills": [
+    {
+     "source": "dump_records",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_items",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_snapshots",
+     "next_rowid": 0,
+     "complete": 0
+    }
+   ],
+   "request_logs": [
+    {
+     "id": "<ulid#1>",
+     "started_at": "<epoch-ms>",
+     "created_at": "<epoch-ms>",
+     "user_id": 1,
+     "key_id": "<uuid#1>",
+     "upstream_id": null,
+     "method": "POST",
+     "path": "/v1/chat/completions",
+     "operation": "chat",
+     "requested_model": "no-such-model",
+     "model": "no-such-model",
+     "target_api": null,
+     "is_stream": 0,
+     "status": 404,
+     "outcome": "gateway_error",
+     "duration_ms": "<volatile>",
+     "ttft_ms": "<volatile>",
+     "tpot_us": "<volatile>",
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "cache_read_tokens": 0,
+     "cache_write_tokens": 0,
+     "cache_write_1h_tokens": 0,
+     "cost_nanodollars": null,
+     "cost_usd": null,
+     "usage_detail_json": null,
+     "error_summary": "Gateway returned HTTP 404",
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"requestBytes\":69,\"responseBytes\":119}",
+     "has_dump": 0
+    }
+   ],
+   "search_config": [
+    {
+     "id": 1,
+     "backend": "disabled",
+     "tavily_api_key": "",
+     "microsoft_web_iq_api_key": "",
+     "updated_at": "<timestamp>",
+     "jina_api_key": "",
+     "passthrough_openai_search": 0,
+     "alpha_search_upstream_id": "",
+     "alpha_search_model": ""
+    }
+   ],
+   "site_settings": [
+    {
+     "id": 1,
+     "site_name": null,
+     "updated_at": "<timestamp>",
+     "request_log_enabled": 1,
+     "request_log_retention_days": null,
+     "request_log_record_ip": 1,
+     "request_log_user_max_range_days": 90,
+     "request_log_user_export_enabled": 1,
+     "announcement": null
+    }
+   ],
+   "sqlite_sequence": [
+    {
+     "name": "access_records",
+     "seq": 1
+    },
+    {
+     "name": "access_records",
+     "seq": 1
+    }
+   ],
+   "upstream_models": [
+    {
+     "upstream_id": "<id#1>",
+     "model_id": "mock-model",
+     "upstream_model_id": "mock-model",
+     "kind": "generation",
+     "source": "auto",
+     "disabled": 0,
+     "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"mock-model\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"mock-model\",\"upstreamModelId\":\"mock-model\"}"
+    }
+   ],
+   "upstreams": [
+    {
+     "id": "<id#1>",
+     "kind": "custom",
+     "name": "Parity mock",
+     "enabled": 1,
+     "sort_order": 0,
+     "created_at": "<timestamp>",
+     "updated_at": "<timestamp>",
+     "config_json": "{\"apiKey\":\"sk-upstream-secret\",\"baseUrl\":\"http://127.0.0.1:18799\",\"endpoints\":{\"openaiChatCompletions\":{}},\"ingressHeadersRules\":[],\"modelsFetch\":{\"authStyle\":\"bearer\",\"enabled\":true,\"endpoint\":\"/v1/models\"},\"openaiResponsesRetentionSeconds\":0,\"openaiResponsesWebSocket\":false}",
+     "state_json": null,
+     "option_overrides": "{}",
+     "disabled_public_model_ids": "[]",
+     "proxy_fallback_list_json": "[]",
+     "model_prefix": null,
+     "model_prefix_addressable": null,
+     "model_prefix_listed": null,
+     "models_cache_revision": 44,
+     "models_cache_fetched_at": "<epoch-ms>",
+     "models_cache_error_message": null,
+     "models_cache_error_at": null,
+     "models_cache_failure_count": 0,
+     "hue": 210,
+     "version": 141282227564622,
+     "usage_refresh_interval_minutes": 0
+    }
+   ],
+   "users": [
+    {
+     "id": 1,
+     "username": "admin",
+     "password_hash": null,
+     "is_admin": 1,
+     "created_at": "<timestamp>",
+     "deleted_at": null,
+     "password_change_required": 0,
+     "enabled": 1
+    }
+   ]
+  },
+  "files": {}
+ }
+}

@@ -1,0 +1,1271 @@
+{
+ "scenario": "cross-protocol/openai-responses",
+ "flowayCommit": "a91561950a7efef6ef072a760c8269eb2f121000",
+ "mockPort": 18799,
+ "seed": {
+  "rows": {
+   "access_records": [
+    {
+     "id": 1,
+     "principal_type": "user",
+     "principal_id": 1,
+     "scope_json": "{\"kind\":\"upstreams\"}",
+     "scope_key": "upstreams",
+     "sort_order": 0,
+     "values_json": "{\"Model.Use\":true}",
+     "created_at": "2026-12-21T11:46:21.979Z",
+     "updated_at": "2026-12-21T11:46:21.979Z"
+    }
+   ],
+   "api_keys": [
+    {
+     "id": "1f4715fd-d4da-4032-b3bd-0776858a5014",
+     "user_id": 1,
+     "name": "parity",
+     "key": "sk-parity-key",
+     "enabled": 1,
+     "created_at": "2026-12-21T11:46:24.447Z",
+     "last_used_at": null,
+     "upstream_ids": null,
+     "deleted_at": null,
+     "dump_retention_seconds": null,
+     "server_secret": "1031cf75da57d2cb46082f1756a0add6ba1bb6b256a95f6edff9b6e73bd053b6"
+    }
+   ],
+   "cleanup_backfills": [
+    {
+     "source": "responses_items",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_snapshots",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "dump_records",
+     "next_rowid": 0,
+     "complete": 0
+    }
+   ],
+   "scheduled_maintenance": [
+    {
+     "singleton": 1,
+     "claim_token": null,
+     "claimed_at": null
+    }
+   ],
+   "search_config": [
+    {
+     "id": 1,
+     "backend": "disabled",
+     "tavily_api_key": "",
+     "microsoft_web_iq_api_key": "",
+     "updated_at": "2026-12-21T11:46:22.003Z",
+     "jina_api_key": "",
+     "passthrough_openai_search": 0,
+     "alpha_search_upstream_id": "",
+     "alpha_search_model": ""
+    }
+   ],
+   "site_settings": [
+    {
+     "id": 1,
+     "site_name": null,
+     "updated_at": "2026-12-21T11:46:22.454Z",
+     "request_log_enabled": 1,
+     "request_log_retention_days": null,
+     "request_log_record_ip": 1,
+     "request_log_user_max_range_days": 90,
+     "request_log_user_export_enabled": 1,
+     "announcement": null
+    }
+   ],
+   "sqlite_sequence": [
+    {
+     "name": "access_records",
+     "seq": 1
+    }
+   ],
+   "upstream_models": [
+    {
+     "upstream_id": "up_96de9788d24341b6b072a5b6",
+     "model_id": "mock-model",
+     "upstream_model_id": "mock-model",
+     "kind": "generation",
+     "source": "auto",
+     "disabled": 0,
+     "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"mock-model\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"mock-model\",\"upstreamModelId\":\"mock-model\"}"
+    }
+   ],
+   "upstreams": [
+    {
+     "id": "up_96de9788d24341b6b072a5b6",
+     "kind": "custom",
+     "name": "Parity mock",
+     "enabled": 1,
+     "sort_order": 0,
+     "created_at": "2026-12-21T11:46:24.415Z",
+     "updated_at": "2026-12-21T11:46:24.415Z",
+     "config_json": "{\"apiKey\":\"sk-upstream-secret\",\"baseUrl\":\"http://127.0.0.1:18799\",\"endpoints\":{\"openaiChatCompletions\":{}},\"ingressHeadersRules\":[],\"modelsFetch\":{\"authStyle\":\"bearer\",\"enabled\":true,\"endpoint\":\"/v1/models\"},\"openaiResponsesRetentionSeconds\":0,\"openaiResponsesWebSocket\":false}",
+     "state_json": null,
+     "option_overrides": "{}",
+     "disabled_public_model_ids": "[]",
+     "proxy_fallback_list_json": "[]",
+     "model_prefix": null,
+     "model_prefix_addressable": null,
+     "model_prefix_listed": null,
+     "models_cache_revision": 44,
+     "models_cache_fetched_at": 1797853584438,
+     "models_cache_error_message": null,
+     "models_cache_error_at": null,
+     "models_cache_failure_count": 0,
+     "hue": 210,
+     "version": 134660774770412,
+     "usage_refresh_interval_minutes": 0
+    }
+   ],
+   "users": [
+    {
+     "id": 1,
+     "username": "admin",
+     "password_hash": null,
+     "is_admin": 1,
+     "created_at": "2026-12-21T11:46:21.979Z",
+     "deleted_at": null,
+     "password_change_required": 0,
+     "enabled": 1
+    }
+   ]
+  },
+  "files": {}
+ },
+ "result": {
+  "startup": [],
+  "steps": [
+   {
+    "name": "plain",
+    "response": {
+     "status": 200,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "no-cache",
+      "content-type": "application/json",
+      "x-reasoning-included": "true"
+     },
+     "json": {
+      "id": "<id#1>",
+      "object": "response",
+      "created_at": "<epoch-s>",
+      "model": "mock-model",
+      "status": "completed",
+      "output": [
+       {
+        "type": "reasoning",
+        "id": "<id#2>",
+        "summary": [],
+        "encrypted_content": "<volatile>"
+       },
+       {
+        "type": "message",
+        "id": "<id#3>",
+        "role": "assistant",
+        "status": "completed",
+        "content": [
+         {
+          "type": "output_text",
+          "text": "Translated answer.",
+          "annotations": [],
+          "logprobs": []
+         }
+        ]
+       },
+       {
+        "type": "reasoning",
+        "id": "<id#4>",
+        "summary": [],
+        "encrypted_content": "<volatile>",
+        "status": "completed"
+       }
+      ],
+      "usage": {
+       "input_tokens": 7,
+       "output_tokens": 3,
+       "total_tokens": 10,
+       "input_tokens_details": {
+        "cached_tokens": 0
+       },
+       "output_tokens_details": {
+        "reasoning_tokens": 0
+       }
+      },
+      "error": null,
+      "incomplete_details": null,
+      "completed_at": "<epoch-s>",
+      "store": false,
+      "previous_response_id": null,
+      "tools": [],
+      "tool_choice": "auto",
+      "truncation": "disabled",
+      "parallel_tool_calls": true,
+      "text": {
+       "format": {
+        "type": "text"
+       }
+      },
+      "top_p": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "top_logprobs": 0,
+      "temperature": 1,
+      "background": false,
+      "service_tier": "default",
+      "metadata": {},
+      "instructions": "Be brief.",
+      "max_output_tokens": null,
+      "max_tool_calls": null,
+      "safety_identifier": null,
+      "prompt_cache_key": null,
+      "reasoning": null
+     }
+    },
+    "upstream": [
+     {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": "",
+      "headers": {
+       "authorization": "Bearer sk-upstream-secret",
+       "content-type": "application/json"
+      },
+      "body": {
+       "stream": true,
+       "stream_options": {
+        "include_usage": true,
+        "continuous_usage_stats": true
+       },
+       "messages": [
+        {
+         "role": "system",
+         "content": "Be brief."
+        },
+        {
+         "role": "user",
+         "content": "hello"
+        }
+       ],
+       "model": "mock-model"
+      }
+     }
+    ]
+   },
+   {
+    "name": "stream",
+    "response": {
+     "status": 200,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "no-cache",
+      "content-type": "text/event-stream; charset=utf-8",
+      "x-reasoning-included": "true"
+     },
+     "sse": [
+      {
+       "event": "response.created",
+       "data": {
+        "type": "response.created",
+        "response": {
+         "id": "<id#5>",
+         "object": "response",
+         "created_at": "<epoch-s>",
+         "model": "mock-model",
+         "status": "in_progress",
+         "output": [],
+         "usage": null,
+         "error": null,
+         "incomplete_details": null,
+         "completed_at": null,
+         "store": false,
+         "previous_response_id": null,
+         "tools": [],
+         "tool_choice": "auto",
+         "truncation": "disabled",
+         "parallel_tool_calls": true,
+         "text": {
+          "format": {
+           "type": "text"
+          }
+         },
+         "top_p": 1,
+         "presence_penalty": 0,
+         "frequency_penalty": 0,
+         "top_logprobs": 0,
+         "temperature": 1,
+         "background": false,
+         "service_tier": "default",
+         "metadata": {},
+         "instructions": null,
+         "max_output_tokens": null,
+         "max_tool_calls": null,
+         "safety_identifier": null,
+         "prompt_cache_key": null,
+         "reasoning": null
+        },
+        "sequence_number": 0
+       }
+      },
+      {
+       "event": "response.in_progress",
+       "data": {
+        "type": "response.in_progress",
+        "response": {
+         "id": "<id#5>",
+         "object": "response",
+         "created_at": "<epoch-s>",
+         "model": "mock-model",
+         "status": "in_progress",
+         "output": [],
+         "usage": null,
+         "error": null,
+         "incomplete_details": null,
+         "completed_at": null,
+         "store": false,
+         "previous_response_id": null,
+         "tools": [],
+         "tool_choice": "auto",
+         "truncation": "disabled",
+         "parallel_tool_calls": true,
+         "text": {
+          "format": {
+           "type": "text"
+          }
+         },
+         "top_p": 1,
+         "presence_penalty": 0,
+         "frequency_penalty": 0,
+         "top_logprobs": 0,
+         "temperature": 1,
+         "background": false,
+         "service_tier": "default",
+         "metadata": {},
+         "instructions": null,
+         "max_output_tokens": null,
+         "max_tool_calls": null,
+         "safety_identifier": null,
+         "prompt_cache_key": null,
+         "reasoning": null
+        },
+        "sequence_number": 1
+       }
+      },
+      {
+       "event": "response.output_item.added",
+       "data": {
+        "type": "response.output_item.added",
+        "output_index": 0,
+        "item": {
+         "type": "reasoning",
+         "id": "<id#6>",
+         "summary": []
+        },
+        "sequence_number": 2
+       }
+      },
+      {
+       "event": "response.output_item.done",
+       "data": {
+        "type": "response.output_item.done",
+        "output_index": 0,
+        "item": {
+         "type": "reasoning",
+         "id": "<id#6>",
+         "summary": [],
+         "encrypted_content": "<volatile>"
+        },
+        "sequence_number": 3
+       }
+      },
+      {
+       "event": "response.output_item.added",
+       "data": {
+        "type": "response.output_item.added",
+        "output_index": 1,
+        "item": {
+         "type": "message",
+         "id": "<id#7>",
+         "role": "assistant",
+         "status": "in_progress",
+         "content": []
+        },
+        "sequence_number": 4
+       }
+      },
+      {
+       "event": "response.content_part.added",
+       "data": {
+        "type": "response.content_part.added",
+        "item_id": "<id#7>",
+        "output_index": 1,
+        "content_index": 0,
+        "part": {
+         "type": "output_text",
+         "text": "",
+         "annotations": [],
+         "logprobs": []
+        },
+        "sequence_number": 5
+       }
+      },
+      {
+       "event": "response.output_text.delta",
+       "data": {
+        "type": "response.output_text.delta",
+        "item_id": "<id#7>",
+        "output_index": 1,
+        "content_index": 0,
+        "delta": "Tran",
+        "logprobs": [],
+        "sequence_number": 6
+       }
+      },
+      {
+       "event": "response.output_text.delta",
+       "data": {
+        "type": "response.output_text.delta",
+        "item_id": "<id#7>",
+        "output_index": 1,
+        "content_index": 0,
+        "delta": "slat",
+        "logprobs": [],
+        "sequence_number": 7
+       }
+      },
+      {
+       "event": "response.output_text.delta",
+       "data": {
+        "type": "response.output_text.delta",
+        "item_id": "<id#7>",
+        "output_index": 1,
+        "content_index": 0,
+        "delta": "ed a",
+        "logprobs": [],
+        "sequence_number": 8
+       }
+      },
+      {
+       "event": "response.output_text.delta",
+       "data": {
+        "type": "response.output_text.delta",
+        "item_id": "<id#7>",
+        "output_index": 1,
+        "content_index": 0,
+        "delta": "nswe",
+        "logprobs": [],
+        "sequence_number": 9
+       }
+      },
+      {
+       "event": "response.output_text.delta",
+       "data": {
+        "type": "response.output_text.delta",
+        "item_id": "<id#7>",
+        "output_index": 1,
+        "content_index": 0,
+        "delta": "r.",
+        "logprobs": [],
+        "sequence_number": 10
+       }
+      },
+      {
+       "event": "response.output_text.done",
+       "data": {
+        "type": "response.output_text.done",
+        "item_id": "<id#7>",
+        "output_index": 1,
+        "content_index": 0,
+        "text": "Translated answer.",
+        "logprobs": [],
+        "sequence_number": 11
+       }
+      },
+      {
+       "event": "response.content_part.done",
+       "data": {
+        "type": "response.content_part.done",
+        "item_id": "<id#7>",
+        "output_index": 1,
+        "content_index": 0,
+        "part": {
+         "type": "output_text",
+         "text": "Translated answer.",
+         "annotations": [],
+         "logprobs": []
+        },
+        "sequence_number": 12
+       }
+      },
+      {
+       "event": "response.output_item.done",
+       "data": {
+        "type": "response.output_item.done",
+        "output_index": 1,
+        "item": {
+         "type": "message",
+         "id": "<id#7>",
+         "role": "assistant",
+         "status": "completed",
+         "content": [
+          {
+           "type": "output_text",
+           "text": "Translated answer.",
+           "annotations": [],
+           "logprobs": []
+          }
+         ]
+        },
+        "sequence_number": 13
+       }
+      },
+      {
+       "event": "response.output_item.added",
+       "data": {
+        "type": "response.output_item.added",
+        "output_index": 2,
+        "item": {
+         "type": "reasoning",
+         "id": "<id#8>",
+         "summary": [],
+         "encrypted_content": "<volatile>",
+         "status": "completed"
+        },
+        "sequence_number": 14
+       }
+      },
+      {
+       "event": "response.output_item.done",
+       "data": {
+        "type": "response.output_item.done",
+        "output_index": 2,
+        "item": {
+         "type": "reasoning",
+         "id": "<id#8>",
+         "summary": [],
+         "encrypted_content": "<volatile>",
+         "status": "completed"
+        },
+        "sequence_number": 15
+       }
+      },
+      {
+       "event": "response.completed",
+       "data": {
+        "type": "response.completed",
+        "response": {
+         "id": "<id#5>",
+         "object": "response",
+         "created_at": "<epoch-s>",
+         "model": "mock-model",
+         "status": "completed",
+         "output": [
+          {
+           "type": "reasoning",
+           "id": "<id#6>",
+           "summary": [],
+           "encrypted_content": "<volatile>"
+          },
+          {
+           "type": "message",
+           "id": "<id#7>",
+           "role": "assistant",
+           "status": "completed",
+           "content": [
+            {
+             "type": "output_text",
+             "text": "Translated answer.",
+             "annotations": [],
+             "logprobs": []
+            }
+           ]
+          },
+          {
+           "type": "reasoning",
+           "id": "<id#8>",
+           "summary": [],
+           "encrypted_content": "<volatile>",
+           "status": "completed"
+          }
+         ],
+         "usage": {
+          "input_tokens": 7,
+          "output_tokens": 3,
+          "total_tokens": 10,
+          "input_tokens_details": {
+           "cached_tokens": 0
+          },
+          "output_tokens_details": {
+           "reasoning_tokens": 0
+          }
+         },
+         "error": null,
+         "incomplete_details": null,
+         "completed_at": "<epoch-s>",
+         "store": false,
+         "previous_response_id": null,
+         "tools": [],
+         "tool_choice": "auto",
+         "truncation": "disabled",
+         "parallel_tool_calls": true,
+         "text": {
+          "format": {
+           "type": "text"
+          }
+         },
+         "top_p": 1,
+         "presence_penalty": 0,
+         "frequency_penalty": 0,
+         "top_logprobs": 0,
+         "temperature": 1,
+         "background": false,
+         "service_tier": "default",
+         "metadata": {},
+         "instructions": null,
+         "max_output_tokens": null,
+         "max_tool_calls": null,
+         "safety_identifier": null,
+         "prompt_cache_key": null,
+         "reasoning": null
+        },
+        "sequence_number": 16
+       }
+      },
+      {
+       "data": "[DONE]"
+      }
+     ]
+    },
+    "upstream": [
+     {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": "",
+      "headers": {
+       "authorization": "Bearer sk-upstream-secret",
+       "content-type": "application/json"
+      },
+      "body": {
+       "stream": true,
+       "stream_options": {
+        "include_usage": true,
+        "continuous_usage_stats": true
+       },
+       "messages": [
+        {
+         "role": "user",
+         "content": "hello"
+        }
+       ],
+       "model": "mock-model"
+      }
+     }
+    ]
+   },
+   {
+    "name": "replay reasoning and output items",
+    "response": {
+     "status": 200,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "no-cache",
+      "content-type": "application/json",
+      "x-reasoning-included": "true"
+     },
+     "json": {
+      "id": "<id#9>",
+      "object": "response",
+      "created_at": "<epoch-s>",
+      "model": "mock-model",
+      "status": "completed",
+      "output": [
+       {
+        "type": "reasoning",
+        "id": "<id#10>",
+        "summary": [],
+        "encrypted_content": "<volatile>"
+       },
+       {
+        "type": "message",
+        "id": "<id#11>",
+        "role": "assistant",
+        "status": "completed",
+        "content": [
+         {
+          "type": "output_text",
+          "text": "Translated answer.",
+          "annotations": [],
+          "logprobs": []
+         }
+        ]
+       },
+       {
+        "type": "reasoning",
+        "id": "<id#12>",
+        "summary": [],
+        "encrypted_content": "<volatile>",
+        "status": "completed"
+       }
+      ],
+      "usage": {
+       "input_tokens": 7,
+       "output_tokens": 3,
+       "total_tokens": 10,
+       "input_tokens_details": {
+        "cached_tokens": 0
+       },
+       "output_tokens_details": {
+        "reasoning_tokens": 0
+       }
+      },
+      "error": null,
+      "incomplete_details": null,
+      "completed_at": "<epoch-s>",
+      "store": false,
+      "previous_response_id": null,
+      "tools": [],
+      "tool_choice": "auto",
+      "truncation": "disabled",
+      "parallel_tool_calls": true,
+      "text": {
+       "format": {
+        "type": "text"
+       }
+      },
+      "top_p": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "top_logprobs": 0,
+      "temperature": 1,
+      "background": false,
+      "service_tier": "default",
+      "metadata": {},
+      "instructions": null,
+      "max_output_tokens": null,
+      "max_tool_calls": null,
+      "safety_identifier": null,
+      "prompt_cache_key": null,
+      "reasoning": null
+     }
+    },
+    "upstream": [
+     {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": "",
+      "headers": {
+       "authorization": "Bearer sk-upstream-secret",
+       "content-type": "application/json"
+      },
+      "body": {
+       "stream": true,
+       "stream_options": {
+        "include_usage": true,
+        "continuous_usage_stats": true
+       },
+       "messages": [
+        {
+         "role": "user",
+         "content": "hello"
+        },
+        {
+         "role": "assistant",
+         "content": "Translated answer.",
+         "refusal": null
+        },
+        {
+         "role": "user",
+         "content": "and again"
+        }
+       ],
+       "model": "mock-model"
+      }
+     }
+    ]
+   },
+   {
+    "name": "function call",
+    "response": {
+     "status": 200,
+     "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "no-cache",
+      "content-type": "application/json",
+      "x-reasoning-included": "true"
+     },
+     "json": {
+      "id": "<id#13>",
+      "object": "response",
+      "created_at": "<epoch-s>",
+      "model": "mock-model",
+      "status": "completed",
+      "output": [
+       {
+        "type": "reasoning",
+        "id": "<id#14>",
+        "summary": [],
+        "encrypted_content": "<volatile>"
+       },
+       {
+        "type": "function_call",
+        "id": "<id#15>",
+        "call_id": "call_weather",
+        "name": "get_weather",
+        "arguments": "{\"city\":\"Paris\"}",
+        "status": "completed"
+       },
+       {
+        "type": "reasoning",
+        "id": "<id#16>",
+        "summary": [],
+        "encrypted_content": "<volatile>",
+        "status": "completed"
+       }
+      ],
+      "usage": {
+       "input_tokens": 20,
+       "output_tokens": 8,
+       "total_tokens": 28,
+       "input_tokens_details": {
+        "cached_tokens": 0
+       },
+       "output_tokens_details": {
+        "reasoning_tokens": 0
+       }
+      },
+      "error": null,
+      "incomplete_details": null,
+      "tools": [
+       {
+        "type": "function",
+        "name": "get_weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        },
+        "description": null,
+        "strict": null
+       }
+      ],
+      "completed_at": "<epoch-s>",
+      "store": false,
+      "previous_response_id": null,
+      "tool_choice": "auto",
+      "truncation": "disabled",
+      "parallel_tool_calls": true,
+      "text": {
+       "format": {
+        "type": "text"
+       }
+      },
+      "top_p": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "top_logprobs": 0,
+      "temperature": 1,
+      "background": false,
+      "service_tier": "default",
+      "metadata": {},
+      "instructions": null,
+      "max_output_tokens": null,
+      "max_tool_calls": null,
+      "safety_identifier": null,
+      "prompt_cache_key": null,
+      "reasoning": null
+     }
+    },
+    "upstream": [
+     {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": "",
+      "headers": {
+       "authorization": "Bearer sk-upstream-secret",
+       "content-type": "application/json"
+      },
+      "body": {
+       "stream": true,
+       "stream_options": {
+        "include_usage": true,
+        "continuous_usage_stats": true
+       },
+       "tools": [
+        {
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "parameters": {
+           "type": "object",
+           "properties": {
+            "city": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "city"
+           ]
+          }
+         }
+        }
+       ],
+       "messages": [
+        {
+         "role": "user",
+         "content": "Weather in Paris?"
+        }
+       ],
+       "model": "mock-model"
+      }
+     }
+    ]
+   }
+  ],
+  "db": {
+   "access_records": [
+    {
+     "id": 1,
+     "principal_type": "user",
+     "principal_id": 1,
+     "scope_json": "{\"kind\":\"upstreams\"}",
+     "scope_key": "upstreams",
+     "sort_order": 0,
+     "values_json": "{\"Model.Use\":true}",
+     "created_at": "<timestamp>",
+     "updated_at": "<timestamp>"
+    }
+   ],
+   "api_keys": [
+    {
+     "id": "<uuid#1>",
+     "user_id": 1,
+     "name": "parity",
+     "key": "sk-parity-key",
+     "enabled": 1,
+     "created_at": "<timestamp>",
+     "last_used_at": "<timestamp>",
+     "upstream_ids": null,
+     "deleted_at": null,
+     "dump_retention_seconds": null,
+     "server_secret": "1031cf75da57d2cb46082f1756a0add6ba1bb6b256a95f6edff9b6e73bd053b6"
+    }
+   ],
+   "cleanup_backfills": [
+    {
+     "source": "dump_records",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_items",
+     "next_rowid": 0,
+     "complete": 0
+    },
+    {
+     "source": "responses_snapshots",
+     "next_rowid": 0,
+     "complete": 0
+    }
+   ],
+   "performance_buckets": [
+    {
+     "hour": "<hour>",
+     "key_id": "<uuid#1>",
+     "model": "mock-model",
+     "upstream": "<id#17>",
+     "operation": "chat",
+     "runtime_location": "LOCAL",
+     "metric": "tpot_us",
+     "count": 4
+    },
+    {
+     "hour": "<hour>",
+     "key_id": "<uuid#1>",
+     "model": "mock-model",
+     "upstream": "<id#17>",
+     "operation": "chat",
+     "runtime_location": "LOCAL",
+     "metric": "ttft_ms",
+     "count": 4
+    }
+   ],
+   "performance_summary": [
+    {
+     "hour": "<hour>",
+     "key_id": "<uuid#1>",
+     "model": "mock-model",
+     "upstream": "<id#17>",
+     "operation": "chat",
+     "runtime_location": "LOCAL",
+     "requests": 4,
+     "ttft_samples_ok": 4,
+     "errors_with_output": 0,
+     "errors_no_output": 0,
+     "neutral": 0,
+     "tpot_samples": 4,
+     "ttft_ms_sum": "<volatile>",
+     "tpot_us_sum": "<volatile>"
+    }
+   ],
+   "request_logs": [
+    {
+     "id": "<ulid#1>",
+     "started_at": "<epoch-ms>",
+     "created_at": "<epoch-ms>",
+     "user_id": 1,
+     "key_id": "<uuid#1>",
+     "upstream_id": "<id#17>",
+     "method": "POST",
+     "path": "/v1/responses",
+     "operation": "chat",
+     "requested_model": "mock-model",
+     "model": "mock-model",
+     "target_api": "openaiChatCompletions",
+     "is_stream": 0,
+     "status": 200,
+     "outcome": "ok",
+     "duration_ms": "<volatile>",
+     "ttft_ms": "<volatile>",
+     "tpot_us": "<volatile>",
+     "input_tokens": 7,
+     "output_tokens": 3,
+     "cache_read_tokens": 0,
+     "cache_write_tokens": 0,
+     "cache_write_1h_tokens": 0,
+     "cost_nanodollars": null,
+     "cost_usd": null,
+     "usage_detail_json": "{\"metrics\":[{\"metric\":\"input_tokens\",\"quantity\":\"7\",\"unitPrice\":null,\"cost\":null},{\"metric\":\"output_tokens\",\"quantity\":\"3\",\"unitPrice\":null,\"cost\":null}]}",
+     "error_summary": null,
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"requestBytes\":65,\"responseBytes\":2130}",
+     "has_dump": 0
+    },
+    {
+     "id": "<ulid#2>",
+     "started_at": "<epoch-ms>",
+     "created_at": "<epoch-ms>",
+     "user_id": 1,
+     "key_id": "<uuid#1>",
+     "upstream_id": "<id#17>",
+     "method": "POST",
+     "path": "/v1/responses",
+     "operation": "chat",
+     "requested_model": "mock-model",
+     "model": "mock-model",
+     "target_api": "openaiChatCompletions",
+     "is_stream": 1,
+     "status": 200,
+     "outcome": "ok",
+     "duration_ms": "<volatile>",
+     "ttft_ms": "<volatile>",
+     "tpot_us": "<volatile>",
+     "input_tokens": 7,
+     "output_tokens": 3,
+     "cache_read_tokens": 0,
+     "cache_write_tokens": 0,
+     "cache_write_1h_tokens": 0,
+     "cost_nanodollars": null,
+     "cost_usd": null,
+     "usage_detail_json": "{\"metrics\":[{\"metric\":\"input_tokens\",\"quantity\":\"7\",\"unitPrice\":null,\"cost\":null},{\"metric\":\"output_tokens\",\"quantity\":\"3\",\"unitPrice\":null,\"cost\":null}]}",
+     "error_summary": null,
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"requestBytes\":111,\"responseBytes\":8504}",
+     "has_dump": 0
+    },
+    {
+     "id": "<ulid#3>",
+     "started_at": "<epoch-ms>",
+     "created_at": "<epoch-ms>",
+     "user_id": 1,
+     "key_id": "<uuid#1>",
+     "upstream_id": "<id#17>",
+     "method": "POST",
+     "path": "/v1/responses",
+     "operation": "chat",
+     "requested_model": "mock-model",
+     "model": "mock-model",
+     "target_api": "openaiChatCompletions",
+     "is_stream": 0,
+     "status": 200,
+     "outcome": "ok",
+     "duration_ms": "<volatile>",
+     "ttft_ms": "<volatile>",
+     "tpot_us": "<volatile>",
+     "input_tokens": 7,
+     "output_tokens": 3,
+     "cache_read_tokens": 0,
+     "cache_write_tokens": 0,
+     "cache_write_1h_tokens": 0,
+     "cost_nanodollars": null,
+     "cost_usd": null,
+     "usage_detail_json": "{\"metrics\":[{\"metric\":\"input_tokens\",\"quantity\":\"7\",\"unitPrice\":null,\"cost\":null},{\"metric\":\"output_tokens\",\"quantity\":\"3\",\"unitPrice\":null,\"cost\":null}]}",
+     "error_summary": null,
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"requestBytes\":1492,\"responseBytes\":2123}",
+     "has_dump": 0
+    },
+    {
+     "id": "<ulid#4>",
+     "started_at": "<epoch-ms>",
+     "created_at": "<epoch-ms>",
+     "user_id": 1,
+     "key_id": "<uuid#1>",
+     "upstream_id": "<id#17>",
+     "method": "POST",
+     "path": "/v1/responses",
+     "operation": "chat",
+     "requested_model": "mock-model",
+     "model": "mock-model",
+     "target_api": "openaiChatCompletions",
+     "is_stream": 0,
+     "status": 200,
+     "outcome": "ok",
+     "duration_ms": "<volatile>",
+     "ttft_ms": "<volatile>",
+     "tpot_us": "<volatile>",
+     "input_tokens": 20,
+     "output_tokens": 8,
+     "cache_read_tokens": 0,
+     "cache_write_tokens": 0,
+     "cache_write_1h_tokens": 0,
+     "cost_nanodollars": null,
+     "cost_usd": null,
+     "usage_detail_json": "{\"metrics\":[{\"metric\":\"input_tokens\",\"quantity\":\"20\",\"unitPrice\":null,\"cost\":null},{\"metric\":\"output_tokens\",\"quantity\":\"8\",\"unitPrice\":null,\"cost\":null}]}",
+     "error_summary": null,
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"requestBytes\":192,\"responseBytes\":2373}",
+     "has_dump": 0
+    }
+   ],
+   "search_config": [
+    {
+     "id": 1,
+     "backend": "disabled",
+     "tavily_api_key": "",
+     "microsoft_web_iq_api_key": "",
+     "updated_at": "<timestamp>",
+     "jina_api_key": "",
+     "passthrough_openai_search": 0,
+     "alpha_search_upstream_id": "",
+     "alpha_search_model": ""
+    }
+   ],
+   "site_settings": [
+    {
+     "id": 1,
+     "site_name": null,
+     "updated_at": "<timestamp>",
+     "request_log_enabled": 1,
+     "request_log_retention_days": null,
+     "request_log_record_ip": 1,
+     "request_log_user_max_range_days": 90,
+     "request_log_user_export_enabled": 1,
+     "announcement": null
+    }
+   ],
+   "sqlite_sequence": [
+    {
+     "name": "access_records",
+     "seq": 1
+    },
+    {
+     "name": "access_records",
+     "seq": 1
+    }
+   ],
+   "upstream_models": [
+    {
+     "upstream_id": "<id#17>",
+     "model_id": "mock-model",
+     "upstream_model_id": "mock-model",
+     "kind": "generation",
+     "source": "auto",
+     "disabled": 0,
+     "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"mock-model\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"mock-model\",\"upstreamModelId\":\"mock-model\"}"
+    }
+   ],
+   "upstreams": [
+    {
+     "id": "<id#17>",
+     "kind": "custom",
+     "name": "Parity mock",
+     "enabled": 1,
+     "sort_order": 0,
+     "created_at": "<timestamp>",
+     "updated_at": "<timestamp>",
+     "config_json": "{\"apiKey\":\"sk-upstream-secret\",\"baseUrl\":\"http://127.0.0.1:18799\",\"endpoints\":{\"openaiChatCompletions\":{}},\"ingressHeadersRules\":[],\"modelsFetch\":{\"authStyle\":\"bearer\",\"enabled\":true,\"endpoint\":\"/v1/models\"},\"openaiResponsesRetentionSeconds\":0,\"openaiResponsesWebSocket\":false}",
+     "state_json": null,
+     "option_overrides": "{}",
+     "disabled_public_model_ids": "[]",
+     "proxy_fallback_list_json": "[]",
+     "model_prefix": null,
+     "model_prefix_addressable": null,
+     "model_prefix_listed": null,
+     "models_cache_revision": 44,
+     "models_cache_fetched_at": "<epoch-ms>",
+     "models_cache_error_message": null,
+     "models_cache_error_at": null,
+     "models_cache_failure_count": 0,
+     "hue": 210,
+     "version": 134660774770412,
+     "usage_refresh_interval_minutes": 0
+    }
+   ],
+   "usage": [
+    {
+     "key_id": "<uuid#1>",
+     "model": "mock-model",
+     "upstream": "<id#17>",
+     "hour": "<hour>",
+     "pricing_selector": "{}",
+     "metric": "input_tokens",
+     "quantity": "41",
+     "unit_price": null
+    },
+    {
+     "key_id": "<uuid#1>",
+     "model": "mock-model",
+     "upstream": "<id#17>",
+     "hour": "<hour>",
+     "pricing_selector": "{}",
+     "metric": "output_tokens",
+     "quantity": "17",
+     "unit_price": null
+    }
+   ],
+   "usage_requests": [
+    {
+     "key_id": "<uuid#1>",
+     "model": "mock-model",
+     "upstream": "<id#17>",
+     "hour": "<hour>",
+     "pricing_selector": "{}",
+     "requests": 4
+    }
+   ],
+   "users": [
+    {
+     "id": 1,
+     "username": "admin",
+     "password_hash": null,
+     "is_admin": 1,
+     "created_at": "<timestamp>",
+     "deleted_at": null,
+     "password_change_required": 0,
+     "enabled": 1
+    }
+   ]
+  },
+  "files": {}
+ }
+}
