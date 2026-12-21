@@ -26,7 +26,7 @@ remains the behavioral reference.
 |---|---|---|
 | Binary | `crates/floway` | CLI, startup sequence, configuration, embedded dashboard serving. |
 | Workspace | `crates/gateway/*` | Gateway packages (`contracts`, `control-plane`, `repo`, `runtime`). |
-| Workspace | `crates/libs/*` | Foundation libraries (`json`, `platform`, `poly-hash`, `pricing`). |
+| Workspace | `crates/libs/*` | Foundation libraries (`http`, `json`, `platform`, `poly-hash`, `pricing`). |
 | Workspace | `crates/spikes/*` | Throwaway measurement prototypes (`hot-path`: the G1 performance gate); never depended on by product crates. |
 | Docs | `docs/compat-contract.md` | Drop-in compatibility requirements and their checks. |
 | Docs | `SYNC.md` | Floway commits ported so far. |

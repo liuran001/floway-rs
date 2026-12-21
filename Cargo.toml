@@ -13,11 +13,14 @@ floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
 floway-gateway-repo = { path = "crates/gateway/repo" }
 floway-gateway-runtime = { path = "crates/gateway/runtime" }
 floway-platform = { path = "crates/libs/platform" }
+floway-http = { path = "crates/libs/http" }
 floway-json = { path = "crates/libs/json" }
 floway-poly-hash = { path = "crates/libs/poly-hash" }
 floway-pricing = { path = "crates/libs/pricing" }
+floway-proxy = { path = "crates/libs/proxy" }
 
 anyhow = "1.0.105"
+async-compression = { version = "0.4.54", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 axum = "0.8.9"
 brotli = "9.1.6"
 bytes = "1.12.2"
@@ -27,22 +30,35 @@ futures-util = "0.3.34"
 hkdf = "0.13.0"
 hmac = "0.13.0"
 http = "1.6.0"
+http-body = "1.1.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["client", "http1"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 num-bigint = "0.5.1"
 num-integer = "0.1.47"
 pin-project-lite = "0.2.19"
 rand = "0.10.5"
 ryu-js = "1.0.4"
+# aws-lc-rs: rustls's default provider, with the post-quantum hybrid key
+# exchange Node 26 (OpenSSL 3.5) also offers by default.
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 # preserve_order: object keys keep source order. arbitrary_precision: every
 # number keeps its source token, as Floway's parseJSONWithRawNumbers does.
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "arbitrary_precision"] }
 sha2 = "0.11.3"
+socket2 = { version = "0.6.7", features = ["all"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs", "io-util"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
+url = "2.5.9"
+webpki-roots = "1.0.12"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

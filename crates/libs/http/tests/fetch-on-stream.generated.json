@@ -1,0 +1,650 @@
+{
+  "requests": [
+    {
+      "name": "get",
+      "method": "GET",
+      "path": "/v1/models",
+      "headers": [
+        [
+          "Host",
+          "api.example.com"
+        ],
+        [
+          "authorization",
+          "Bearer sk-1"
+        ]
+      ],
+      "written": "474554202f76312f6d6f64656c7320485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d0d0a617574686f72697a6174696f6e3a2042656172657220736b2d310d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a"
+    },
+    {
+      "name": "post bytes",
+      "method": "POST",
+      "path": "/v1/chat/completions?x=1",
+      "headers": [
+        [
+          "Host",
+          "api.example.com:8443"
+        ],
+        [
+          "content-type",
+          "application/json"
+        ],
+        [
+          "authorization",
+          "Bearer sk-1"
+        ]
+      ],
+      "body": {
+        "bytes": "{\"model\":\"m\",\"stream\":true}"
+      },
+      "written": "504f5354202f76312f636861742f636f6d706c6574696f6e733f783d3120485454502f312e310d0a486f73743a206170692e6578616d706c652e636f6d3a383434330d0a636f6e74656e742d747970653a206170706c69636174696f6e2f6a736f6e0d0a617574686f72697a6174696f6e3a2042656172657220736b2d310d0a436f6e6e656374696f6e3a20636c6f73650d0a436f6e74656e742d4c656e6774683a2032370d0a0d0a7b226d6f64656c223a226d222c2273747265616d223a747275657d"
+    },
+    {
+      "name": "caller framing headers dropped",
+      "method": "POST",
+      "path": "/",
+      "headers": [
+        [
+          "Host",
+          "h"
+        ],
+        [
+          "Content-Length",
+          "999"
+        ],
+        [
+          "transfer-encoding",
+          "chunked"
+        ],
+        [
+          "CONNECTION",
+          "keep-alive"
+        ],
+        [
+          "x-keep",
+          "yes"
+        ]
+      ],
+      "body": {
+        "bytes": "abc"
+      },
+      "written": "504f5354202f20485454502f312e310d0a486f73743a20680d0a782d6b6565703a207965730d0a436f6e6e656374696f6e3a20636c6f73650d0a436f6e74656e742d4c656e6774683a20330d0a0d0a616263"
+    },
+    {
+      "name": "empty bytes body",
+      "method": "POST",
+      "path": "/",
+      "headers": [
+        [
+          "Host",
+          "h"
+        ]
+      ],
+      "body": {
+        "bytes": ""
+      },
+      "written": "504f5354202f20485454502f312e310d0a486f73743a20680d0a436f6e6e656374696f6e3a20636c6f73650d0a436f6e74656e742d4c656e6774683a20300d0a0d0a"
+    },
+    {
+      "name": "replayable body",
+      "method": "PUT",
+      "path": "/upload",
+      "headers": [
+        [
+          "Host",
+          "h"
+        ]
+      ],
+      "body": {
+        "chunks": [
+          "hello ",
+          "world"
+        ],
+        "contentLength": 11
+      },
+      "written": "505554202f75706c6f616420485454502f312e310d0a486f73743a20680d0a436f6e6e656374696f6e3a20636c6f73650d0a436f6e74656e742d4c656e6774683a2031310d0a0d0a68656c6c6f20776f726c64"
+    },
+    {
+      "name": "utf8 header value",
+      "method": "GET",
+      "path": "/",
+      "headers": [
+        [
+          "Host",
+          "h"
+        ],
+        [
+          "x-note",
+          "café ☕"
+        ]
+      ],
+      "written": "474554202f20485454502f312e310d0a486f73743a20680d0a782d6e6f74653a20636166c3a920e298950d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a"
+    },
+    {
+      "name": "obs-text and tab value",
+      "method": "GET",
+      "path": "/",
+      "headers": [
+        [
+          "Host",
+          "h"
+        ],
+        [
+          "x-tab",
+          "a\tb"
+        ]
+      ],
+      "written": "474554202f20485454502f312e310d0a486f73743a20680d0a782d7461623a206109620d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a"
+    },
+    {
+      "name": "prefix",
+      "method": "GET",
+      "path": "/",
+      "headers": [
+        [
+          "Host",
+          "h"
+        ]
+      ],
+      "prefix": "PREFIX",
+      "written": "505245464958474554202f20485454502f312e310d0a486f73743a20680d0a436f6e6e656374696f6e3a20636c6f73650d0a0d0a"
+    },
+    {
+      "name": "head rejected",
+      "method": "HEAD",
+      "path": "/",
+      "headers": [],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "HEAD_REQUEST_REJECTED",
+        "message": "HEAD requests are not supported by this layer"
+      }
+    },
+    {
+      "name": "head lowercase rejected",
+      "method": "head",
+      "path": "/",
+      "headers": [],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "HEAD_REQUEST_REJECTED",
+        "message": "HEAD requests are not supported by this layer"
+      }
+    },
+    {
+      "name": "method not token",
+      "method": "GE T",
+      "path": "/",
+      "headers": [],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied method is not a valid token: \"GE T\""
+      }
+    },
+    {
+      "name": "method empty",
+      "method": "",
+      "path": "/",
+      "headers": [],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied method is not a valid token: \"\""
+      }
+    },
+    {
+      "name": "path empty",
+      "method": "GET",
+      "path": "",
+      "headers": [],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied path is empty"
+      }
+    },
+    {
+      "name": "path space",
+      "method": "GET",
+      "path": "/a b",
+      "headers": [],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied path contains a forbidden byte 0x20"
+      }
+    },
+    {
+      "name": "path del",
+      "method": "GET",
+      "path": "/a",
+      "headers": [],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied path contains a forbidden byte 0x7f"
+      }
+    },
+    {
+      "name": "header name not token",
+      "method": "GET",
+      "path": "/",
+      "headers": [
+        [
+          "bad name",
+          "v"
+        ]
+      ],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied header name is not a valid token: \"bad name\""
+      }
+    },
+    {
+      "name": "header name quote",
+      "method": "GET",
+      "path": "/",
+      "headers": [
+        [
+          "bad\"name\n",
+          "v"
+        ]
+      ],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied header name is not a valid token: \"bad\\\"name\\n\""
+      }
+    },
+    {
+      "name": "header value crlf",
+      "method": "GET",
+      "path": "/",
+      "headers": [
+        [
+          "x-a",
+          "v\r\nInjected: 1"
+        ]
+      ],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied header value for \"x-a\" contains a forbidden control byte 0x0d"
+      }
+    },
+    {
+      "name": "header value nul",
+      "method": "GET",
+      "path": "/",
+      "headers": [
+        [
+          "x-a",
+          "v\u0000"
+        ]
+      ],
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_HEADERS",
+        "message": "caller-supplied header value for \"x-a\" contains a forbidden control byte 0x00"
+      }
+    },
+    {
+      "name": "replayable overflow",
+      "method": "POST",
+      "path": "/",
+      "headers": [
+        [
+          "Host",
+          "h"
+        ]
+      ],
+      "body": {
+        "chunks": [
+          "hello",
+          "world"
+        ],
+        "contentLength": 6
+      },
+      "error": {
+        "name": "RangeError",
+        "code": null,
+        "message": "HTTP request body stream exceeded its declared content length"
+      }
+    },
+    {
+      "name": "replayable underflow",
+      "method": "POST",
+      "path": "/",
+      "headers": [
+        [
+          "Host",
+          "h"
+        ]
+      ],
+      "body": {
+        "chunks": [
+          "hello"
+        ],
+        "contentLength": 6
+      },
+      "error": {
+        "name": "RangeError",
+        "code": null,
+        "message": "HTTP request body stream ended before its declared content length"
+      }
+    }
+  ],
+  "responses": [
+    {
+      "name": "identity length",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a206170706c69636174696f6e2f6a736f6e0d0a436f6e74656e742d4c656e6774683a203336300d0a0d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [
+        [
+          "content-length",
+          "360"
+        ],
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "chunked",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f6576656e742d73747265616d0d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a62340d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a0d0a62340d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a0d0a300d0a0d0a",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [
+        [
+          "content-type",
+          "text/event-stream"
+        ]
+      ],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "gzip",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a20677a69700d0a436f6e74656e742d4c656e6774683a2037300d0a0d0a1f8b080000000000000aab564acec8cf4c4e2d56b28aae564a49cd294954b2aa564acecf2b49cd2b51b252ca38bc3227275fa9b636b696ab7a5431b98a017ef918d168010000",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "gzip chunked",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a20677a69700d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a32330d0a1f8b080000000000000aab564acec8cf4c4e2d56b28aae564a49cd294954b2aa564ace0d0a32330d0acf2b49cd2b51b252ca38bc3227275fa9b636b696ab7a5431b98a017ef918d1680100000d0a300d0a0d0a",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "deflate zlib",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a206465666c6174650d0a436f6e74656e742d4c656e6774683a2035380d0a0d0a789cab564acec8cf4c4e2d56b28aae564a49cd294954b2aa564acecf2b49cd2b51b252ca38bc3227275fa9b636b696ab7a5431b98a0150848331",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "br",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a2062720d0a436f6e74656e742d4c656e6774683a2035310d0a0d0a1b6701f81d07760cf9f0703868ae16b5c8dedbd646634b1dd63a7d5d0abb9252565950b3c08333d7208b587212ae0e4eafde04",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "zstd",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a207a7374640d0a436f6e74656e742d4c656e6774683a2036340d0a0d0a28b52ffd606800b50100d4027b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a0100c581aa2a03",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "upper case coding",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a20475a49500d0a436f6e74656e742d4c656e6774683a2037300d0a0d0a1f8b080000000000000aab564acec8cf4c4e2d56b28aae564a49cd294954b2aa564acecf2b49cd2b51b252ca38bc3227275fa9b636b696ab7a5431b98a017ef918d168010000",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "identity coding",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a206964656e746974790d0a436f6e74656e742d4c656e6774683a203336300d0a0d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [
+        [
+          "content-encoding",
+          "identity"
+        ],
+        [
+          "content-length",
+          "360"
+        ]
+      ],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "stacked gzip then br",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a20677a69702c2062720d0a436f6e74656e742d4c656e6774683a2037340d0a0d0a8b22801f8b080000000000000aab564acec8cf4c4e2d56b28aae564a49cd294954b2aa564acecf2b49cd2b51b252ca38bc3227275fa9b636b696ab7a5431b98a017ef918d16801000003",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "repeated coding lines",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a20677a69700d0a436f6e74656e742d456e636f64696e673a206964656e746974792c207a7374640d0a436f6e74656e742d4c656e6774683a2037390d0a0d0a28b52ffd20463102001f8b080000000000000aab564acec8cf4c4e2d56b28aae564a49cd294954b2aa564acecf2b49cd2b51b252ca38bc3227275fa9b636b696ab7a5431b98a017ef918d168010000",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "hex": "7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a"
+      }
+    },
+    {
+      "name": "unsupported coding",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a20636f6d70726573730d0a436f6e74656e742d4c656e6774683a203336300d0a0d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "UNSUPPORTED_CONTENT_ENCODING",
+        "message": "socket transport cannot decode upstream Content-Encoding \"compress\"; supported codings are gzip, deflate, br, zstd"
+      }
+    },
+    {
+      "name": "unsupported among supported",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a20677a69702c20782d637573746f6d0d0a436f6e74656e742d4c656e6774683a203336300d0a0d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a7b2263686f69636573223a5b7b2264656c7461223a7b22636f6e74656e74223a2268c3a96c6c6f227d7d5d7d0a",
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "UNSUPPORTED_CONTENT_ENCODING",
+        "message": "socket transport cannot decode upstream Content-Encoding \"x-custom\"; supported codings are gzip, deflate, br, zstd"
+      }
+    },
+    {
+      "name": "corrupt gzip",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a20677a69700d0a436f6e74656e742d4c656e6774683a2031350d0a0d0a6e6f7420677a697020617420616c6c",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "error": {
+          "name": "TypeError",
+          "code": "Z_DATA_ERROR",
+          "message": ""
+        }
+      }
+    },
+    {
+      "name": "raw deflate is not zlib",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d456e636f64696e673a206465666c6174650d0a436f6e74656e742d4c656e6774683a2035320d0a0d0aab564acec8cf4c4e2d56b28aae564a49cd294954b2aa564acecf2b49cd2b51b252ca38bc3227275fa9b636b696ab7a5431b98a01",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [],
+      "body": {
+        "error": {
+          "name": "TypeError",
+          "code": "Z_DATA_ERROR",
+          "message": ""
+        }
+      }
+    },
+    {
+      "name": "no content",
+      "raw": "485454502f312e3120323034204e6f20436f6e74656e740d0a582d413a20310d0a0d0a",
+      "status": 204,
+      "statusText": "No Content",
+      "headers": [
+        [
+          "x-a",
+          "1"
+        ]
+      ],
+      "body": {
+        "hex": ""
+      }
+    },
+    {
+      "name": "not modified",
+      "raw": "485454502f312e3120333034204e6f74204d6f6469666965640d0a455461673a202278220d0a0d0a",
+      "status": 304,
+      "statusText": "Not Modified",
+      "headers": [
+        [
+          "etag",
+          "\"x\""
+        ]
+      ],
+      "body": {
+        "hex": ""
+      }
+    },
+    {
+      "name": "custom reason",
+      "raw": "485454502f312e312034323920536c6f7720446f776e20506c656173650d0a52657472792d41667465723a20330d0a436f6e74656e742d4c656e6774683a2031360d0a0d0a7b226572726f72223a2272617465227d",
+      "status": 429,
+      "statusText": "Slow Down Please",
+      "headers": [
+        [
+          "content-length",
+          "16"
+        ],
+        [
+          "retry-after",
+          "3"
+        ]
+      ],
+      "body": {
+        "hex": "7b226572726f72223a2272617465227d"
+      }
+    },
+    {
+      "name": "empty reason",
+      "raw": "485454502f312e3120353032200d0a436f6e74656e742d4c656e6774683a20330d0a0d0a626164",
+      "status": 502,
+      "statusText": "",
+      "headers": [
+        [
+          "content-length",
+          "3"
+        ]
+      ],
+      "body": {
+        "hex": "626164"
+      }
+    },
+    {
+      "name": "interim continue",
+      "raw": "485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312032303120437265617465640d0a436f6e74656e742d4c656e6774683a20340d0a0d0a6d616465",
+      "status": 201,
+      "statusText": "Created",
+      "headers": [
+        [
+          "content-length",
+          "4"
+        ]
+      ],
+      "body": {
+        "hex": "6d616465"
+      }
+    },
+    {
+      "name": "repeated headers",
+      "raw": "485454502f312e3120323030204f4b0d0a5365742d436f6f6b69653a20613d310d0a582d4d756c74693a206f6e650d0a5365742d436f6f6b69653a20623d320d0a582d4d756c74693a2074776f0d0a436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [
+        [
+          "content-length",
+          "2"
+        ],
+        [
+          "set-cookie",
+          "a=1"
+        ],
+        [
+          "set-cookie",
+          "b=2"
+        ],
+        [
+          "x-multi",
+          "one, two"
+        ]
+      ],
+      "body": {
+        "hex": "6f6b"
+      }
+    },
+    {
+      "name": "until eof",
+      "raw": "485454502f312e3120323030204f4b0d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a0d0a73747265616d656420756e74696c20636c6f7365",
+      "status": 200,
+      "statusText": "OK",
+      "headers": [
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": {
+        "hex": "73747265616d656420756e74696c20636c6f7365"
+      }
+    },
+    {
+      "name": "status 600",
+      "raw": "485454502f312e31203630302057656972640d0a436f6e74656e742d4c656e6774683a20310d0a0d0a78",
+      "error": {
+        "name": "HttpProtocolError",
+        "code": "BAD_STATUS_LINE",
+        "message": "status 600 is outside the Web Response constructible range 200..599"
+      }
+    }
+  ]
+}

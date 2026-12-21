@@ -1,0 +1,23 @@
+//! Outbound HTTP/1.1 over dialed streams: the Rust side of `libs/http`
+//! (`fetchOnStream`, response decoding, failure classes) and the Node socket
+//! dial (`connect`, `startTls`).
+
+mod body;
+mod client;
+mod decode;
+mod error;
+mod io;
+mod request;
+mod socket;
+mod tls;
+
+pub use body::{BodyStream, ReplayableBody, RequestBody, ResponseBody, read_replayable_body};
+pub use client::{HttpResponse, fetch_on_stream};
+pub use error::{
+    BoxError, DialStage, DisplayChain, HttpError, ProtocolErrorCode, find_body_source_error,
+    is_failover_transport_error,
+};
+pub use io::{BoxedIo, Io, PrefixedIo};
+pub use request::HttpRequest;
+pub use socket::{connect_tcp, normalize_dial_host};
+pub use tls::{TlsOptions, start_tls};
