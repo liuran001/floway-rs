@@ -13,6 +13,7 @@ floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
 floway-gateway-repo = { path = "crates/gateway/repo" }
 floway-gateway-runtime = { path = "crates/gateway/runtime" }
 floway-platform = { path = "crates/libs/platform" }
+floway-poly-hash = { path = "crates/libs/poly-hash" }
 
 anyhow = "1.0.105"
 axum = "0.8.9"
@@ -20,10 +21,13 @@ brotli = "9.1.6"
 bytes = "1.12.2"
 clap = { version = "4.6.10", features = ["derive"] }
 flate2 = "1.1.11"
+hmac = "0.13.0"
 http = "1.6.0"
+num-bigint = "0.5.1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha2 = "0.11.3"
+thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1.45"

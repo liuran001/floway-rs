@@ -61,7 +61,7 @@ environment must drop them, and the binary refuses to start while
 | Passwords | PBKDF2-SHA256 (`pbkdf2-sha256` scheme) plus legacy bcrypt and argon2id verification. | _pending_ (P7) |
 | Sessions, API keys | Same token formats and hashes. | _pending_ (P3) |
 | `serverSecret` subkeys | HKDF-SHA256, salt `floway:server-secret:v1`, info `floway:server-secret:subkey:v1:<domain>` for `affinity`, `responses-content`, `sidecar`. | _pending_ (P3) |
-| poly-hash | Bit-identical output of `libs/poly-hash`. | _pending_ (P2, golden vectors) |
+| poly-hash | Bit-identical output of `libs/poly-hash`. | `crates/libs/poly-hash/tests/vectors.rs` against vectors from the TS implementation (`scripts/golden/poly-hash.mts`). |
 | TOTP, recovery codes, passkeys | Secrets, hashes and the CBOR credential encoding read and written as today. | _pending_ (P7) |
 
 ## HTTP

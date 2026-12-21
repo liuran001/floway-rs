@@ -26,11 +26,12 @@ remains the behavioral reference.
 |---|---|---|
 | Binary | `crates/floway` | CLI, startup sequence, configuration, embedded dashboard serving. |
 | Workspace | `crates/gateway/*` | Gateway packages (`contracts`, `control-plane`, `repo`, `runtime`). |
-| Workspace | `crates/libs/*` | Foundation libraries (`platform`). |
+| Workspace | `crates/libs/*` | Foundation libraries (`platform`, `poly-hash`). |
 | Workspace | `crates/spikes/*` | Throwaway measurement prototypes (`hot-path`: the G1 performance gate); never depended on by product crates. |
 | Docs | `docs/compat-contract.md` | Drop-in compatibility requirements and their checks. |
 | Docs | `SYNC.md` | Floway commits ported so far. |
 | Scripts | `scripts/setup-linux-cross.sh`, `scripts/build-linux.sh`, `scripts/smoke.sh` | musl cross toolchain setup, Linux x64/arm64 release builds, and a smoke test of a built binary. |
 | Bench | `bench/` | Node target vs Rust under identical load (`run.mjs`); dated results in `bench/results/`. |
+| Scripts | `scripts/golden/*.mts` | Regenerate `*.generated.json` golden vectors from the TypeScript implementation at the submodule pin (`FLOWAY_TS_DIR`). |
 | CI | `.github/workflows/ci.yaml` | Format, lint, test, release builds, and the gated parity check. |
 | Parity | `parity/` | Records goldens from the Node target and checks a target against them; `expected-pass.txt` lists the gated scenarios. |
