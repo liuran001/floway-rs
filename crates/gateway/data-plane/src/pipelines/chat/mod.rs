@@ -13,6 +13,7 @@ pub mod first_output;
 pub mod gemini_generate_content;
 pub mod opaque_json;
 pub mod openai_chat_completions;
+pub mod openai_responses;
 pub mod serialize;
 pub mod sidecar;
 
@@ -24,16 +25,19 @@ use floway_gateway_contracts::dump::DumpTargetApi;
 use floway_http::HttpHeaders;
 use floway_json::{Json, ObjectExt};
 use floway_protocols::common::Frame;
+use floway_translate::lowering::StreamRestorer;
 use floway_translate::{
     Ambient, EventTranslator, InputError, TranslateError, TranslateOptions, Translation, translate,
 };
-use floway_upstream_runtime::ops::{EventStream, MessagesRequest, OperationOk, OperationResult};
+use floway_upstream_runtime::ops::{
+    EventStream, MessagesRequest, OperationOk, OperationResult, ResponsesAction, ResponsesRequest,
+};
 use floway_upstream_runtime::{OperationError, StreamFailure};
 use floway_upstream_shared::endpoints::{ModelEndpoint, ModelEndpoints, ModelKind};
 
 pub use floway_translate::Protocol;
 
-use affinity::{AffinityCodec, Ranking, select_candidates};
+use affinity::{AffinityCodec, AffinityIdentity, Ranking, select_candidates};
 use sidecar::{SidecarDomain, Sidecars};
 
 use super::common::translation::translate_upstream_error;
@@ -81,12 +85,14 @@ pub fn pick_target(preference: &[Protocol], endpoints: ModelEndpoints) -> Option
 }
 
 /// The candidates for a request that generates text, the ones that suit what
-/// its client carries first.
+/// its client carries first. What it carries may only mean something to the
+/// `required` ones.
 pub async fn affine_candidates(
     services: &Services,
     model: String,
     targets: &'static [Protocol],
     errors: CandidateErrors,
+    required: &[&AffinityIdentity],
     rank: impl Fn(&GatewayModelCandidate) -> Ranking,
     unavailable: fn(&str) -> OperationError,
 ) -> Result<Vec<GatewayModelCandidate>, OperationError> {
@@ -95,7 +101,7 @@ pub async fn affine_candidates(
         model.supports_text_output() && pick_target(targets, model.endpoints).is_some()
     };
     let candidates = resolve_candidates(services, model, ModelKind::Generation, is_served, errors).await?;
-    select_candidates(candidates, &[], rank).map_err(|message| {
+    select_candidates(candidates, required, rank).map_err(|message| {
         if let Some(dump) = &services.dump {
             dump.gateway_error();
         }
@@ -129,9 +135,27 @@ async fn call_target(attempt: Attempt<'_>, target: Protocol, payload: Json) -> O
         }
         Protocol::GeminiGenerateContent => gemini_generate_content::target(attempt, payload).await,
         Protocol::OpenAiResponses => {
-            let message = format!("The target of {} is not served yet", target.name());
-            Err(OperationError::Internal(anyhow::anyhow!(message)))
+            let request = ResponsesRequest {
+                payload,
+                action: ResponsesAction::Generate,
+            };
+            openai_responses::target(attempt, request).await
         }
+    }
+}
+
+/// `restoreLoweredStream`: what a client called tools by.
+struct Restore<R>(R);
+
+impl<R: StreamRestorer + 'static> Transform for Restore<R> {
+    fn event(&mut self, event: Json, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
+        self.0.push(event, out);
+        Ok(())
+    }
+
+    fn end(&mut self, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
+        self.0.flush(out);
+        Ok(())
     }
 }
 

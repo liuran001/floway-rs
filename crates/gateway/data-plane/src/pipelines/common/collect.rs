@@ -15,6 +15,11 @@ use super::services::Services;
 pub trait Collector: Send {
     fn push(&mut self, event: &Json) -> Result<()>;
 
+    /// Whether the dump states the events rather than the body made of them.
+    fn records_frames(&self) -> bool {
+        true
+    }
+
     /// The body, or the error the events stated.
     fn finish(self, services: &Services, head: &ResponseHead) -> Result<Json, OperationError>;
 }
@@ -41,7 +46,9 @@ pub async fn collect(
             }
         };
         let frame = Frame::Event(event);
-        if let Some(dump) = &services.dump {
+        if let Some(dump) = &services.dump
+            && collector.records_frames()
+        {
             dump.frame(&frame);
         }
         let Frame::Event(event) = &frame else { unreachable!() };

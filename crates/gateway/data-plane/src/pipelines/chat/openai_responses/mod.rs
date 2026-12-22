@@ -1,0 +1,344 @@
+//! OpenAI's responses. Port of `pipelines/chat/openai-responses`.
+
+mod affinity;
+mod collaboration;
+mod compact;
+mod encode;
+mod errors;
+mod hosted;
+mod persistent_effort;
+mod resource;
+pub mod session;
+mod shape;
+mod stamp;
+mod usage;
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use floway_gateway_contracts::metrics::PerformanceOperation;
+use floway_http::HttpHeaders;
+use floway_json::{Json, JsonObject};
+use floway_platform::FileStore;
+use floway_protocols::common::HttpRequestBody;
+use floway_protocols::openai_responses::{MISSING_TERMINAL_MESSAGE, canonicalize_payload};
+use floway_translate::TranslateError;
+use floway_translate::lowering::{
+    ResponsesRestorer, lower_agent_messages, lower_responses_custom_tools, lower_standalone_tool_outputs,
+};
+use floway_upstream_runtime::OperationError;
+use floway_upstream_runtime::ops::{
+    EventStream, OpenAIResponses, OperationOk, OperationResult, Reply, ResponsesAction, ResponsesRequest,
+};
+use floway_upstream_shared::options::Support;
+
+use super::affinity::compatibility_of;
+use super::completeness::enforce_completeness;
+use super::serialize::serialize_openai_responses;
+use super::{AMBIENT, Attempt, Protocol, Restore, affine_candidates, call_translated, pick_target};
+use crate::pipelines::common::openai_errors::{missing_model, openai_unsupported_upstream};
+use crate::pipelines::common::stamp::hex_id;
+use crate::pipelines::common::{
+    Attempted, CandidateErrors, ClientReply, InboundRequest, InboundResponse, Metered, Services, collect, dispatch,
+    early_stream, encode_reply, json_response, run_failover, streamed, transform, wrapping,
+};
+use session::{Session, TurnCommitter, store_response};
+
+const TARGETS: [Protocol; 4] = [
+    Protocol::OpenAiResponses,
+    Protocol::AnthropicMessages,
+    Protocol::OpenAiChatCompletions,
+    Protocol::GeminiGenerateContent,
+];
+
+/// A client does not add its own estimate of the usage of encrypted reasoning
+/// when it sees this header: what the server reports has it already.
+///
+/// - <https://github.com/openai/codex/blob/a9b0815167c27ab13719dd12d13b63e02b70d221/codex-rs/codex-api/src/sse/responses.rs#L31-L87>
+/// - <https://github.com/openai/codex/blob/a9b0815167c27ab13719dd12d13b63e02b70d221/codex-rs/codex-api/src/endpoint/responses_websocket.rs#L489-L539>
+const REASONING_INCLUDED: (&str, &str) = ("x-reasoning-included", "true");
+
+fn text<'j>(value: &'j Json, name: &str) -> Option<&'j str> {
+    value.get(name)?.as_str()
+}
+
+/// The `type` of an event, an item, a tool or a part.
+fn kind(value: &Json) -> &str {
+    text(value, "type").unwrap_or_default()
+}
+
+fn input(payload: &JsonObject) -> &[Json] {
+    payload.get("input").and_then(Json::as_array).unwrap_or_default()
+}
+
+/// The input of a canonical payload, which is always a list.
+fn input_mut(payload: &mut JsonObject) -> &mut Vec<Json> {
+    let input = payload.entry("input".to_owned()).or_insert_with(|| Vec::new().into());
+    if input.as_array().is_none() {
+        *input = Vec::new().into();
+    }
+    input.as_array_mut().expect("the input was made a list")
+}
+
+/// The stages that restate a request for an upstream that knows less, as its
+/// model's options say.
+async fn lower<T: Send + 'static>(
+    attempt: Attempt<'_>,
+    payload: &mut Json,
+    lower: impl FnOnce(&Json, &FileStore) -> Result<Option<(Json, T)>, TranslateError> + Send + 'static,
+) -> Result<Option<T>, OperationError> {
+    let stated = payload.clone();
+    let lower = move |files: &FileStore| lower(&stated, files);
+    let lowered = attempt.services.with_files(payload, lower).await;
+    let Some((lowered, restorer)) = lowered.map_err(errors::lowering_error)? else {
+        return Ok(None);
+    };
+    *payload = lowered;
+    Ok(Some(restorer))
+}
+
+/// `openaiResponsesTarget`: has the candidate's upstream answer in this
+/// protocol.
+pub async fn target(attempt: Attempt<'_>, mut request: ResponsesRequest) -> OperationResult<EventStream> {
+    let Attempt {
+        services,
+        candidate,
+        headers,
+    } = attempt;
+    let options = &candidate.model.options;
+    let payload = &mut request.payload;
+    if options.openai_responses_agent_messages == Support::Shim
+        && let Some(lowered) = lower_agent_messages(payload).map_err(errors::lowering_error)?
+    {
+        *payload = lowered;
+    }
+    if options.openai_responses_standalone_tool_output == Support::Shim
+        && let Some(lowered) = lower_standalone_tool_outputs(payload).map_err(errors::lowering_error)?
+    {
+        *payload = lowered;
+    }
+    let collaboration = match payload.as_object_mut() {
+        Some(payload) if options.openai_responses_collaboration == Support::Shim => collaboration::lower(payload)?,
+        _ => None,
+    };
+    let custom_tools: Option<ResponsesRestorer> = if options.openai_responses_custom_tools == Support::Shim {
+        lower(attempt, payload, |payload, files| {
+            lower_responses_custom_tools(payload, files, AMBIENT)
+        })
+        .await?
+    } else {
+        None
+    };
+
+    let action = request.action;
+    if let Some(payload) = request.payload.as_object_mut() {
+        shape::shape_request(payload, candidate, action);
+    }
+    let mut exchange =
+        dispatch::<OpenAIResponses>(services, candidate, headers, request, openai_unsupported_upstream).await;
+    let normalize = usage::Normalize::new(&candidate.upstream, &candidate.model);
+    exchange.outcome = exchange.outcome.map(|ok| OperationOk {
+        head: ok.head,
+        body: transform(
+            enforce_completeness(ok.body, MISSING_TERMINAL_MESSAGE, usage::Tracker::default()),
+            normalize,
+        ),
+    });
+    let metered = Metered::new(services, candidate, PerformanceOperation::Chat);
+    let OperationOk { head, mut body } = metered.events(exchange, || usage::Meter::new(action))?;
+    if let Some(restorer) = custom_tools {
+        body = transform(body, Restore(restorer));
+    }
+    if let Some(restorer) = collaboration {
+        body = transform(body, restorer);
+    }
+    Ok(OperationOk { head, body })
+}
+
+/// The `route-target` stage.
+async fn route(attempt: Attempt<'_>, request: ResponsesRequest) -> Attempted<EventStream> {
+    let own = Protocol::OpenAiResponses;
+    match pick_target(&TARGETS, attempt.candidate.model.endpoints) {
+        Some(target) if target != own => {
+            call_translated(attempt, own, target, request.payload, errors::input_error).await
+        }
+        _ => Attempted::from(target(attempt, request).await),
+    }
+}
+
+/// `openaiResponsesRoutingStages` and what they lead to: the first upstream
+/// that answers.
+async fn ask(
+    services: &Services,
+    headers: &Arc<HttpHeaders>,
+    model: String,
+    request: ResponsesRequest,
+) -> OperationResult<EventStream> {
+    let codec = &services.chat().affinity;
+    let payload = request.payload.as_object().cloned().unwrap_or_default();
+    let carriers = affinity::Carriers::read(&payload, codec).map_err(OperationError::Internal)?;
+    let errors = CandidateErrors {
+        missing: missing_model,
+        unsupported: errors::unsupported_model,
+    };
+    let rank = |candidate: &_| carriers.rank(candidate);
+    let unavailable = errors::routing_unavailable;
+    let required = carriers.required();
+    let candidates = affine_candidates(services, model, &TARGETS, errors, &required, rank, unavailable);
+    let candidates = candidates.await?;
+    let attempt = |candidate| {
+        let carriers = &carriers;
+        let mut request = request.clone();
+        async move {
+            let attempt = Attempt {
+                services,
+                candidate: &candidate,
+                headers,
+            };
+            if let Some(payload) = request.payload.as_object_mut() {
+                carriers.project(payload, &compatibility_of(&candidate.upstream, &candidate.model));
+            }
+            let mut attempted = compact::ask(attempt, request).await;
+            attempted.outcome = attempted.outcome.map(|ok| OperationOk {
+                head: ok.head,
+                body: transform(ok.body, stamp::Stamp::new(services, &candidate)),
+            });
+            attempted
+        }
+    };
+    run_failover(services, candidates, attempt).await
+}
+
+/// A request as its client stated it.
+struct Turn {
+    model: String,
+    headers: Arc<HttpHeaders>,
+    request: ResponsesRequest,
+}
+
+/// The `manage-session` stage: a response that goes on from state Floway
+/// keeps, and becomes part of it.
+async fn converse(services: &Services, turn: Turn) -> OperationResult<EventStream> {
+    let Turn {
+        model,
+        headers,
+        mut request,
+    } = turn;
+    let session = Session::resolve(services, &mut request.payload, None).await?;
+    let action = request.action;
+    let OperationOk { head, mut body } = ask(services, &headers, model, request).await?;
+    let serialization = &services.caller.client_settings.stream_item_serialization;
+    if action == ResponsesAction::Generate && serialization.value == "always" {
+        body = serialize_openai_responses(body);
+    }
+    let committer = TurnCommitter::new(session, hex_id("resp_"));
+    Ok(OperationOk {
+        head,
+        body: store_response(body, committer),
+    })
+}
+
+async fn respond(services: Services, turn: Turn, wants_stream: bool) -> ClientReply {
+    let payload = turn.request.payload.as_object().cloned().unwrap_or_default();
+    let retention = services.caller.client_settings.openai_responses_retention_seconds.value;
+    let is_stored = session::store::http_session_writes(retention, payload.get("store"));
+    let defaults = resource::ResourceDefaults::of(&payload, &services, is_stored).map_err(OperationError::Internal)?;
+    drop(payload);
+    let OperationOk { head, body } = converse(&services, turn).await?;
+    let complete = resource::Complete {
+        defaults,
+        services: services.clone(),
+    };
+    let response = Ok(OperationOk {
+        head,
+        body: transform(body, complete),
+    });
+    if wants_stream {
+        return streamed(response);
+    }
+    let collected = collect(&services, response, encode::Body::default(), encode::stream_failure).await?;
+    Ok(OperationOk {
+        head: collected.head,
+        body: Reply::Body(collected.body),
+    })
+}
+
+/// `parseOpenAIResponsesJsonBody`.
+fn parse(services: &Services, request: InboundRequest, action: ResponsesAction) -> Result<Turn, InboundResponse> {
+    let refuse = |body: Json| {
+        if let Some(dump) = &services.dump {
+            dump.gateway_error();
+        }
+        json_response(400, body)
+    };
+    let invalid = |what: &str| {
+        let message = format!("OpenAI Responses request body must be {what}.");
+        refuse(errors::invalid_json(&message))
+    };
+    let body = match request.body {
+        HttpRequestBody::Json(body) if body.as_object().is_some() => body,
+        HttpRequestBody::Text(_) | HttpRequestBody::Multipart(_) => return Err(invalid("valid JSON")),
+        _ => return Err(invalid("a JSON object")),
+    };
+    let (model, payload) = canonicalize_payload(&body).map_err(|error| refuse(errors::invalid_payload(error)))?;
+    Ok(Turn {
+        model,
+        headers: request.headers,
+        request: ResponsesRequest {
+            payload: payload.into(),
+            action,
+        },
+    })
+}
+
+pub async fn openai_responses(services: Services, request: InboundRequest) -> Result<InboundResponse> {
+    let turn = match parse(&services, request, ResponsesAction::Generate) {
+        Ok(turn) => turn,
+        Err(refusal) => return Ok(refusal),
+    };
+    let wants_stream = turn.request.payload.get("stream").and_then(Json::as_bool) == Some(true);
+    let response = Box::pin(respond(services.clone(), turn, wants_stream));
+    let mut reply = early_stream(
+        &services,
+        "openaiResponses",
+        wants_stream,
+        response,
+        errors::error_event,
+    )
+    .await;
+    if let Ok(response) = &mut reply.response {
+        response.head.headers.set(REASONING_INCLUDED.0, REASONING_INCLUDED.1);
+    }
+    encode_reply(
+        reply,
+        services.dump.as_ref(),
+        encode::keep_alive(&services),
+        || encode::Encoder::new(services.dump.clone()),
+        wrapping(errors::wrap_error),
+    )
+}
+
+/// The response of `/responses/compact`, which no client gets as a stream.
+async fn compacted(services: &Services, turn: Turn) -> OperationResult<Json> {
+    let response = converse(services, turn).await;
+    let mut body = encode::Body::default();
+    body.is_unary = true;
+    let OperationOk { head, body } = collect(services, response, body, encode::stream_failure).await?;
+    let created_at = services.started_at.div_euclid(1000);
+    let body = compact::complete_compaction(&body, created_at).map_err(OperationError::Internal)?;
+    Ok(OperationOk { head, body })
+}
+
+pub async fn openai_responses_compact(services: Services, request: InboundRequest) -> Result<InboundResponse> {
+    let turn = match parse(&services, request, ResponsesAction::Compact) {
+        Ok(turn) => turn,
+        Err(refusal) => return Ok(refusal),
+    };
+    match Box::pin(compacted(&services, turn)).await {
+        Ok(OperationOk { head, body }) => Ok(InboundResponse::json(head, body)),
+        Err(error) => {
+            let (head, body) = wrapping(errors::wrap_error)(error)?;
+            Ok(InboundResponse::json(head, body))
+        }
+    }
+}

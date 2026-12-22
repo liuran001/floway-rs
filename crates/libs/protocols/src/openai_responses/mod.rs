@@ -11,8 +11,8 @@ use floway_json::{Json, encode_hex};
 
 use crate::common::{BufferedHttpBody, is_openai_error_body};
 pub use events::{
-    CallLifecycle, ExpandError, compaction_to_events, image_generation_call_lifecycle, result_to_events,
-    web_search_call_lifecycle,
+    CallLifecycle, ExpandError, compaction_to_events, image_generation_call_lifecycle, opaque_result_to_events,
+    result_to_events, web_search_call_lifecycle,
 };
 pub use request::{
     InvalidPayload, ToolPath, WEB_SEARCH_HOSTED_TYPE_NAMES, canonicalize_payload, change_tools,

@@ -275,17 +275,26 @@ pub fn result_to_events(response: &Json) -> Result<Vec<Json>, ExpandError> {
     Ok(number(events))
 }
 
-/// `openaiResponsesCompactionToEvents`. Its items are opaque or shaped as
-/// input, so they are not taken apart.
+/// [`result_to_events`] of a result whose items are opaque or shaped as input,
+/// so that they are not taken apart.
+pub fn opaque_result_to_events(result: &Json) -> Result<Vec<Json>, ExpandError> {
+    Ok(untaken(result, terminal_event_name(result)?))
+}
+
+/// `openaiResponsesCompactionToEvents`. A compaction states no status.
 pub fn compaction_to_events(compaction: &Json) -> Vec<Json> {
-    let started = start_snapshot(compaction);
+    untaken(compaction, "response.completed")
+}
+
+fn untaken(result: &Json, terminal: &str) -> Vec<Json> {
+    let started = start_snapshot(result);
     let mut events = vec![
         json!({ "type": "response.created", "response": &started }),
         json!({ "type": "response.in_progress", "response": started }),
     ];
-    for (index, item) in list(compaction, "output").iter().enumerate() {
+    for (index, item) in list(result, "output").iter().enumerate() {
         events.extend([added(index as u64, item), done(index as u64, item)]);
     }
-    events.push(json!({ "type": "response.completed", "response": compaction }));
+    events.push(json!({ "type": terminal, "response": result }));
     number(events)
 }

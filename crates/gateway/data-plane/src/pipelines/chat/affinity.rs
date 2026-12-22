@@ -118,7 +118,7 @@ impl AffinityIdentity {
         compatibility_of(&candidate.upstream, &candidate.model) == self.compatibility
     }
 
-    fn is_model_of(&self, candidate: &GatewayModelCandidate) -> bool {
+    pub fn is_model_of(&self, candidate: &GatewayModelCandidate) -> bool {
         candidate.upstream.id == self.target.upstream_id && candidate.model.id == self.target.model_id
     }
 

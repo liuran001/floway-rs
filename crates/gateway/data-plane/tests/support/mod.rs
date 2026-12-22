@@ -23,14 +23,19 @@ use floway_images::{ImageDimensions, ImageProcessor};
 use floway_json::{Json, JsonObject, ObjectExt};
 use floway_platform::FileStore;
 use floway_protocols::common::HttpRequestBody;
+use floway_protocols::openai_responses::to_compact_payload;
 use floway_proxy::{ProxyRequestTarget, WebSocketRequest};
 use floway_upstream_runtime::OutboundHttpRequest;
-use floway_upstream_runtime::ops::{self, Handler, ProtocolOp, UpstreamCall, UpstreamPipelines, decode_response};
+use floway_upstream_runtime::ops::{
+    self, EventStream, Handler, OperationOk, ProtocolOp, ResponsesAction, ResponsesRequest, UpstreamCall,
+    UpstreamPipelines, decode_response,
+};
 use floway_upstream_runtime::registry::{Upstream, UpstreamAccess, UpstreamRegistry};
+use floway_upstream_runtime::responses_session::{SessionCall, manage_responses_session};
 use floway_upstream_runtime::send::{Exchange, exchange};
 use floway_upstream_shared::model::UpstreamModel;
 use floway_upstream_shared::model_config::UpstreamModelConfig;
-use floway_upstream_shared::options::UpstreamOptionValues;
+use floway_upstream_shared::options::{ResponsesStore, UpstreamOptionValues};
 use floway_upstream_shared::record::{UpstreamCatalogMode, UpstreamRecord};
 use floway_upstream_shared::url::join_base_and_path;
 use futures_util::StreamExt;
@@ -258,31 +263,87 @@ where
 {
     Some(Arc::new(move |call: UpstreamCall<Op>| {
         Box::pin(async move {
-            let (path, body) = build(&call.request, &call.model);
+            let sent = build(&call.request, &call.model);
+            send(&call, &call.request, sent, header(&call.request)).await
+        })
+    }))
+}
+
+/// `buildMockHttpRequest` and what decodes the answer to it.
+async fn send<Op: ProtocolOp>(
+    call: &UpstreamCall<Op>,
+    request: &Op::Request,
+    (path, body): (String, HttpRequestBody),
+    header: Option<(&'static str, String)>,
+) -> Exchange<OperationOk<Op::Response>> {
+    let config = &call.upstream.config;
+    let mut headers = HttpHeaders::new();
+    if matches!(body, HttpRequestBody::Json(_)) {
+        headers.append("content-type", "application/json");
+    }
+    if let Some(key) = config["apiKey"].as_str() {
+        headers.append("authorization", format!("Bearer {key}"));
+    }
+    if let Some((name, value)) = header {
+        headers.append(name, value);
+    }
+    let outbound = OutboundHttpRequest {
+        url: join_base_and_path(config["baseUrl"].as_str().unwrap(), &path),
+        method: "POST",
+        headers,
+        body,
+    };
+    let sent = exchange(&call.services, &call.upstream, outbound).await;
+    Exchange {
+        outcome: sent
+            .outcome
+            .and_then(|response| decode_response::<Op>(request, &call.model, response)),
+        dial_started_at: sent.dial_started_at,
+    }
+}
+
+async fn send_responses(
+    call: &UpstreamCall<ops::OpenAIResponses>,
+    request: ResponsesRequest,
+) -> Exchange<OperationOk<EventStream>> {
+    let sent = if request.action == ResponsesAction::Compact {
+        let body = to_compact_payload(request.payload.as_object().unwrap());
+        let body = HttpRequestBody::Json(json(&body.into(), &call.model).into());
+        ("/responses/compact".to_owned(), body)
+    } else {
+        ("/responses".to_owned(), streamed(&request.payload, &call.model))
+    };
+    send(call, &request, sent, None).await
+}
+
+/// The conversations of a mock upstream that keeps responses go on from there.
+fn responses() -> Option<Handler<ops::OpenAIResponses>> {
+    Some(Arc::new(|call: UpstreamCall<ops::OpenAIResponses>| {
+        Box::pin(async move {
+            if call.request.action == ResponsesAction::Compact {
+                return send_responses(&call, call.request.clone()).await;
+            }
             let config = &call.upstream.config;
-            let mut headers = HttpHeaders::new();
-            if matches!(body, HttpRequestBody::Json(_)) {
-                headers.append("content-type", "application/json");
-            }
-            if let Some(key) = config["apiKey"].as_str() {
-                headers.append("authorization", format!("Bearer {key}"));
-            }
-            if let Some((name, value)) = header(&call.request) {
-                headers.append(name, value);
-            }
-            let request = OutboundHttpRequest {
-                url: join_base_and_path(config["baseUrl"].as_str().unwrap(), &path),
-                method: "POST",
-                headers,
-                body,
-            };
-            let sent = exchange(&call.services, &call.upstream, request).await;
-            Exchange {
-                outcome: sent
-                    .outcome
-                    .and_then(|response| decode_response::<Op>(&call.request, &call.model, response)),
-                dial_started_at: sent.dial_started_at,
-            }
+            let url = join_base_and_path(config["baseUrl"].as_str().unwrap(), "/responses");
+            let scope = serde_json::json!([url, config["apiKey"].as_str().unwrap_or_default()]);
+            let retention = config["openaiResponsesRetentionSeconds"].as_i64().unwrap_or(0);
+            let is_kept = call.model.options.openai_responses_store != ResponsesStore::ForceFalse;
+            let known = &call;
+            manage_responses_session(SessionCall {
+                services: &call.services,
+                upstream: &call.upstream,
+                model: &call.model,
+                payload: &call.request.payload,
+                retention_seconds: if is_kept { retention } else { 0 },
+                scope_key: scope.to_string(),
+                allows_web_socket: false,
+                send_http: &|payload| {
+                    let action = ResponsesAction::Generate;
+                    Box::pin(send_responses(known, ResponsesRequest { payload, action }))
+                },
+                send_web_socket: &|_, _| unreachable!(),
+            })
+            .await
         })
     }))
 }
@@ -332,6 +393,7 @@ fn mock_pipelines() -> UpstreamPipelines {
                 HttpRequestBody::Json(body.into()),
             )
         }),
+        openai_responses: responses(),
         openai_completions: call::<ops::OpenAICompletions>(|payload, model| {
             (
                 "/completions".into(),

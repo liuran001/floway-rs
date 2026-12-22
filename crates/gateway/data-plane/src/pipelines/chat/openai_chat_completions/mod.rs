@@ -15,14 +15,14 @@ use floway_protocols::common::{Frame, HttpRequestBody, OpenAIErrorExtra, SseWrit
 use floway_protocols::openai_chat_completions::{
     ChatCompletionsAccumulator, ChatCompletionsStreamError, is_error_event, to_sse,
 };
-use floway_translate::lowering::{ChatRestorer, StreamRestorer, lower_chat_custom_tools};
+use floway_translate::lowering::{ChatRestorer, lower_chat_custom_tools};
 use floway_translate::{InputError, TranslateError};
 use floway_upstream_runtime::ops::{EventStream, OpenAIChatCompletions, OperationOk, OperationResult, Reply};
-use floway_upstream_runtime::{OperationError, ResponseHead, StreamFailure};
+use floway_upstream_runtime::{OperationError, ResponseHead};
 use floway_upstream_shared::options::Support;
 
 use super::affinity::compatibility_of;
-use super::{Attempt, Protocol, affine_candidates, call_target, call_translated, pick_target};
+use super::{Attempt, Protocol, Restore, affine_candidates, call_target, call_translated, pick_target};
 use crate::pipelines::common::errors::protocol_error;
 use crate::pipelines::common::openai_errors::{
     invalid_request, local_api_error, missing_model, openai_error_event, openai_internal_error, openai_sse_failure,
@@ -32,8 +32,7 @@ use crate::pipelines::common::sse::default_keep_alive;
 use crate::pipelines::common::stamp::{hex_id, stamp_response_id};
 use crate::pipelines::common::{
     Attempted, CandidateErrors, ClientReply, Collector, InboundRequest, InboundResponse, Metered, Services, SseEncoder,
-    Transform, collect, dispatch, early_stream, encode_reply, json_response, run_failover, streamed, transform,
-    wrapping,
+    collect, dispatch, early_stream, encode_reply, json_response, run_failover, streamed, transform, wrapping,
 };
 
 const TARGETS: [Protocol; 4] = [
@@ -63,21 +62,6 @@ fn routing_unavailable(message: &str) -> OperationError {
         code: Some(Some("responses_item_routing_unavailable".to_owned())),
     };
     local_api_error(400, message, extra)
-}
-
-/// `restoreLoweredStream`.
-struct Restore<R>(R);
-
-impl<R: StreamRestorer + 'static> Transform for Restore<R> {
-    fn event(&mut self, event: Json, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
-        self.0.push(event, out);
-        Ok(())
-    }
-
-    fn end(&mut self, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
-        self.0.flush(out);
-        Ok(())
-    }
 }
 
 /// The `shim-custom-tool` stage: functions instead of the custom tools an
@@ -214,7 +198,7 @@ async fn respond(
         unsupported: unsupported_model,
     };
     let rank = |candidate: &_| carriers.rank(candidate);
-    let candidates = affine_candidates(&services, model, &TARGETS, errors, rank, routing_unavailable).await?;
+    let candidates = affine_candidates(&services, model, &TARGETS, errors, &[], rank, routing_unavailable).await?;
     let attempt = |candidate| {
         let (services, headers, carriers) = (&services, &headers, &carriers);
         let mut payload = payload.clone();

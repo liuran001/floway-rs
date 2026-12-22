@@ -48,7 +48,16 @@ async fn respond(
         unsupported: |model| errors::unsupported_model(model, "/messages/count_tokens"),
     };
     let rank = |candidate: &_| carriers.rank(&request.payload, candidate);
-    let candidates = affine_candidates(services, model, &TARGETS, errors, rank, errors::routing_unavailable).await?;
+    let candidates = affine_candidates(
+        services,
+        model,
+        &TARGETS,
+        errors,
+        &[],
+        rank,
+        errors::routing_unavailable,
+    )
+    .await?;
     let attempt = |candidate| {
         let (headers, carriers) = (&headers, &carriers);
         let mut request = request.clone();

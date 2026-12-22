@@ -107,7 +107,7 @@ impl Collector for Body {
     fn finish(self, services: &Services, head: &ResponseHead) -> Result<Json, OperationError> {
         let failed = |error: &Error| {
             if let Some(dump) = &services.dump {
-                dump.failed(error.to_string());
+                dump.failed_with(error);
             }
         };
         let Some(event) = self.terminal else {
@@ -283,7 +283,16 @@ async fn respond(
         unsupported: |model| errors::unsupported_model(model, "/messages"),
     };
     let rank = |candidate: &_| carriers.rank(&request.payload, candidate);
-    let candidates = affine_candidates(&services, model, &TARGETS, errors, rank, errors::routing_unavailable).await?;
+    let candidates = affine_candidates(
+        &services,
+        model,
+        &TARGETS,
+        errors,
+        &[],
+        rank,
+        errors::routing_unavailable,
+    )
+    .await?;
     let attempt = |candidate| {
         let (services, headers, carriers) = (&services, &headers, &carriers);
         let mut request = request.clone();

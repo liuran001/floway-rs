@@ -4,7 +4,7 @@
 import { anthropic } from '../translate/anthropic.mts';
 import { chat } from '../translate/chat.mts';
 import { ARGUMENTS as OBJECT_ARGUMENTS, gemini } from '../translate/gemini.mts';
-import { ARGUMENTS, PIXEL, type ProtocolCases, realize } from '../translate/random.mts';
+import { ARGUMENTS, PIXEL, type ProtocolCases, type Tool, realize } from '../translate/random.mts';
 import { responses } from '../translate/responses.mts';
 import { answerEvents, answerJson, chance, many, oneOf, OPENAI_ERRORS, pick, prose, refusal, some, sse, type Answer, type Received, type Suite } from './harness.mts';
 
@@ -24,7 +24,7 @@ interface Protocol {
   /** What the frames of a response that was not streamed would have been. */
   unroll: (body: Any) => Any[];
   /** Keeps what a client has to carry from `events` into its next request. */
-  carry: (next: Any, events: Any[]) => void;
+  carry: (next: Any, events: Any[], asked: Any) => void;
 }
 
 const OPAQUE = ['cGxhaW4=', 'opaque text', '-_-_', '', 'x'.repeat(200)];
@@ -202,9 +202,101 @@ const hostTools = (payload: Any) => {
     payload.contents.splice(pick(payload.contents.length), 0, { role: 'model', parts: oneOf<unknown[]>([[call, response, { text: 'so' }], [call], [response], [call, { text: 'so' }, response]]) });
   }
 };
+
+let compactions = 0;
+const compaction = () => ({ type: 'compaction', id: `cmp_up_${++compactions}`, encrypted_content: oneOf(['sealed', 'c2VhbGVk', 'sealed again']) });
+const counted = () => ({ input_tokens: 40, output_tokens: 7, total_tokens: 47, ...some({ input_tokens_details: [50, () => ({ cached_tokens: 8 })], output_tokens_details: [50, () => ({ reasoning_tokens: 3 })] }) });
+/** What `/responses/compact` answers. */
+const compacted = () => ({
+  id: 'resp_compacted', object: 'response.compaction', created_at: 1_699_999_999, output: [...many(pick(3), index => ({ type: 'message', id: `msg_kept_${index}`, role: oneOf(['user', 'assistant']), status: 'completed', content: [{ type: 'input_text', text: prose() }] })), ...chance(95) ? [compaction()] : []],
+  ...some({ usage: [90, () => chance(90) ? counted() : null], service_tier: [20, () => 'priority'] }),
+});
+const RAW_RESPONSES = responses.payload;
+/** With tools that let agents work together, as Codex calls them. */
+const collaborating = (payload: Any): Any => {
+  const text = JSON.stringify(payload).replaceAll('"mcp__files"', '"collaboration"').replaceAll('mcp__files__f', oneOf(['collaboration__f', 'collaboration.f'])).replaceAll('mcp__files.', 'collaboration.')
+    .replaceAll('"name":"read"', '"name":"spawn_agent"').replaceAll('.read"', '.spawn_agent"').replaceAll('"name":"write"', `"name":"${oneOf(['send_message', 'wait'])}"`);
+  const made = JSON.parse(text);
+  const lists = [made.tools, ...made.input.map((item: Any) => item.tools)].filter(Array.isArray);
+  for (const tool of lists.flat().flatMap((tool: Any) => tool.tools ?? [])) {
+    if (tool.type === 'function' && chance(70)) tool.parameters = { type: 'object', properties: { message: chance(90) ? { type: 'string', encrypted: true } : 'odd', to: { type: 'string' } } };
+  }
+  if (chance(8)) made.tools = [...made.tools ?? [], { type: 'function', name: oneOf(['collaboration-optimize', 'collaboration-optimize__x']) }];
+  for (const item of made.input) if (item.type === 'function_call' && chance(20)) item.encrypted_function_args = chance(80) ? [] : oneOf<unknown>([['message'], null]);
+  return made;
+};
+/** What Floway runs itself, which Rust does not yet. */
+const isHosted = ({ type }: Any) => /^(web_search|image_generation)/.test(type ?? '');
+PROTOCOLS.openaiResponses = {
+  cases: {
+    ...responses,
+    payload: () => {
+      let payload = RAW_RESPONSES();
+      // How a number is spelled is not kept by what TypeScript stores, and then it fails.
+      payload.input = JSON.parse(realize(payload.input)).filter((item: Any) => !isHosted(item));
+      if (chance(30)) payload = collaborating(payload);
+      const lists = [payload.tools, ...payload.input.map((item: Any) => item.tools)].filter(Array.isArray);
+      for (const list of lists) list.splice(0, list.length, ...list.filter((tool: Any) => !isHosted(tool)));
+      if (isHosted(payload.tool_choice ?? {})) delete payload.tool_choice;
+      if (chance(12)) payload.reasoning = { ...payload.reasoning, effort: 'disabled' };
+      if (chance(5)) payload.include = ['reasoning.encrypted_content'];
+      return payload;
+    },
+    tools: target => (target.tools ?? []).flatMap((tool: Any): Tool[] => {
+      if (tool.type !== 'namespace') return responses.tools({ tools: [tool] });
+      const spelled = (name: string) => oneOf<Any>([{ name, namespace: tool.name }, { name, namespace: tool.name }, { name: `${tool.name}__${name}` }, { name: `${tool.name}.${name}` }]);
+      return tool.tools.map((child: Any) => ({ kind: child.type === 'custom' ? 'custom' : 'function', ...spelled(child.name) }));
+    }),
+  },
+  serves: url => /\/responses(\/compact)?$/.test(url),
+  counts: url => url.endsWith('/compact') ? compacted : undefined,
+  done: true,
+  season: events => {
+    const hosted = new Set(events.filter(event => isHosted(event.item ?? {})).map(event => event.output_index));
+    events.splice(0, events.length, ...events.filter(event => event.output_index === undefined || !hosted.has(event.output_index)));
+    // Neither does it know a response without output.
+    for (const { response } of events) if (response !== undefined) response.output ??= [];
+    for (const { response } of events) if (response?.output) response.output = response.output.filter((item: Any) => !isHosted(item));
+    // Floway's metering in TS fails on this.
+    for (const details of events.map(event => event.response?.usage?.input_tokens_details)) if (details?.cached_tokens === null) delete details.cached_tokens;
+    const over = events.find(event => /^response\.(completed|incomplete)$/.test(event.type));
+    if (over !== undefined && chance(10)) {
+      const item = compaction();
+      const output_index = 1 + Math.max(-1, ...events.map(event => typeof event.output_index === 'number' ? event.output_index : -1));
+      events.splice(events.indexOf(over), 0, { type: 'response.output_item.added', output_index, item: { ...item, ...chance(50) ? { encrypted_content: '' } : {} } }, { type: 'response.output_item.done', output_index, item });
+      over.response.output = [...over.response.output, item];
+    }
+    for (const event of events) if (event.item?.type === 'function_call' && chance(6)) event.item.encrypted_function_args = chance(70) ? [] : ['message'];
+  },
+  request: payload => {
+    const compact = chance(12) ? '/compact' : '';
+    if (Array.isArray(payload.input) && chance(6)) payload.input = [...payload.input, { type: 'compaction_trigger' }];
+    let body = payload;
+    if (chance(4)) body = { ...payload, input: prose() };
+    else if (chance(20) && Array.isArray(payload.input)) body = { ...payload, input: payload.input.map(({ type, ...item }: Any) => type === 'message' && chance(80) ? item : { type, ...item }) };
+    if (chance(3)) body = { ...body, previous_response_id: oneOf<unknown>(['resp_nobody', null, `resp_${'0'.repeat(32)}`]) };
+    return { path: `${oneOf(['/v1/responses', '/responses'])}${compact}`, body };
+  },
+  unroll: body => [{ type: 'response.completed', response: body }],
+  carry: (next, events, asked) => {
+    const response = events.find(event => event.type === 'response.completed' || event.type === 'response.incomplete')?.response;
+    if (!Array.isArray(asked.input) || !Array.isArray(next.input)) return;
+    const added = next.input.slice(asked.input.length);
+    if (response.object === 'response.compaction') {
+      next.input = added;
+      delete next.previous_response_id;
+    } else if (chance(55)) {
+      next.previous_response_id = response.id;
+      const own = new Set(response.output.map((item: Any) => item.id));
+      next.input = chance(90) ? added.filter((item: Any) => /_output$/.test(item.type) || item.role === 'user') : added;
+      if (chance(15)) next.input.unshift(...[...own].filter(() => chance(50)).map(id => ({ type: 'item_reference', id })));
+    } else if (chance(25)) {
+      next.input = next.input.map((item: Any) => item.id !== undefined && chance(40) ? { type: 'item_reference', id: item.id } : item);
+    }
+  },
+};
 /** Those that Rust serves so far. */
 const PORTED = Object.keys(PROTOCOLS);
-void [responses];
 
 const events = (text: string): Any[] => text.split('\n\n').flatMap(block => {
   const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
@@ -221,6 +313,15 @@ const OPTIONS = {
   openaiChatCompletionsCustomTools: [40, () => 'shim'],
   anthropicMessagesWebSearch: [40, () => 'shim'],
   anthropicMessagesStripBillingAttribution: [40, () => true],
+  // Catalogs always state it; TS decrypts when it is absent.
+  openaiResponsesCompaction: [100, () => oneOf(['native', 'native', 'shim', 'native-decrypt'])],
+  openaiResponsesCollaboration: [50, () => 'shim'],
+  openaiResponsesCustomTools: [40, () => 'shim'],
+  openaiResponsesAgentMessages: [40, () => 'shim'],
+  openaiResponsesStandaloneToolOutput: [40, () => 'shim'],
+  openaiResponsesNullUnresolvedFunctionCallNamespace: [40, () => true],
+  openaiResponsesStore: [20, () => 'force-false'],
+  openaiResponsesPersistentEffort: [50, () => oneOf<unknown>([{ preset: 'off' }, { preset: 'default' }, { preset: 'highest' }, { value: ' low ' }, { value: '' }])],
   geminiGenerateContentWebSearch: [60, () => 'shim'],
   geminiGenerateContentUrlContext: [60, () => 'shim'],
 } satisfies Record<string, [number, () => unknown]>;
@@ -263,9 +364,9 @@ const searchAnswer = (images?: boolean): Answer => {
   return answerJson({ results: many(pick(4), () => ({ title: prose(), url: `https://${oneOf(['a', 'b'])}.example/`, ...some({ content: [90, () => prose()], published_date: [40, () => '2026-01-01'], ...images ? { images: [50, () => many(pick(4), () => chance(50) ? imageUrl() : { url: imageUrl(), ...some({ description: [60, () => prose()] }) })] } : {} }) })), ...images ? { images: many(pick(6), imageUrl) } : {} });
 };
 const SEARCH_CONFIGS = ["backend = 'tavily', tavily_api_key = 'key-search'", "backend = 'tavily', tavily_api_key = ''", "backend = 'disabled'"];
-const settings = () => {
-  const settings = some({ streamItemSerialization: [40, () => 'always'], anthropicMessagesCacheTtl: [60, () => oneOf(['off', '5m', '1h'])] });
-  return `INSERT OR REPLACE INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES ('user', '2', '${JSON.stringify(settings)}', 'x')`;
+const settings = (scope: string) => {
+  const settings = some({ streamItemSerialization: [40, () => 'always'], anthropicMessagesCacheTtl: [60, () => oneOf(['off', '5m', '1h'])], openaiResponsesRetentionSeconds: [85, () => 2_592_000], openaiResponsesPingKeepAlive: [30, () => true] });
+  return `INSERT OR REPLACE INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES (${scope}, '${JSON.stringify(settings)}', 'x')`;
 };
 
 const BAD = ['', '{', 'null', '[]', '{}', '{"model":null}', '{"model":7}', '{"model":""}', '{"model":"gone","messages":[]}', '"text"'];
@@ -288,6 +389,9 @@ export const generation = (name: string): Suite => {
     models,
     vary: () => ({
       options: options(),
+      ...name !== 'openaiResponses' ? {} : some({
+        generation: [50, () => ({ reasoning: { effort: { supported: oneOf([['low', 'high'], ['none', 'medium', 'max', 'ultra'], ['low', 'persistent'], []]), default: oneOf(['medium', 'ultra']) } } })],
+      }),
       ...some({ limits: [50, () => ({ max_output_tokens: oneOf([1000, 64_000]) })] }),
       opaqueBlobCompatibilityScope: oneOf([{ bindToUpstream: true }, { bindToUpstream: true }, { bindToUpstream: false }, { bindToUpstream: false, key: 'shared' }]),
     }),
@@ -300,7 +404,7 @@ export const generation = (name: string): Suite => {
       isFirst = false;
       return [
         ...first || chance(5) ? [`UPDATE search_config SET ${first || chance(80) ? SEARCH_CONFIGS[0] : oneOf(SEARCH_CONFIGS)}`] : [],
-        ...name !== 'openaiChatCompletions' && chance(20) ? [settings()] : [],
+        ...name !== 'openaiChatCompletions' && (chance(name === 'openaiResponses' ? 6 : 20) || first && name === 'openaiResponses') ? [settings(name === 'openaiResponses' ? "'global', 'global'" : "'user', '2'")] : [],
       ];
     },
     request: () => {
@@ -314,7 +418,8 @@ export const generation = (name: string): Suite => {
       payload.model = chance(95) ? oneOf([...targets.map(({ id }) => id), 'to-all', 'to-all', 'alias', 'alias']) : oneOf(['to-image', 'to-none', 'gone']);
       if (chance(35)) payload.stream = oneOf([false, false, null]);
       const made = request(payload);
-      if (!/count_?tokens$/i.test(made.path)) asked = { payload, turns: open?.turns ?? 0 };
+      if (!/count_?tokens$/i.test(made.path)) asked = { payload: name === 'openaiResponses' ? made.body : payload, turns: open?.turns ?? 0 };
+      if (typeof (made.body as Any).input === 'string') asked = undefined;
       return { ...made, ...(open !== undefined && chance(95) ? { credentials: open.credentials } : {}) };
     },
     received: ({ status, text, credentials }: Received) => {
@@ -322,7 +427,7 @@ export const generation = (name: string): Suite => {
       const seen = text.startsWith('{') ? unroll(JSON.parse(text)) : events(text);
       const next = cases.next(asked.payload, seen.map(event => ({ event })));
       if (next === undefined) return;
-      carry(next, seen);
+      carry(next, seen, asked.payload);
       if (conversations.length > 5) conversations.shift();
       conversations.push({ next, credentials, turns: asked.turns + 1 });
     },

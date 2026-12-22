@@ -150,6 +150,7 @@ environment must drop them, and the binary refuses to start while
 | Domain of the native Messages web search that is no text | Fails with an internal error (500). | Ignored. | Only a request that Anthropic refuses has one. |
 | `message_delta` of a Messages upstream whose usage lacks `output_tokens` | Forgets the count that `message_start` stated. | Keeps it, which is what the response says. | The output of some compatible servers was not billed. |
 | Dates in Google Search's `timeRangeFilter` | Whatever `Date.parse` of V8 reads. | ISO 8601 and RFC 3339, as Google's API documents; another date is refused as invalid. | A client of Google's API sends nothing else. |
-| `cachedContentTokenCount: null` in a Gemini upstream's usage | Fails the response with an internal error. | Counted as none. | Servers built with Python state an unset field so. |
+| `cachedContentTokenCount: null` in a Gemini upstream's usage, `cached_tokens: null` in a Responses upstream's | Fails the response with an internal error. | Counted as none. | Servers built with Python state an unset field so. |
+| `response.created` without `output` from a Responses upstream | Fails with an internal error (500). | Read as an empty output. | The events that follow state the items. |
 | Recompressed images | sharp (libvips) makes the WebP. | libwebp of the same quality after a Lanczos resize, so other bytes with the same dimensions. Cached images of the Node target stay valid. | The model sees the same picture. |
 | AVIF and SVG images for the model | Recompressed as WebP. | Handled as an image that cannot be read, as a damaged one is. | Image search results are rarely either; decoders for them are large. |

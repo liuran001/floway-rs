@@ -41,7 +41,7 @@ Object.defineProperty(globalThis, 'crypto', {
     subtle,
     getRandomValues: (bytes: Uint8Array) => {
       drawn += 1;
-      bytes.forEach((_, index) => { bytes[index] = (drawn * 31 + index * 17 + (drawn >> 8)) & 255; });
+      bytes.forEach((_, index) => { bytes[index] = index < 4 ? (drawn >> (8 * index)) & 255 : (drawn * 31 + index * 17) & 255; });
       return bytes;
     },
     randomUUID: () => (++drawn).toString(16).padStart(8, '0') + uuid.slice(8),
@@ -103,6 +103,8 @@ const TABLES = [
   'users', 'api_keys', 'client_settings', 'access_records', 'upstreams', 'upstream_models', 'model_aliases', 'site_settings',
 ];
 const RECORDED = ['search_usage', 'usage', 'usage_requests', 'performance_summary', 'performance_buckets', 'request_logs', 'dump_records', 'upstream_metrics'];
+/** What requests add to and read again. */
+const KEPT = { responses_items: 'id, api_key_id, payload_json, refreshed_at', responses_snapshots: '*' };
 
 /** Names what it would have made, unless the image is `broken`. */
 const imageProcessor = {
@@ -157,7 +159,7 @@ export const OPENAI_ERRORS = [
 const upstream = (id: string, sortOrder: number, kind: string) => ({
   id, kind, name: `Up ${id}`, enabled: true, usageRefreshIntervalMinutes: 0, sortOrder,
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', state: null, optionOverrides: {}, disabledPublicModelIds: [],
-  config: { baseUrl: `https://${id}.example/v1`, ...(chance(80) ? { apiKey: `key-${id}` } : {}) },
+  config: { baseUrl: `https://${id}.example/v1`, ...(chance(80) ? { apiKey: `key-${id}` } : {}), ...(id === 'u3' ? { openaiResponsesRetentionSeconds: 315_360_000 } : {}) },
   proxyFallbackList: [{ id: 'direct_fetch' }], modelPrefix: null, hue: sortOrder,
 });
 
@@ -229,6 +231,7 @@ export const createHarness = async (suite: Suite) => {
   }
   // Only what requests add is compared.
   for (const table of RECORDED) await db.exec(`DELETE FROM ${table}`);
+  const seen: Record<string, number> = {};
 
   // --- The upstream ---------------------------------------------------------
   let exchanges: { sent: Sent; answer: Answer }[] = [];
@@ -298,6 +301,10 @@ export const createHarness = async (suite: Suite) => {
     for (const table of RECORDED) {
       recorded[table] = await rows(table);
       await db.exec(`DELETE FROM ${table}`);
+    }
+    for (const [table, columns] of Object.entries(KEPT)) {
+      const added = (await db.prepare(`SELECT rowid AS at, ${columns} FROM ${table} WHERE rowid > ? ORDER BY rowid`).bind(seen[table] ?? 0).all()).results;
+      recorded[table] = added.map(({ at, ...row }: Any) => { seen[table] = at; return row; });
     }
     return {
       at: clock, before, request, exchanges,

@@ -69,6 +69,12 @@ const RECORDED: [&str; 8] = [
     "upstream_metrics",
 ];
 
+/// What requests add to and read again.
+const KEPT: [(&str, &str); 2] = [
+    ("responses_items", "id, api_key_id, payload_json, refreshed_at"),
+    ("responses_snapshots", "*"),
+];
+
 /// How long is an id that starts at `text`.
 fn id_length(text: &[u8]) -> Option<usize> {
     if text.starts_with(b"msg_") || text.starts_with(b"req_") {
@@ -152,12 +158,17 @@ static CODECS: LazyLock<Vec<AffinityCodec>> = LazyLock::new(|| {
     secrets.map(|secret| AffinityCodec::new(&secret).unwrap()).collect()
 });
 
-const CARRIERS: [&str; 5] = [
+const CARRIERS: [&str; 10] = [
     "openai-chat-completions.reasoning_opaque",
     "openai-chat-completions.reasoning_details.reasoning.encrypted.data",
     "anthropic-messages.thinking.signature",
     "anthropic-messages.redacted_thinking.data",
     "gemini-generate-content.part.thoughtSignature",
+    "openai-responses.reasoning.encrypted_content",
+    "openai-responses.reasoning.fingerprint",
+    "openai-responses.compaction.encrypted_content",
+    "openai-responses.compaction.fingerprint",
+    "openai-responses.program.fingerprint",
 ];
 
 /// What a sidecar holds, without the digests at its start and end: they cover
@@ -169,16 +180,28 @@ fn without_digests(sidecar: &str) -> Option<String> {
     Some(String::from_utf8_lossy(bytes.get(32..at)?).into_owned())
 }
 
-/// How long the carrier is that `text` starts with, and what is in it. The
-/// ciphertext is another one each time.
-fn carrier(text: &[u8]) -> Option<(usize, String)> {
+/// How long the base64 is that `text` starts with, if it may be a carrier.
+fn sealed_length(text: &[u8]) -> Option<usize> {
     let is_part = |byte: &u8| byte.is_ascii_alphanumeric() || b"+/-_".contains(byte);
     let length = text.iter().take_while(|byte| is_part(byte)).count();
     if length < 100 {
         return None;
     }
     let padding = text[length..].iter().take_while(|byte| **byte == b'=').count();
-    let length = length + padding;
+    Some(length + padding)
+}
+
+/// The same for a sidecar that is not sealed, as its upstream gets it back.
+fn sidecar(text: &[u8]) -> Option<(usize, String)> {
+    let length = sealed_length(text)?;
+    let shown = without_digests(std::str::from_utf8(&text[..length]).ok()?)?;
+    Some((length, format!("<sidecar: {shown:?}>")))
+}
+
+/// How long the carrier is that `text` starts with, and what is in it. The
+/// ciphertext is another one each time.
+fn carrier(text: &[u8]) -> Option<(usize, String)> {
+    let length = sealed_length(text)?;
     let value = std::str::from_utf8(&text[..length]).ok()?;
     let codecs = CODECS.iter().enumerate();
     codecs
@@ -217,6 +240,36 @@ fn syntax_error(text: &[u8]) -> Option<usize> {
     Some(start + end.len() + place)
 }
 
+/// What only means something to who made it, in the order of `text`: ids and
+/// sealed carriers.
+fn tokens(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let (mut found, mut at) = (Vec::new(), 0);
+    while at < bytes.len() {
+        let starts = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
+        let rest = &bytes[at..];
+        let length = if starts {
+            id_length(rest).or_else(|| Some(carrier(rest)?.0))
+        } else {
+            None
+        };
+        found.extend(length.map(|length| String::from_utf8_lossy(&rest[..length]).into_owned()));
+        at += length.unwrap_or(1);
+    }
+    found
+}
+
+/// The same request of a client that was answered by this server before.
+fn as_answered_here(body: &str, ours: &BTreeMap<String, String>) -> String {
+    let mut text = body.to_owned();
+    for token in tokens(body) {
+        if let Some(own) = ours.get(&token) {
+            text = text.replace(&token, own);
+        }
+    }
+    text
+}
+
 /// Without ids and what only describes the implementation.
 fn settled(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -229,7 +282,7 @@ fn settled(text: &str) -> String {
         if starts && let Some(length) = id_length(rest) {
             out.push(b'#');
             at += length;
-        } else if starts && let Some((length, opened)) = carrier(rest) {
+        } else if starts && let Some((length, opened)) = carrier(rest).or_else(|| sidecar(rest)) {
             out.extend_from_slice(opened.as_bytes());
             at += length;
         } else if starts && let Some(length) = syntax_error(rest) {
@@ -287,6 +340,13 @@ const VARYING: [&str; 17] = [
 fn settled_value(value: &mut Value, has_stack: bool) {
     match value {
         Value::String(text) => {
+            // A body that a client or an upstream was sent.
+            if text.starts_with("eyJ")
+                && let Some(body) = floway_json::decode_canonical_base64(text)
+            {
+                *text = settled(&String::from_utf8_lossy(&body));
+                return;
+            }
             // An error as JavaScript shows it.
             let message = text.split("\n    at ").next().unwrap_or_default();
             let message = match message.split_once(": ") {
@@ -324,8 +384,17 @@ fn settled_value(value: &mut Value, has_stack: bool) {
     }
 }
 
+/// What an envelope of a stored item holds.
+fn opened(envelope: Value) -> Value {
+    let Some(payload) = envelope.get("payload").and_then(Value::as_str) else {
+        return envelope;
+    };
+    let text = floway_platform::gzip::gunzip_bytes(&unbase64(payload)).unwrap();
+    serde_json::from_slice(&text).unwrap()
+}
+
 fn settled_json(text: &str, has_stack: bool) -> Value {
-    let mut value = serde_json::from_str(text).unwrap();
+    let mut value = opened(serde_json::from_str(text).unwrap());
     settled_value(&mut value, has_stack);
     value
 }
@@ -363,7 +432,8 @@ fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
             }
         }
     }
-    for rows in rows.values_mut() {
+    let is_kept = |table: &str| KEPT.iter().any(|(kept, _)| *kept == table);
+    for (_, rows) in rows.iter_mut().filter(|(table, _)| !is_kept(table)) {
         rows.sort_by_key(|row| Value::Object(row.clone()).to_string());
     }
     let mut value = json!(rows);
@@ -371,35 +441,53 @@ fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
     value
 }
 
-async fn recorded(server: &Server) -> Recorded {
-    let read = server.repo.call(|repo| {
+fn rows(repo: floway_gateway_repo::Ctx<'_>, sql: &str) -> anyhow::Result<Vec<serde_json::Map<String, Value>>> {
+    let mut statement = repo.conn.prepare(sql)?;
+    let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
+    let rows = statement.query_map([], |row| {
+        let mut found = serde_json::Map::new();
+        for (at, name) in names.iter().enumerate() {
+            let value = match row.get_ref(at)? {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(value) => json!(value),
+                ValueRef::Real(value) => json!(value),
+                ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
+                ValueRef::Blob(_) => panic!("a blob: {sql}"),
+            };
+            found.insert(name.clone(), value);
+        }
+        Ok(found)
+    })?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// What the last request wrote down. `seen` is how much there was of what
+/// stays.
+async fn recorded(server: &Server, seen: &mut [i64; KEPT.len()]) -> Recorded {
+    let mut last = *seen;
+    let read = server.repo.call(move |repo| {
         let mut recorded = Recorded::new();
         for table in RECORDED {
-            let mut statement = repo.conn.prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))?;
-            let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
-            let rows = statement.query_map([], |row| {
-                let mut found = serde_json::Map::new();
-                for (at, name) in names.iter().enumerate() {
-                    let value = match row.get_ref(at)? {
-                        ValueRef::Null => Value::Null,
-                        ValueRef::Integer(value) => json!(value),
-                        ValueRef::Real(value) => json!(value),
-                        ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
-                        ValueRef::Blob(_) => panic!("a blob in {table}"),
-                    };
-                    found.insert(name.clone(), value);
-                }
-                Ok(found)
-            })?;
-            let rows = rows.collect::<Result<Vec<_>, _>>()?;
-            if !rows.is_empty() {
-                recorded.insert(table.to_owned(), rows);
-            }
+            recorded.insert(
+                table.to_owned(),
+                rows(repo, &format!("SELECT * FROM {table} ORDER BY rowid"))?,
+            );
             repo.conn.execute(&format!("DELETE FROM {table}"), [])?;
         }
-        Ok(recorded)
+        for ((table, columns), last) in KEPT.into_iter().zip(&mut last) {
+            let sql = format!("SELECT rowid AS at, {columns} FROM {table} WHERE rowid > {last} ORDER BY rowid");
+            let mut added = rows(repo, &sql)?;
+            for row in &mut added {
+                *last = row.remove("at").and_then(|at| at.as_i64()).unwrap();
+            }
+            recorded.insert(table.to_owned(), added);
+        }
+        recorded.retain(|_, rows| !rows.is_empty());
+        Ok((recorded, last))
     });
-    read.await.unwrap()
+    let (recorded, last) = read.await.unwrap();
+    *seen = last;
+    recorded
 }
 
 /// The record of the dashboard, read before its row is deleted.
@@ -444,7 +532,7 @@ fn compare(what: &str, ours: &Value, theirs: &Value, label: &str) -> bool {
 async fn replay(vectors: &str) {
     let vectors: Vectors = serde_json::from_str(vectors).unwrap();
     let server = Server::new(vectors.setup.join(";\n")).await;
-    let mut failures = 0;
+    let (mut failures, mut seen, mut ours) = (0, [0; KEPT.len()], BTreeMap::new());
     for (at, case) in vectors.cases.into_iter().enumerate() {
         server.env.now.store(case.at, Ordering::Relaxed);
         server.sql(case.before.join(";")).await;
@@ -455,7 +543,12 @@ async fn replay(vectors: &str) {
         outside_sent.sort();
         *server.script.answers.lock().unwrap() = answers.into();
         *server.script.outside.lock().unwrap() = outside;
-        let body = unbase64(&case.request.body);
+        let mut body = unbase64(&case.request.body);
+        if case.request.path.contains("/responses")
+            && let Ok(text) = std::str::from_utf8(&body)
+        {
+            body = as_answered_here(text, &ours).into();
+        }
         let label = format!(
             "request {at}: {} {}",
             case.request.path,
@@ -487,13 +580,18 @@ async fn replay(vectors: &str) {
         let text = |bytes: &[u8]| settled(&String::from_utf8_lossy(bytes));
         let wire = wire(&server).await;
         let asked = std::mem::take(&mut *server.script.sent.lock().unwrap());
-        let asked: Vec<_> = asked.iter().map(|sent| format!("{sent:?}")).collect();
+        let asked: Vec<_> = asked.iter().map(|sent| settled(&format!("{sent:?}"))).collect();
         let outside = std::mem::take(&mut *server.script.sent_outside.lock().unwrap());
         let mut outside: Vec<_> = outside.iter().map(|sent| format!("{sent:?}")).collect();
         outside.sort();
         let theirs = &case.response;
         let expected = unbase64(&theirs.body);
         let expected_text = String::from_utf8_lossy(&expected);
+        let received_text = String::from_utf8_lossy(&received);
+        let (made, known) = (tokens(&received_text), tokens(&expected_text));
+        if made.len() == known.len() {
+            ours.extend(known.into_iter().zip(made));
+        }
         let has_stack = expected_text.contains("\"stack\":") || expected_text.contains("\"stackEntries\":");
         // A search ends with the response, maybe before it was sent.
         if has_stack {
@@ -507,13 +605,17 @@ async fn replay(vectors: &str) {
             compare(
                 "sent",
                 &json!(asked),
-                &json!(sent.iter().map(|sent| format!("{sent:?}")).collect::<Vec<_>>()),
+                &json!(
+                    sent.iter()
+                        .map(|sent| settled(&format!("{sent:?}")))
+                        .collect::<Vec<_>>()
+                ),
                 &label,
             ),
             compare("sent to the web", &json!(outside), &json!(outside_sent), &label),
             compare(
                 "rows",
-                &settled_rows(recorded(&server).await, has_stack),
+                &settled_rows(recorded(&server, &mut seen).await, has_stack),
                 &settled_rows(case.recorded, has_stack),
                 &label,
             ),
@@ -547,6 +649,11 @@ async fn messages_are_served_alike() {
 #[tokio::test]
 async fn gemini_generate_content_is_served_alike() {
     replay(include_str!("gemini.generated.json")).await;
+}
+
+#[tokio::test]
+async fn responses_are_served_alike() {
+    replay(include_str!("responses.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

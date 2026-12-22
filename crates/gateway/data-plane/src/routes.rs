@@ -14,6 +14,7 @@ use crate::pipelines::chat::anthropic_messages::errors::render_host_error as ren
 use crate::pipelines::chat::gemini_generate_content::errors::render_host_error as render_gemini_host_error;
 use crate::pipelines::chat::gemini_generate_content::gemini_generate_content;
 use crate::pipelines::chat::openai_chat_completions::openai_chat_completions;
+use crate::pipelines::chat::openai_responses::{openai_responses, openai_responses_compact};
 use crate::pipelines::common::openai_errors::render_openai_host_error;
 use crate::pipelines::common::services::Environment;
 use crate::pipelines::completions::openai_completions;
@@ -41,6 +42,14 @@ pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
     mount(
         &["/v1/chat/completions", "/chat/completions"],
         route!(openai_chat_completions, render_openai_host_error),
+    );
+    mount(
+        &["/v1/responses", "/responses"],
+        route!(openai_responses, render_openai_host_error),
+    );
+    mount(
+        &["/v1/responses/compact", "/responses/compact"],
+        route!(openai_responses_compact, render_openai_host_error),
     );
     mount(
         &["/v1/messages", "/messages"],
