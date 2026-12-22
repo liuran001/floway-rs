@@ -4,12 +4,13 @@
 //! the same error messages, and the same rows in every table.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::time::Duration;
 
 use floway_gateway_repo::migrations::{MigrationSource, apply_migrations};
 use floway_gateway_repo::{Ctx, RepoEnv, RepoState};
 use rusqlite::Connection;
+use rusqlite::backup::Backup;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -50,13 +51,29 @@ pub fn out<T: Serialize>(value: T) -> anyhow::Result<Value> {
     Ok(serde_json::to_value(value)?)
 }
 
-fn open(baseline: &[String]) -> Connection {
-    let db = floway_gateway_repo::SqlDatabase::open_in_memory().unwrap();
-    let mut conn = db.into_connection();
+fn open() -> Connection {
+    floway_gateway_repo::SqlDatabase::open_in_memory()
+        .unwrap()
+        .into_connection()
+}
+
+/// The migrated database every scenario starts from. Migrating takes a few
+/// hundred milliseconds in a debug build, copying the result almost nothing.
+fn migrated(baseline: &[String]) -> Connection {
+    let mut conn = open();
     apply_migrations(&mut conn, &MigrationSource::Embedded).unwrap();
     for sql in baseline {
         conn.execute_batch(sql).unwrap();
     }
+    conn
+}
+
+fn copy_of(template: &Connection) -> Connection {
+    let mut conn = open();
+    Backup::new(template, &mut conn)
+        .unwrap()
+        .run_to_completion(i32::MAX, Duration::ZERO, None)
+        .unwrap();
     conn
 }
 
@@ -108,6 +125,72 @@ fn dump(conn: &Connection, volatile: &BTreeMap<String, Vec<String>>) -> BTreeMap
     out
 }
 
+fn replay(
+    transcript: &Value,
+    start_ms: i64,
+    template: &Connection,
+    volatile: &BTreeMap<String, Vec<String>>,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    let name = transcript["name"].as_str().unwrap();
+    let conn = copy_of(template);
+    let env = ScriptedEnv {
+        now: AtomicI64::new(start_ms),
+        counter: AtomicU64::new(0),
+    };
+    let state = RepoState::default();
+    for sql in transcript["setup"].as_array().unwrap() {
+        conn.execute_batch(sql.as_str().unwrap()).unwrap();
+    }
+    for (i, step) in transcript["steps"].as_array().unwrap().iter().enumerate() {
+        env.now.store(step["at"].as_i64().unwrap(), Ordering::SeqCst);
+        let call = step["call"].as_str().unwrap();
+        let args = step["args"].as_array().unwrap();
+        let ctx = Ctx::new(&conn, &env, &state);
+        let outcome = if call == "$sql" {
+            conn.execute_batch(args[0].as_str().unwrap())
+                .map(|()| Value::Null)
+                .map_err(anyhow::Error::from)
+        } else {
+            dispatch::dispatch(ctx, call, args)
+        };
+        let actual = match outcome {
+            Ok(value) => json!({ "result": value }),
+            Err(error) => json!({ "error": error.to_string() }),
+        };
+        let mut expected = match step.get("error") {
+            Some(error) => json!({ "error": error }),
+            None => json!({ "result": step["result"] }),
+        };
+        // Only the expected side: Rust must already print numbers as JS
+        // does. Compared as text, since `Value` equality ignores key order
+        // and key order is part of what JS callers see.
+        floway_json::normalize_as_js_numbers(&mut expected);
+        let (actual, expected) = (actual.to_string(), expected.to_string());
+        if actual != expected {
+            failures.push(format!(
+                "{name} step {i} {call}:\n  expected {expected}\n  actual   {actual}"
+            ));
+        }
+    }
+    let expected: BTreeMap<String, Vec<Vec<String>>> = serde_json::from_value(transcript["tables"].clone()).unwrap();
+    let actual = dump(&conn, volatile);
+    for table in expected
+        .keys()
+        .chain(actual.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        if expected.get(table) != actual.get(table) {
+            failures.push(format!(
+                "{name} table {table}:\n  expected {:?}\n  actual   {:?}",
+                expected.get(table),
+                actual.get(table)
+            ));
+        }
+    }
+    failures
+}
+
 #[test]
 fn rust_repo_replays_typescript_transcripts() {
     let golden: Value = serde_json::from_str(TRANSCRIPTS).unwrap();
@@ -115,71 +198,16 @@ fn rust_repo_replays_typescript_transcripts() {
     let baseline: Vec<String> = serde_json::from_value(golden["baseline"].clone()).unwrap();
     let volatile: BTreeMap<String, Vec<String>> = serde_json::from_value(golden["volatile"].clone()).unwrap();
     let transcripts = golden["transcripts"].as_array().unwrap();
-    let mut failures = Vec::new();
-    for transcript in transcripts {
-        let name = transcript["name"].as_str().unwrap();
-        let conn = open(&baseline);
-        let env = Arc::new(ScriptedEnv {
-            now: AtomicI64::new(start_ms),
-            counter: AtomicU64::new(0),
-        });
-        let state = RepoState::default();
-        for sql in transcript["setup"].as_array().unwrap() {
-            conn.execute_batch(sql.as_str().unwrap()).unwrap();
-        }
-        for (i, step) in transcript["steps"].as_array().unwrap().iter().enumerate() {
-            env.now.store(step["at"].as_i64().unwrap(), Ordering::SeqCst);
-            let call = step["call"].as_str().unwrap();
-            let args = step["args"].as_array().unwrap();
-            let ctx = Ctx::new(&conn, env.as_ref(), &state);
-            let outcome = if call == "$sql" {
-                conn.execute_batch(args[0].as_str().unwrap())
-                    .map(|()| Value::Null)
-                    .map_err(anyhow::Error::from)
-            } else {
-                dispatch::dispatch(ctx, call, args)
-            };
-            let actual = match outcome {
-                Ok(value) => json!({ "result": value }),
-                Err(error) => json!({ "error": error.to_string() }),
-            };
-            let mut expected = match step.get("error") {
-                Some(error) => json!({ "error": error }),
-                None => json!({ "result": step["result"] }),
-            };
-            // Only the expected side: Rust must already print numbers as JS
-            // does. Compared as text, since `Value` equality ignores key order
-            // and key order is part of what JS callers see.
-            floway_json::normalize_as_js_numbers(&mut expected);
-            let (actual, expected) = (actual.to_string(), expected.to_string());
-            if actual != expected {
-                failures.push(format!(
-                    "{name} step {i} {call}:\n  expected {expected}\n  actual   {actual}"
-                ));
-            }
-        }
-        let expected: BTreeMap<String, Vec<Vec<String>>> =
-            serde_json::from_value(transcript["tables"].clone()).unwrap();
-        let actual = dump(&conn, &volatile);
-        for table in expected
-            .keys()
-            .chain(actual.keys())
-            .collect::<std::collections::BTreeSet<_>>()
-        {
-            if expected.get(table) != actual.get(table) {
-                failures.push(format!(
-                    "{name} table {table}:\n  expected {:?}\n  actual   {:?}",
-                    expected.get(table),
-                    actual.get(table)
-                ));
-            }
-        }
-    }
+    let template = migrated(&baseline);
+    let failures: Vec<String> = transcripts
+        .iter()
+        .flat_map(|transcript| replay(transcript, start_ms, &template, &volatile))
+        .collect();
     assert!(
         failures.is_empty(),
         "{} mismatches:\n{}",
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(transcripts.len(), 30);
+    assert_eq!(transcripts.len(), 39);
 }

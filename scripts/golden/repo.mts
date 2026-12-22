@@ -44,6 +44,13 @@ class FrozenDate extends RealDate {
 }
 globalThis.Date = FrozenDate as DateConstructor;
 
+// The repository collates in the host's default locale. Production runs
+// en-US, which the Rust side pins, whatever machine generates this file.
+const localeCompare = String.prototype.localeCompare;
+String.prototype.localeCompare = function (that, locales = 'en', options) {
+  return localeCompare.call(this, that, locales, options);
+};
+
 const load = (path: string) => import(pathToFileURL(join(tsDir, path)).href);
 const { createNodeSqliteDatabase } = await load('platforms/node/src/node-sqlite-database.ts');
 const { applyMigrations } = await load('platforms/node/src/migrate.ts');
@@ -142,6 +149,44 @@ const resolveCall = (repo: Record<string, unknown>, call: string) => {
   return (args: unknown[]) => target[method]!(...args);
 };
 
+// Steps whose arguments JSON cannot express. The recorded args stay the
+// scenario's own; the Rust dispatcher interprets them the same way.
+type Any = Record<string, any>;
+const special: Record<string, (db: SqlDb, repo: Any, ...args: any[]) => Promise<unknown>> = {
+  // Changes the database behind the repository's back.
+  $sql: (db, _repo, sql: string) => db.exec(sql),
+  // `upstreams.replace` from the row as stored now: `patch` edits the new
+  // record, `previousPatch` the one the caller believes is current.
+  $replaceUpstream: async (_db, repo, id: string, patch: Any, { previousPatch, ...rest }: Any = {}) => {
+    const previous = await repo.upstreams.getById(id);
+    return await repo.upstreams.replace({ previous: { ...previous, ...previousPatch }, upstream: { ...previous, ...patch }, ...rest });
+  },
+  // `upstreams.saveState` with a mutator that returns `merge` over the
+  // current state or `set`, first running `race` on the first `races` calls.
+  // Returns what each call was given.
+  $saveState: async (db, repo, id: string, op: Any) => {
+    const seen: unknown[] = [];
+    await repo.upstreams.saveState(id, (current: unknown, version: number) => {
+      seen.push([current, version]);
+      if (seen.length <= (op.races ?? 0)) void db.exec(String(op.race).replaceAll('$n', String(seen.length)));
+      if (op.fail) throw new Error(op.fail);
+      return 'merge' in op ? { ...(current as object), ...op.merge } : op.set;
+    });
+    return seen;
+  },
+};
+
+// `{ $version: id }` in an argument stands for that upstream's row version.
+const resolveVersions = async (db: SqlDb, value: unknown): Promise<unknown> => {
+  if (Array.isArray(value)) return await Promise.all(value.map(item => resolveVersions(db, item)));
+  if (value === null || typeof value !== 'object') return value;
+  if ('$version' in value) {
+    const { results } = await db.prepare('SELECT version FROM upstreams WHERE id = ?').bind(value.$version).all<{ version: number }>();
+    return results[0]!.version;
+  }
+  return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k, v]) => [k, await resolveVersions(db, v)])));
+};
+
 const transcripts = [];
 for (const scenario of scenarios) {
   const db = createNodeSqliteDatabase(':memory:') as SqlDb;
@@ -156,10 +201,10 @@ for (const scenario of scenarios) {
     if (step.at !== undefined) clockMs = step.at;
     const record: Record<string, unknown> = { call: step.call, args: step.args ?? [], at: clockMs };
     try {
-      // `$sql` changes the database behind the repository's back.
-      record.result = step.call === '$sql'
-        ? normalize(await db.exec(String(step.args![0])))
-        : normalize(await resolveCall(repo, step.call)(step.args ?? []));
+      const args = await resolveVersions(db, step.args ?? []) as unknown[];
+      record.result = normalize(step.call in special
+        ? await special[step.call]!(db, repo, ...args)
+        : await resolveCall(repo, step.call)(args));
     } catch (error) {
       record.error = error instanceof Error ? error.message : String(error);
     }

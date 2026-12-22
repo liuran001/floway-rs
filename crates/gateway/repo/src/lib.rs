@@ -12,6 +12,7 @@ pub mod proxies;
 pub mod server_secret;
 pub mod settings;
 pub mod time;
+pub mod upstreams;
 pub mod users;
 
 pub use ctx::{Ctx, Repo, RepoEnv, RepoState, SystemRepoEnv};

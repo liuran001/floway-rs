@@ -1,0 +1,12 @@
+//! Upstream persistence. Mirrors `gateway/repo/src/upstreams`.
+
+mod json;
+mod metrics;
+mod models;
+mod records;
+mod types;
+
+pub use metrics::{UPSTREAM_METRICS_INTERVAL_MS, UpstreamMetricRecord, UpstreamMetrics};
+pub use models::UpstreamModels;
+pub use records::{UPSTREAM_STATE_WRITE_ATTEMPTS, Upstreams};
+pub use types::*;

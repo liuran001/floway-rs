@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
 use crate::PricingError;
@@ -91,6 +93,18 @@ impl BillingMetric {
                 serde_json::to_string(value).expect("serializes")
             ))
         })
+    }
+}
+
+impl Serialize for BillingMetric {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for BillingMetric {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::parse(&Value::deserialize(deserializer)?, "billing metric").map_err(D::Error::custom)
     }
 }
 
@@ -200,6 +214,18 @@ impl PricingSelector {
                 .collect(),
         );
         equality.key()
+    }
+}
+
+impl Serialize for PricingSelector {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.to_json().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for PricingSelector {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        canonicalize_selector(Some(&Value::deserialize(deserializer)?)).map_err(D::Error::custom)
     }
 }
 

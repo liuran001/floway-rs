@@ -5,12 +5,115 @@ use floway_gateway_repo::Ctx;
 use floway_gateway_repo::api_keys::{ApiKey, ApiKeyUpdate};
 use floway_gateway_repo::model_aliases::ModelAliasRecord;
 use floway_gateway_repo::proxies::{ProxyDialBackoffPolicy, ProxyPatch};
+use floway_gateway_repo::upstreams::{StoredUpstreamRecord, UpstreamCatalogFilter, UpstreamReplaceInput};
 use floway_gateway_repo::users::{Group, GroupWithMembers, NewUser, User};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{arg, opt_arg, out};
 
-pub fn dispatch(ctx: Ctx<'_>, call: &str, a: &[Value]) -> anyhow::Result<Value> {
+/// A stored record in the TypeScript key order: `version` follows
+/// `updatedAt` and `modelsCache` comes last.
+fn record_json(stored: &StoredUpstreamRecord) -> Value {
+    let Value::Object(fields) = json!(stored.record) else {
+        unreachable!("a record is an object")
+    };
+    let mut out = serde_json::Map::new();
+    for (key, value) in fields {
+        let last_before_version = key == "updatedAt";
+        out.insert(key, value);
+        if last_before_version {
+            out.insert("version".into(), json!(stored.version));
+        }
+    }
+    out.insert("modelsCache".into(), json!(stored.models_cache));
+    Value::Object(out)
+}
+
+fn out_record(stored: Option<StoredUpstreamRecord>) -> anyhow::Result<Value> {
+    Ok(stored.as_ref().map_or(Value::Null, record_json))
+}
+
+fn out_records(stored: Vec<StoredUpstreamRecord>) -> anyhow::Result<Value> {
+    Ok(stored.iter().map(record_json).collect())
+}
+
+/// `{ ...stored, ...patch }`.
+fn patched(stored: &StoredUpstreamRecord, patch: Option<&Value>) -> StoredUpstreamRecord {
+    let mut fields = record_json(stored);
+    for (key, value) in patch.and_then(Value::as_object).into_iter().flatten() {
+        fields[key] = value.clone();
+    }
+    StoredUpstreamRecord {
+        version: arg(std::slice::from_ref(&fields["version"]), 0),
+        models_cache: stored.models_cache.clone(),
+        record: arg(&[fields], 0),
+    }
+}
+
+/// See `$replaceUpstream` in `scripts/golden/repo.mts`.
+fn replace_upstream(ctx: Ctx<'_>, a: &[Value]) -> anyhow::Result<Value> {
+    let stored = ctx
+        .upstreams()
+        .get_by_id(&arg::<String>(a, 0))?
+        .expect("the scenario's upstream exists");
+    let rest = a.get(2).cloned().unwrap_or_else(|| json!({}));
+    let field = |name: &str| rest.get(name).cloned().unwrap_or(Value::Null);
+    out_record(ctx.upstreams().replace(&UpstreamReplaceInput {
+        previous: patched(&stored, rest.get("previousPatch")),
+        upstream: patched(&stored, a.get(1)).record,
+        replace_state: arg(&[field("replaceState")], 0),
+        manual_models: arg(&[field("manualModels")], 0),
+        models_write: arg(&[field("modelsWrite")], 0),
+    })?)
+}
+
+/// See `$saveState` in `scripts/golden/repo.mts`.
+fn save_state(ctx: Ctx<'_>, a: &[Value]) -> anyhow::Result<Value> {
+    let op = &a[1];
+    let mut seen = Vec::new();
+    ctx.upstreams().save_state(&arg::<String>(a, 0), |current, version| {
+        seen.push(json!([current, version]));
+        if seen.len() as u64 <= op["races"].as_u64().unwrap_or(0) {
+            let race = op["race"].as_str().unwrap().replace("$n", &seen.len().to_string());
+            ctx.conn.execute_batch(&race)?;
+        }
+        if let Some(message) = op["fail"].as_str() {
+            anyhow::bail!("{message}");
+        }
+        let Some(merge) = op.get("merge") else {
+            return Ok(op["set"].clone());
+        };
+        let mut next = current.as_object().cloned().unwrap_or_default();
+        next.extend(merge.as_object().unwrap().clone());
+        Ok(Value::Object(next))
+    })?;
+    Ok(Value::Array(seen))
+}
+
+/// `{ $version: id }` stands for that upstream's current row version.
+fn resolve_versions(ctx: Ctx<'_>, value: &Value) -> Value {
+    match value {
+        Value::Array(items) => items.iter().map(|item| resolve_versions(ctx, item)).collect(),
+        Value::Object(map) => match map.get("$version") {
+            Some(id) => ctx
+                .conn
+                .query_row("SELECT version FROM upstreams WHERE id = ?", [id.as_str()], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+                .into(),
+            None => Value::Object(
+                map.iter()
+                    .map(|(key, value)| (key.clone(), resolve_versions(ctx, value)))
+                    .collect(),
+            ),
+        },
+        scalar => scalar.clone(),
+    }
+}
+
+pub fn dispatch(ctx: Ctx<'_>, call: &str, args: &[Value]) -> anyhow::Result<Value> {
+    let a: &[Value] = &args.iter().map(|arg| resolve_versions(ctx, arg)).collect::<Vec<_>>();
     match call {
         "apiKeys.list" => out(ctx.api_keys().list()?),
         "apiKeys.listIncludingDeleted" => out(ctx.api_keys().list_including_deleted()?),
@@ -216,6 +319,74 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, a: &[Value]) -> anyhow::Result<Value> 
         "modelAliases.insert" => out(ctx.model_aliases().insert(&arg::<ModelAliasRecord>(a, 0))?),
         "modelAliases.update" => out(ctx.model_aliases().update(&arg::<ModelAliasRecord>(a, 0))?),
         "modelAliases.delete" => out(ctx.model_aliases().delete(&arg::<String>(a, 0))?),
+        "upstreams.list" => out_records(ctx.upstreams().list()?),
+        "upstreams.listIds" => out(ctx.upstreams().list_ids()?),
+        "upstreams.listMeta" => out(ctx.upstreams().list_meta()?),
+        "upstreams.getMetaByIds" => out(ctx.upstreams().get_meta_by_ids(&arg::<Vec<String>>(a, 0))?),
+        "upstreams.getById" => out_record(ctx.upstreams().get_by_id(&arg::<String>(a, 0))?),
+        "upstreams.listEnabledModelsCacheRows" => out(ctx.upstreams().list_enabled_models_cache_rows()?),
+        "upstreams.reorder" => out(ctx
+            .upstreams()
+            .reorder(&arg::<Vec<String>>(a, 0), &arg::<Vec<_>>(a, 1))?),
+        "upstreams.insertAtEnd" => out_record(ctx.upstreams().insert_at_end(&arg(a, 0))?),
+        "upstreams.insert" => out_record(ctx.upstreams().insert(&arg(a, 0))?),
+        "$replaceUpstream" => replace_upstream(ctx, a),
+        "upstreams.delete" => out(ctx.upstreams().delete(&arg::<String>(a, 0))?),
+        "upstreams.deleteAll" => out(ctx.upstreams().delete_all()?),
+        "$saveState" => save_state(ctx, a),
+        "upstreams.publishModelsRefresh" => out(ctx.upstreams().publish_models_refresh(&arg(a, 0))?),
+        "upstreams.recordModelsRefreshFailure" => out(ctx.upstreams().record_models_refresh_failure(&arg(a, 0))?),
+
+        "upstreamModels.resolve" => {
+            let matches = ctx.upstream_models().resolve(
+                &arg::<Vec<String>>(std::slice::from_ref(&a[0]["modelIds"]), 0),
+                arg::<Option<Vec<String>>>(std::slice::from_ref(&a[0]["upstreamIds"]), 0).as_deref(),
+            )?;
+            Ok(matches
+                .into_iter()
+                .map(|found| {
+                    json!({
+                        "matchedInputId": found.matched_input_id,
+                        "matchedForm": found.matched_form,
+                        "upstream": record_json(&found.upstream),
+                        "model": found.model,
+                    })
+                })
+                .collect())
+        }
+        "upstreamModels.listCatalog" => out(ctx
+            .upstream_models()
+            .list_catalog(&arg::<Option<UpstreamCatalogFilter>>(a, 0).unwrap_or_default())?),
+        "upstreamModels.listAddressableIdsForUpstreams" => out(ctx
+            .upstream_models()
+            .list_addressable_ids_for_upstreams(&arg::<Vec<String>>(a, 0))?),
+        "upstreamModels.countActiveByUpstream" => out(ctx
+            .upstream_models()
+            .count_active_by_upstream(opt_arg::<Vec<String>>(a, 0).as_deref())?),
+        "upstreamModels.listByUpstream" => out(ctx.upstream_models().list_by_upstream(
+            &arg::<String>(a, 0),
+            a.get(1).map(|options| arg(std::slice::from_ref(&options["source"]), 0)),
+        )?),
+        "upstreamModels.getByKey" => {
+            out(ctx
+                .upstream_models()
+                .get_by_key(&arg::<String>(a, 0), &arg::<String>(a, 1), arg(a, 2))?)
+        }
+        "upstreamModels.listManualModels" => out(ctx.upstream_models().list_manual_models(&arg::<String>(a, 0))?),
+        "upstreamModels.listManualModelsByUpstreams" => out(ctx
+            .upstream_models()
+            .list_manual_models_by_upstreams(&arg::<Vec<String>>(a, 0))?),
+
+        "upstreamMetrics.record" => out(ctx.upstream_metrics().record(&arg(a, 0))?),
+        "upstreamMetrics.set" => out(ctx.upstream_metrics().set(&arg(a, 0))?),
+        "upstreamMetrics.listAll" => out(ctx.upstream_metrics().list_all()?),
+        "upstreamMetrics.deleteAll" => out(ctx.upstream_metrics().delete_all()?),
+        "upstreamMetrics.query" => {
+            out(ctx
+                .upstream_metrics()
+                .query(&arg::<String>(a, 0), arg(a, 1), arg(a, 2), arg(a, 3))?)
+        }
+
         "modelAliases.deleteAll" => out(ctx.model_aliases().delete_all()?),
 
         _ => panic!("no dispatch for {call}"),

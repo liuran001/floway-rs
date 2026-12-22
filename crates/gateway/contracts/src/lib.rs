@@ -4,8 +4,11 @@
 pub mod api_key;
 pub mod client_settings;
 pub mod gateway_paths;
-pub mod js;
+pub mod metrics;
+pub mod performance;
 pub mod preferences;
+pub mod usage_metrics;
+pub mod web_search;
 
-pub use api_key::{compare_api_key_names, compare_api_keys_by_name};
+pub use api_key::{compare_api_key_names, compare_api_keys_by_name, locale_compare};
 pub use gateway_paths::{GATEWAY_EXACT_PATHS, GATEWAY_PATH_PREFIXES, is_gateway_path};

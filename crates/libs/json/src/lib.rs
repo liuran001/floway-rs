@@ -5,6 +5,7 @@
 pub mod base_encoding;
 pub mod number;
 pub mod object;
+pub mod string;
 
 pub use base_encoding::{
     DecodeError, decode_canonical_base64, decode_canonical_base64url, decode_forgiving_base64,

@@ -22,6 +22,7 @@ use crate::model_aliases::ModelAliases;
 use crate::proxies::{Proxies, ProxyBackoffs};
 use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
 use crate::time::iso_string;
+use crate::upstreams::{UpstreamMetrics, UpstreamModels, Upstreams};
 use crate::users::{Groups, Users};
 
 /// The clock and the random source the repository reads. Production uses
@@ -198,6 +199,18 @@ impl<'c> Ctx<'c> {
 
     pub fn model_aliases(self) -> ModelAliases<'c> {
         ModelAliases(self)
+    }
+
+    pub fn upstreams(self) -> Upstreams<'c> {
+        Upstreams(self)
+    }
+
+    pub fn upstream_models(self) -> UpstreamModels<'c> {
+        UpstreamModels(self)
+    }
+
+    pub fn upstream_metrics(self) -> UpstreamMetrics<'c> {
+        UpstreamMetrics(self)
     }
 
     /// `.all()`: every row through `map`.

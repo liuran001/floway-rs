@@ -71,7 +71,9 @@ fn full_match_regex(pattern: &str) -> Result<regress::Regex, regress::Error> {
 
 /// `isValidCodexAutoApprovalPattern`.
 pub fn is_valid_codex_auto_approval_pattern(pattern: &str) -> bool {
-    !crate::js::trim(pattern).is_empty() && regress::Regex::new(pattern).is_ok() && full_match_regex(pattern).is_ok()
+    !floway_json::string::trim(pattern).is_empty()
+        && regress::Regex::new(pattern).is_ok()
+        && full_match_regex(pattern).is_ok()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

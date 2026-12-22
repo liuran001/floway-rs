@@ -1,0 +1,2257 @@
+{
+ "hue": [
+  {
+   "input": 0,
+   "ok": 0
+  },
+  {
+   "input": 359,
+   "ok": 359
+  },
+  {
+   "input": 360,
+   "error": "upstreamHue must be an integer in [0, 360), got 360"
+  },
+  {
+   "input": -1,
+   "error": "upstreamHue must be an integer in [0, 360), got -1"
+  },
+  {
+   "input": 1.5,
+   "error": "upstreamHue must be an integer in [0, 360), got 1.5"
+  },
+  {
+   "input": 1e+21,
+   "error": "upstreamHue must be an integer in [0, 360), got 1e+21"
+  },
+  {
+   "input": "1",
+   "error": "upstreamHue must be a number, got string"
+  },
+  {
+   "input": null,
+   "error": "upstreamHue must be a number, got object"
+  },
+  {
+   "input": true,
+   "error": "upstreamHue must be a number, got boolean"
+  },
+  {
+   "input": [],
+   "error": "upstreamHue must be a number, got object"
+  },
+  {
+   "input": {},
+   "error": "upstreamHue must be a number, got object"
+  }
+ ],
+ "kind": [
+  {
+   "input": "openai",
+   "ok": "openai"
+  },
+  {
+   "input": "a-b-1",
+   "ok": "a-b-1"
+  },
+  {
+   "input": "0",
+   "ok": "0"
+  },
+  {
+   "input": "9x",
+   "ok": "9x"
+  },
+  {
+   "input": "",
+   "error": "Invalid upstream kind: "
+  },
+  {
+   "input": "-a",
+   "error": "Invalid upstream kind: -a"
+  },
+  {
+   "input": "A",
+   "error": "Invalid upstream kind: A"
+  },
+  {
+   "input": "a_b",
+   "error": "Invalid upstream kind: a_b"
+  },
+  {
+   "input": "a b",
+   "error": "Invalid upstream kind: a b"
+  },
+  {
+   "input": "é",
+   "error": "Invalid upstream kind: é"
+  },
+  {
+   "input": "a\n",
+   "error": "Invalid upstream kind: a\n"
+  }
+ ],
+ "disabled": [
+  {
+   "input": [],
+   "ok": []
+  },
+  {
+   "input": [
+    "b",
+    " a ",
+    "b",
+    "a",
+    "",
+    "  "
+   ],
+   "ok": [
+    "b",
+    "a"
+   ]
+  },
+  {
+   "input": [
+    "﻿x ",
+    "x",
+    "x"
+   ],
+   "ok": [
+    "x",
+    "x"
+   ]
+  },
+  {
+   "input": [
+    "a",
+    1
+   ],
+   "error": "disabledPublicModelIds entries must be strings, got number"
+  },
+  {
+   "input": [
+    "a",
+    null,
+    true
+   ],
+   "error": "disabledPublicModelIds entries must be strings, got object"
+  },
+  {
+   "input": [
+    [
+     "a"
+    ]
+   ],
+   "error": "disabledPublicModelIds entries must be strings, got object"
+  },
+  {
+   "input": [
+    {}
+   ],
+   "error": "disabledPublicModelIds entries must be strings, got object"
+  },
+  {
+   "input": [
+    false
+   ],
+   "error": "disabledPublicModelIds entries must be strings, got boolean"
+  }
+ ],
+ "disabledWire": [
+  {
+   "input": [],
+   "ok": []
+  },
+  {
+   "input": [
+    "a",
+    " a",
+    "b"
+   ],
+   "ok": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "input": null,
+   "error": "disabled_public_model_ids must be an array of strings"
+  },
+  {
+   "input": "a",
+   "error": "disabled_public_model_ids must be an array of strings"
+  },
+  {
+   "input": {},
+   "error": "disabled_public_model_ids must be an array of strings"
+  },
+  {
+   "input": [
+    "a",
+    1
+   ],
+   "error": "disabled_public_model_ids entries must be strings"
+  }
+ ],
+ "proxyFallback": [
+  {
+   "input": [],
+   "ok": []
+  },
+  {
+   "input": [
+    {
+     "id": " p1 "
+    },
+    {
+     "id": "p1",
+     "colos": [
+      "x"
+     ]
+    },
+    {
+     "id": ""
+    },
+    {
+     "id": "p2",
+     "colos": [
+      " hkg",
+      "HKG",
+      "nrt",
+      " "
+     ]
+    }
+   ],
+   "ok": [
+    {
+     "id": "p1"
+    },
+    {
+     "id": "p2",
+     "colos": [
+      "HKG",
+      "NRT"
+     ]
+    }
+   ]
+  },
+  {
+   "input": [
+    {
+     "id": "direct_fetch",
+     "colos": []
+    },
+    {
+     "id": "direct_connect",
+     "colos": [
+      " "
+     ]
+    }
+   ],
+   "ok": [
+    {
+     "id": "direct_fetch"
+    },
+    {
+     "id": "direct_connect"
+    }
+   ]
+  },
+  {
+   "input": [
+    {
+     "colos": [
+      "straße",
+      "ŉ"
+     ],
+     "id": "x"
+    }
+   ],
+   "ok": [
+    {
+     "id": "x",
+     "colos": [
+      "STRASSE",
+      "ʼN"
+     ]
+    }
+   ]
+  }
+ ],
+ "modelPrefix": [
+  {
+   "input": null,
+   "ok": null
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "ok": {
+    "prefix": "or/",
+    "addressable": [
+     "unprefixed",
+     "prefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   }
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ],
+    "extra": 1
+   },
+   "ok": {
+    "prefix": "or/",
+    "addressable": [
+     "unprefixed",
+     "prefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   }
+  },
+  {
+   "input": "x",
+   "error": "modelPrefix must be an object or null"
+  },
+  {
+   "input": 1,
+   "error": "modelPrefix must be an object or null"
+  },
+  {
+   "input": [],
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {},
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "or",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "a//",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "a//b/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "/a/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "a/b-c_d.e/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "ok": {
+    "prefix": "a/b-c_d.e/",
+    "addressable": [
+     "unprefixed",
+     "prefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   }
+  },
+  {
+   "input": {
+    "prefix": "é/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "a /",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "a/\n",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": 1,
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": null,
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix is invalid"
+  },
+  {
+   "input": {
+    "prefix": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "ok": {
+    "prefix": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",
+    "addressable": [
+     "unprefixed",
+     "prefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   }
+  },
+  {
+   "input": {
+    "prefix": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.prefix must be at most 64 characters"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.addressable must be non-empty"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.listed entry 'prefixed' is not in modelPrefix.addressable"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": "prefixed",
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.addressable must be an array"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "foo"
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.addressable entry must be 'unprefixed' or 'prefixed', got \"foo\""
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     1
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.addressable entry must be 'unprefixed' or 'prefixed', got 1"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     {
+      "a": "x"
+     }
+    ],
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.addressable entry must be 'unprefixed' or 'prefixed', got {\"a\":\"x\"}"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "listed": [
+     "prefixed"
+    ]
+   },
+   "error": "modelPrefix.addressable must be an array"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": null
+   },
+   "error": "modelPrefix.listed must be an array"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed",
+     null
+    ]
+   },
+   "error": "modelPrefix.listed entry must be 'unprefixed' or 'prefixed', got null"
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "unprefixed",
+     "unprefixed"
+    ],
+    "listed": []
+   },
+   "ok": {
+    "prefix": "or/",
+    "addressable": [
+     "unprefixed"
+    ],
+    "listed": []
+   }
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "prefixed",
+     "unprefixed"
+    ],
+    "listed": [
+     "prefixed",
+     "unprefixed",
+     "prefixed"
+    ]
+   },
+   "ok": {
+    "prefix": "or/",
+    "addressable": [
+     "unprefixed",
+     "prefixed"
+    ],
+    "listed": [
+     "unprefixed",
+     "prefixed"
+    ]
+   }
+  },
+  {
+   "input": {
+    "prefix": "or/",
+    "addressable": [
+     "bad"
+    ],
+    "listed": "x"
+   },
+   "error": "modelPrefix.addressable entry must be 'unprefixed' or 'prefixed', got \"bad\""
+  }
+ ],
+ "directFallback": [
+  [
+   "direct_fetch",
+   true
+  ],
+  [
+   "direct_connect",
+   true
+  ],
+  [
+   "direct",
+   false
+  ],
+  [
+   "p1",
+   false
+  ]
+ ],
+ "publicModelId": [
+  [
+   {
+    "upstreamModelId": "m"
+   },
+   "m"
+  ],
+  [
+   {
+    "upstreamModelId": "m",
+    "publicModelId": " p "
+   },
+   "p"
+  ],
+  [
+   {
+    "upstreamModelId": "m",
+    "publicModelId": " ﻿"
+   },
+   "m"
+  ],
+  [
+   {
+    "upstreamModelId": "m",
+    "publicModelId": ""
+   },
+   "m"
+  ]
+ ],
+ "metricIdentity": [
+  {
+   "input": {
+    "name": "m",
+    "labels": {}
+   },
+   "ok": {
+    "name": "m",
+    "labels": {}
+   }
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": {
+     "b": 1,
+     "a": "x",
+     "c": null,
+     "B": true
+    }
+   },
+   "ok": {
+    "name": "m",
+    "labels": {
+     "B": true,
+     "a": "x",
+     "b": 1,
+     "c": null
+    }
+   }
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": {
+     "9": 1e+21,
+     "10": 2,
+     "z": 1
+    }
+   },
+   "ok": {
+    "name": "m",
+    "labels": {
+     "9": 1e+21,
+     "10": 2,
+     "z": 1
+    }
+   }
+  },
+  {
+   "input": {
+    "name": "",
+    "labels": {}
+   },
+   "error": "Upstream metric name must be a nonempty string"
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": []
+   },
+   "error": "Upstream metric labels must be an object"
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": null
+   },
+   "error": "Upstream metric labels must be an object"
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": "x"
+   },
+   "error": "Upstream metric labels must be an object"
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": {
+     "": 1
+    }
+   },
+   "error": "Upstream metric label names must be nonempty strings"
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": {
+     "a": []
+    }
+   },
+   "error": "Upstream metric labels must be flat JSON values"
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": {
+     "a": {}
+    }
+   },
+   "error": "Upstream metric labels must be flat JSON values"
+  },
+  {
+   "input": {
+    "name": "m",
+    "labels": {
+     "😀": 1,
+     "￿": 2
+    }
+   },
+   "ok": {
+    "name": "m",
+    "labels": {
+     "😀": 1,
+     "￿": 2
+    }
+   }
+  }
+ ],
+ "optionSpecs": [
+  [
+   "vendorDialect",
+   {
+    "kind": "enum",
+    "values": [
+     "standard",
+     "deepseek",
+     "qwen",
+     "mistral"
+    ]
+   }
+  ],
+  [
+   "usageCachedTokensAccounting",
+   {
+    "kind": "enum",
+    "values": [
+     "auto",
+     "exclusive"
+    ]
+   }
+  ],
+  [
+   "stripPromptCacheKey",
+   {
+    "kind": "boolean"
+   }
+  ],
+  [
+   "instructionRole",
+   {
+    "kind": "enum",
+    "values": [
+     "preserve",
+     "system",
+     "developer"
+    ]
+   }
+  ],
+  [
+   "inlineSystem",
+   {
+    "kind": "enum",
+    "values": [
+     "keep",
+     "rewrite-disallowed",
+     "rewrite-all"
+    ]
+   }
+  ],
+  [
+   "emptyToolsToolChoiceNone",
+   {
+    "kind": "boolean"
+   }
+  ],
+  [
+   "openaiChatCompletionsCustomTools",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesCompaction",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "native-decrypt",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesWebSearch",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesImageGeneration",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesCollaboration",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesCustomTools",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesAgentMessages",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesStandaloneToolOutput",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesNullUnresolvedFunctionCallNamespace",
+   {
+    "kind": "boolean"
+   }
+  ],
+  [
+   "openaiResponsesStore",
+   {
+    "kind": "enum",
+    "values": [
+     "preserve",
+     "force-false"
+    ]
+   }
+  ],
+  [
+   "openaiResponsesPersistentEffort",
+   {
+    "kind": "presetOrString",
+    "presets": [
+     "off",
+     "default",
+     "highest"
+    ],
+    "minLength": 1
+   }
+  ],
+  [
+   "anthropicMessagesWebSearch",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "anthropicMessagesStripBillingAttribution",
+   {
+    "kind": "boolean"
+   }
+  ],
+  [
+   "geminiGenerateContentWebSearch",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ],
+  [
+   "geminiGenerateContentUrlContext",
+   {
+    "kind": "enum",
+    "values": [
+     "native",
+     "shim"
+    ]
+   }
+  ]
+ ],
+ "options": [
+  {
+   "input": {},
+   "stored": {
+    "ok": {}
+   },
+   "wire": {
+    "ok": {}
+   }
+  },
+  {
+   "input": null,
+   "stored": {
+    "error": "optionOverrides must be an object"
+   },
+   "wire": {
+    "error": "option_overrides must be an object"
+   }
+  },
+  {
+   "input": [],
+   "stored": {
+    "error": "optionOverrides must be an object"
+   },
+   "wire": {
+    "error": "option_overrides must be an object"
+   }
+  },
+  {
+   "input": "x",
+   "stored": {
+    "error": "optionOverrides must be an object"
+   },
+   "wire": {
+    "error": "option_overrides must be an object"
+   }
+  },
+  {
+   "input": 1,
+   "stored": {
+    "error": "optionOverrides must be an object"
+   },
+   "wire": {
+    "error": "option_overrides must be an object"
+   }
+  },
+  {
+   "input": {
+    "stripPromptCacheKey": true,
+    "instructionRole": "system",
+    "emptyToolsToolChoiceNone": false
+   },
+   "stored": {
+    "ok": {
+     "emptyToolsToolChoiceNone": false,
+     "instructionRole": "system",
+     "stripPromptCacheKey": true
+    }
+   },
+   "wire": {
+    "ok": {
+     "emptyToolsToolChoiceNone": false,
+     "instructionRole": "system",
+     "stripPromptCacheKey": true
+    }
+   }
+  },
+  {
+   "input": {
+    "stripPromptCacheKey": "true"
+   },
+   "stored": {
+    "error": "optionOverrides[\"stripPromptCacheKey\"] must be a boolean"
+   },
+   "wire": {
+    "error": "option_overrides.stripPromptCacheKey must be a boolean"
+   }
+  },
+  {
+   "input": {
+    "instructionRole": "user"
+   },
+   "stored": {
+    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer"
+   },
+   "wire": {
+    "error": "option_overrides.instructionRole must be one of preserve, system, developer"
+   }
+  },
+  {
+   "input": {
+    "instructionRole": null
+   },
+   "stored": {
+    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer"
+   },
+   "wire": {
+    "error": "option_overrides.instructionRole must be one of preserve, system, developer"
+   }
+  },
+  {
+   "input": {
+    "instructionRole": 1
+   },
+   "stored": {
+    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer"
+   },
+   "wire": {
+    "error": "option_overrides.instructionRole must be one of preserve, system, developer"
+   }
+  },
+  {
+   "input": {
+    "nope": 1,
+    "stripPromptCacheKey": true,
+    "other": 2
+   },
+   "stored": {
+    "error": "Unknown optionOverrides ids: nope, other"
+   },
+   "wire": {
+    "error": "Unknown option_overrides ids: nope, other"
+   }
+  },
+  {
+   "input": {
+    "nope": 1,
+    "stripPromptCacheKey": 1
+   },
+   "stored": {
+    "error": "optionOverrides[\"stripPromptCacheKey\"] must be a boolean"
+   },
+   "wire": {
+    "error": "option_overrides.stripPromptCacheKey must be a boolean"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "preset": "off"
+    }
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesPersistentEffort": {
+      "preset": "off"
+     }
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesPersistentEffort": {
+      "preset": "off"
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "preset": "x"
+    }
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] preset must be one of off, default, highest"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort preset must be one of off, default, highest"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "preset": 1
+    }
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] preset must be one of off, default, highest"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort preset must be one of off, default, highest"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "value": "high"
+    }
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesPersistentEffort": {
+      "value": "high"
+     }
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesPersistentEffort": {
+      "value": "high"
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "value": " "
+    }
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] value must be at least 1 characters"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort value must be at least 1 characters"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "value": "﻿"
+    }
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] value must be at least 1 characters"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort value must be at least 1 characters"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "value": " x "
+    }
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesPersistentEffort": {
+      "value": " x "
+     }
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesPersistentEffort": {
+      "value": " x "
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "value": 1
+    }
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] value must be a string"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort value must be a string"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "preset": "off",
+     "value": "x"
+    }
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] must be { preset: off | default | highest } or { value: string }"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort must be { preset: off | default | highest } or { value: string }"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {}
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] must be { preset: off | default | highest } or { value: string }"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort must be { preset: off | default | highest } or { value: string }"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": {
+     "other": 1
+    }
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] must be { preset: off | default | highest } or { value: string }"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort must be { preset: off | default | highest } or { value: string }"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": null
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] must be { preset: off | default | highest } or { value: string }"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort must be { preset: off | default | highest } or { value: string }"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": "off"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] must be { preset: off | default | highest } or { value: string }"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort must be { preset: off | default | highest } or { value: string }"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": [
+     "off"
+    ]
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] must be { preset: off | default | highest } or { value: string }"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort must be { preset: off | default | highest } or { value: string }"
+   }
+  },
+  {
+   "input": {
+    "vendorDialect": "standard"
+   },
+   "stored": {
+    "ok": {
+     "vendorDialect": "standard"
+    }
+   },
+   "wire": {
+    "ok": {
+     "vendorDialect": "standard"
+    }
+   }
+  },
+  {
+   "input": {
+    "vendorDialect": "deepseek"
+   },
+   "stored": {
+    "ok": {
+     "vendorDialect": "deepseek"
+    }
+   },
+   "wire": {
+    "ok": {
+     "vendorDialect": "deepseek"
+    }
+   }
+  },
+  {
+   "input": {
+    "vendorDialect": "qwen"
+   },
+   "stored": {
+    "ok": {
+     "vendorDialect": "qwen"
+    }
+   },
+   "wire": {
+    "ok": {
+     "vendorDialect": "qwen"
+    }
+   }
+  },
+  {
+   "input": {
+    "vendorDialect": "mistral"
+   },
+   "stored": {
+    "ok": {
+     "vendorDialect": "mistral"
+    }
+   },
+   "wire": {
+    "ok": {
+     "vendorDialect": "mistral"
+    }
+   }
+  },
+  {
+   "input": {
+    "vendorDialect": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"vendorDialect\"] must be one of standard, deepseek, qwen, mistral"
+   },
+   "wire": {
+    "error": "option_overrides.vendorDialect must be one of standard, deepseek, qwen, mistral"
+   }
+  },
+  {
+   "input": {
+    "usageCachedTokensAccounting": "auto"
+   },
+   "stored": {
+    "ok": {
+     "usageCachedTokensAccounting": "auto"
+    }
+   },
+   "wire": {
+    "ok": {
+     "usageCachedTokensAccounting": "auto"
+    }
+   }
+  },
+  {
+   "input": {
+    "usageCachedTokensAccounting": "exclusive"
+   },
+   "stored": {
+    "ok": {
+     "usageCachedTokensAccounting": "exclusive"
+    }
+   },
+   "wire": {
+    "ok": {
+     "usageCachedTokensAccounting": "exclusive"
+    }
+   }
+  },
+  {
+   "input": {
+    "usageCachedTokensAccounting": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"usageCachedTokensAccounting\"] must be one of auto, exclusive"
+   },
+   "wire": {
+    "error": "option_overrides.usageCachedTokensAccounting must be one of auto, exclusive"
+   }
+  },
+  {
+   "input": {
+    "stripPromptCacheKey": true
+   },
+   "stored": {
+    "ok": {
+     "stripPromptCacheKey": true
+    }
+   },
+   "wire": {
+    "ok": {
+     "stripPromptCacheKey": true
+    }
+   }
+  },
+  {
+   "input": {
+    "stripPromptCacheKey": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"stripPromptCacheKey\"] must be a boolean"
+   },
+   "wire": {
+    "error": "option_overrides.stripPromptCacheKey must be a boolean"
+   }
+  },
+  {
+   "input": {
+    "instructionRole": "preserve"
+   },
+   "stored": {
+    "ok": {
+     "instructionRole": "preserve"
+    }
+   },
+   "wire": {
+    "ok": {
+     "instructionRole": "preserve"
+    }
+   }
+  },
+  {
+   "input": {
+    "instructionRole": "system"
+   },
+   "stored": {
+    "ok": {
+     "instructionRole": "system"
+    }
+   },
+   "wire": {
+    "ok": {
+     "instructionRole": "system"
+    }
+   }
+  },
+  {
+   "input": {
+    "instructionRole": "developer"
+   },
+   "stored": {
+    "ok": {
+     "instructionRole": "developer"
+    }
+   },
+   "wire": {
+    "ok": {
+     "instructionRole": "developer"
+    }
+   }
+  },
+  {
+   "input": {
+    "instructionRole": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer"
+   },
+   "wire": {
+    "error": "option_overrides.instructionRole must be one of preserve, system, developer"
+   }
+  },
+  {
+   "input": {
+    "inlineSystem": "keep"
+   },
+   "stored": {
+    "ok": {
+     "inlineSystem": "keep"
+    }
+   },
+   "wire": {
+    "ok": {
+     "inlineSystem": "keep"
+    }
+   }
+  },
+  {
+   "input": {
+    "inlineSystem": "rewrite-disallowed"
+   },
+   "stored": {
+    "ok": {
+     "inlineSystem": "rewrite-disallowed"
+    }
+   },
+   "wire": {
+    "ok": {
+     "inlineSystem": "rewrite-disallowed"
+    }
+   }
+  },
+  {
+   "input": {
+    "inlineSystem": "rewrite-all"
+   },
+   "stored": {
+    "ok": {
+     "inlineSystem": "rewrite-all"
+    }
+   },
+   "wire": {
+    "ok": {
+     "inlineSystem": "rewrite-all"
+    }
+   }
+  },
+  {
+   "input": {
+    "inlineSystem": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"inlineSystem\"] must be one of keep, rewrite-disallowed, rewrite-all"
+   },
+   "wire": {
+    "error": "option_overrides.inlineSystem must be one of keep, rewrite-disallowed, rewrite-all"
+   }
+  },
+  {
+   "input": {
+    "emptyToolsToolChoiceNone": true
+   },
+   "stored": {
+    "ok": {
+     "emptyToolsToolChoiceNone": true
+    }
+   },
+   "wire": {
+    "ok": {
+     "emptyToolsToolChoiceNone": true
+    }
+   }
+  },
+  {
+   "input": {
+    "emptyToolsToolChoiceNone": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"emptyToolsToolChoiceNone\"] must be a boolean"
+   },
+   "wire": {
+    "error": "option_overrides.emptyToolsToolChoiceNone must be a boolean"
+   }
+  },
+  {
+   "input": {
+    "openaiChatCompletionsCustomTools": "native"
+   },
+   "stored": {
+    "ok": {
+     "openaiChatCompletionsCustomTools": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiChatCompletionsCustomTools": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiChatCompletionsCustomTools": "shim"
+   },
+   "stored": {
+    "ok": {
+     "openaiChatCompletionsCustomTools": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiChatCompletionsCustomTools": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiChatCompletionsCustomTools": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiChatCompletionsCustomTools\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.openaiChatCompletionsCustomTools must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCompaction": "native"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesCompaction": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesCompaction": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCompaction": "native-decrypt"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesCompaction": "native-decrypt"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesCompaction": "native-decrypt"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCompaction": "shim"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesCompaction": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesCompaction": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCompaction": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesCompaction\"] must be one of native, native-decrypt, shim"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesCompaction must be one of native, native-decrypt, shim"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesWebSearch": "native"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesWebSearch": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesWebSearch": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesWebSearch": "shim"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesWebSearch": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesWebSearch": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesWebSearch": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesWebSearch\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesWebSearch must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesImageGeneration": "native"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesImageGeneration": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesImageGeneration": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesImageGeneration": "shim"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesImageGeneration": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesImageGeneration": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesImageGeneration": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesImageGeneration\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesImageGeneration must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCollaboration": "native"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesCollaboration": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesCollaboration": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCollaboration": "shim"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesCollaboration": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesCollaboration": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCollaboration": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesCollaboration\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesCollaboration must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCustomTools": "native"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesCustomTools": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesCustomTools": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCustomTools": "shim"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesCustomTools": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesCustomTools": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesCustomTools": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesCustomTools\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesCustomTools must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesAgentMessages": "native"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesAgentMessages": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesAgentMessages": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesAgentMessages": "shim"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesAgentMessages": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesAgentMessages": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesAgentMessages": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesAgentMessages\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesAgentMessages must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesStandaloneToolOutput": "native"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesStandaloneToolOutput": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesStandaloneToolOutput": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesStandaloneToolOutput": "shim"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesStandaloneToolOutput": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesStandaloneToolOutput": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesStandaloneToolOutput": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesStandaloneToolOutput\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesStandaloneToolOutput must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesNullUnresolvedFunctionCallNamespace": true
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesNullUnresolvedFunctionCallNamespace": true
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesNullUnresolvedFunctionCallNamespace": true
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesNullUnresolvedFunctionCallNamespace": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesNullUnresolvedFunctionCallNamespace\"] must be a boolean"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesNullUnresolvedFunctionCallNamespace must be a boolean"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesStore": "preserve"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesStore": "preserve"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesStore": "preserve"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesStore": "force-false"
+   },
+   "stored": {
+    "ok": {
+     "openaiResponsesStore": "force-false"
+    }
+   },
+   "wire": {
+    "ok": {
+     "openaiResponsesStore": "force-false"
+    }
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesStore": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesStore\"] must be one of preserve, force-false"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesStore must be one of preserve, force-false"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": true
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] must be { preset: off | default | highest } or { value: string }"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort must be { preset: off | default | highest } or { value: string }"
+   }
+  },
+  {
+   "input": {
+    "openaiResponsesPersistentEffort": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"openaiResponsesPersistentEffort\"] must be { preset: off | default | highest } or { value: string }"
+   },
+   "wire": {
+    "error": "option_overrides.openaiResponsesPersistentEffort must be { preset: off | default | highest } or { value: string }"
+   }
+  },
+  {
+   "input": {
+    "anthropicMessagesWebSearch": "native"
+   },
+   "stored": {
+    "ok": {
+     "anthropicMessagesWebSearch": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "anthropicMessagesWebSearch": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "anthropicMessagesWebSearch": "shim"
+   },
+   "stored": {
+    "ok": {
+     "anthropicMessagesWebSearch": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "anthropicMessagesWebSearch": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "anthropicMessagesWebSearch": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"anthropicMessagesWebSearch\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.anthropicMessagesWebSearch must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "anthropicMessagesStripBillingAttribution": true
+   },
+   "stored": {
+    "ok": {
+     "anthropicMessagesStripBillingAttribution": true
+    }
+   },
+   "wire": {
+    "ok": {
+     "anthropicMessagesStripBillingAttribution": true
+    }
+   }
+  },
+  {
+   "input": {
+    "anthropicMessagesStripBillingAttribution": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"anthropicMessagesStripBillingAttribution\"] must be a boolean"
+   },
+   "wire": {
+    "error": "option_overrides.anthropicMessagesStripBillingAttribution must be a boolean"
+   }
+  },
+  {
+   "input": {
+    "geminiGenerateContentWebSearch": "native"
+   },
+   "stored": {
+    "ok": {
+     "geminiGenerateContentWebSearch": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "geminiGenerateContentWebSearch": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "geminiGenerateContentWebSearch": "shim"
+   },
+   "stored": {
+    "ok": {
+     "geminiGenerateContentWebSearch": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "geminiGenerateContentWebSearch": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "geminiGenerateContentWebSearch": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"geminiGenerateContentWebSearch\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.geminiGenerateContentWebSearch must be one of native, shim"
+   }
+  },
+  {
+   "input": {
+    "geminiGenerateContentUrlContext": "native"
+   },
+   "stored": {
+    "ok": {
+     "geminiGenerateContentUrlContext": "native"
+    }
+   },
+   "wire": {
+    "ok": {
+     "geminiGenerateContentUrlContext": "native"
+    }
+   }
+  },
+  {
+   "input": {
+    "geminiGenerateContentUrlContext": "shim"
+   },
+   "stored": {
+    "ok": {
+     "geminiGenerateContentUrlContext": "shim"
+    }
+   },
+   "wire": {
+    "ok": {
+     "geminiGenerateContentUrlContext": "shim"
+    }
+   }
+  },
+  {
+   "input": {
+    "geminiGenerateContentUrlContext": "bogus"
+   },
+   "stored": {
+    "error": "optionOverrides[\"geminiGenerateContentUrlContext\"] must be one of native, shim"
+   },
+   "wire": {
+    "error": "option_overrides.geminiGenerateContentUrlContext must be one of native, shim"
+   }
+  }
+ ]
+}

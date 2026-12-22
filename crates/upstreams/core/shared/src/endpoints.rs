@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::ValidationError;
+
 /// `MODEL_KINDS`, in declaration order.
 pub const MODEL_KINDS: [ModelKind; 5] = [
     ModelKind::Generation,
@@ -33,24 +35,12 @@ impl ModelKind {
     }
 }
 
-/// `parseModelKind`'s failure: `<label> is invalid: <JSON of the value>`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidModelKind(pub String);
-
-impl std::fmt::Display for InvalidModelKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for InvalidModelKind {}
-
-/// `parseModelKind(value, label)`.
-pub fn parse_model_kind(value: &serde_json::Value, label: &str) -> Result<ModelKind, InvalidModelKind> {
+/// `parseModelKind(value, label)`; the error reads `<label> is invalid: <JSON>`.
+pub fn parse_model_kind(value: &serde_json::Value, label: &str) -> Result<ModelKind, ValidationError> {
     value
         .as_str()
         .and_then(|text| MODEL_KINDS.into_iter().find(|kind| kind.as_str() == text))
-        .ok_or_else(|| InvalidModelKind(format!("{label} is invalid: {value}")))
+        .ok_or_else(|| ValidationError(format!("{label} is invalid: {value}")))
 }
 
 #[cfg(test)]

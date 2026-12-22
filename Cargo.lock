@@ -728,6 +728,7 @@ name = "floway-gateway-contracts"
 version = "0.1.0"
 dependencies = [
  "floway-json",
+ "floway-pricing",
  "icu_collator",
  "icu_locale",
  "regress",
@@ -833,6 +834,7 @@ dependencies = [
  "floway-json",
  "num-bigint 0.5.1",
  "num-integer",
+ "serde",
  "serde_json",
  "thiserror",
 ]
@@ -881,8 +883,10 @@ dependencies = [
 name = "floway-upstream-shared"
 version = "0.1.0"
 dependencies = [
+ "floway-json",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ publish.workspace = true
 floway-json.workspace = true
 num-bigint.workspace = true
 num-integer.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
