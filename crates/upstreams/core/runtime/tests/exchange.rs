@@ -69,6 +69,9 @@ fn headers(value: &Json) -> HttpHeaders {
 struct NoRepo;
 
 impl UpstreamRuntimeRepo for NoRepo {
+    fn now_ms(&self) -> i64 {
+        unreachable!()
+    }
     fn get_by_id(&self, _: &str) -> BoxFuture<'static, anyhow::Result<Option<(UpstreamRecord, i64)>>> {
         unreachable!()
     }

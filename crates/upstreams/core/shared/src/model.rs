@@ -214,6 +214,31 @@ pub struct MissingTargetError {
 }
 
 impl UpstreamModel {
+    /// A model of which a listing states no more than its id.
+    pub fn listed(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            display_name: None,
+            owned_by: None,
+            created: None,
+            limits: ModelLimits::default(),
+            kind: ModelKind::Generation,
+            pricing: None,
+            generation: None,
+            endpoints: ModelEndpoints::NONE,
+            upstream_model_id: id.to_owned(),
+            opaque_blob_compatibility_scope: OpaqueBlobCompatibilityScope {
+                bind_to_upstream: true,
+                key: None,
+            },
+            upstream_data: Some(Value::from(id)),
+            rerank_target: None,
+            decision_target: None,
+            options: UpstreamOptionValues::default(),
+            option_overrides: None,
+        }
+    }
+
     fn missing(&self, what: &'static str) -> MissingTargetError {
         MissingTargetError {
             model_id: self.id.clone(),

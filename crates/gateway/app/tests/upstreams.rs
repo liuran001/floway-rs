@@ -67,6 +67,7 @@ struct Answer {
 
 /// The upstream and the state that is kept of it.
 struct World {
+    at: i64,
     answers: Mutex<VecDeque<Answer>>,
     sent: Mutex<Vec<Value>>,
     record: Mutex<UpstreamRecord>,
@@ -122,6 +123,10 @@ impl Fetcher for World {
 }
 
 impl UpstreamRuntimeRepo for World {
+    fn now_ms(&self) -> i64 {
+        self.at
+    }
+
     fn get_by_id(&self, id: &str) -> BoxFuture<'static, Result<Option<(UpstreamRecord, i64)>>> {
         let record = self.record.lock().unwrap().clone();
         let found = (record.id == id).then_some((record, 1));
@@ -232,6 +237,7 @@ async fn compare(upstream: &dyn Upstream, at: usize, case: Case) -> usize {
     let projected = upstream.project_manual_models(record, &manual);
     check.alike("manual models", &outcome(projected), &case.projected);
     let world = Arc::new(World {
+        at: case.at,
         answers: Mutex::default(),
         sent: Mutex::default(),
         record: Mutex::new(record.clone()),
@@ -242,7 +248,7 @@ async fn compare(upstream: &dyn Upstream, at: usize, case: Case) -> usize {
     if let Some(scheduled) = case.scheduled {
         let record = world.record.lock().unwrap().clone();
         let work = |access| async {
-            if let Some(task) = upstream.run_scheduled_task(&record, access, case.at) {
+            if let Some(task) = upstream.run_scheduled_task(&record, access) {
                 task.await?;
             }
             Ok(Value::Null)
@@ -282,6 +288,11 @@ async fn azure() {
 #[tokio::test]
 async fn cloudflare() {
     replay(include_str!("cloudflare.generated.json")).await;
+}
+
+#[tokio::test]
+async fn ollama() {
+    replay(include_str!("ollama.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

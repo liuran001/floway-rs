@@ -12,6 +12,10 @@ use floway_upstream_shared::record::UpstreamRecord;
 pub struct UpstreamState(pub Repo);
 
 impl UpstreamRuntimeRepo for UpstreamState {
+    fn now_ms(&self) -> i64 {
+        self.0.now_ms()
+    }
+
     fn get_by_id(&self, id: &str) -> BoxFuture<'static, anyhow::Result<Option<(UpstreamRecord, i64)>>> {
         let (repo, id) = (self.0.clone(), id.to_owned());
         Box::pin(async move {

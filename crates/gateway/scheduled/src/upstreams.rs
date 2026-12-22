@@ -45,7 +45,7 @@ impl Maintenance {
             fetcher: RequestDial::new(self.refresher.dial.clone()).fetcher(&target).await?,
             repo: Arc::new(UpstreamState(self.repo().clone())),
         };
-        match upstream.run_scheduled_task(record, access, self.repo().now_ms()) {
+        match upstream.run_scheduled_task(record, access) {
             None => Ok(()),
             Some(task) => task.await,
         }

@@ -12,13 +12,12 @@ use floway_json::{date, read_finite};
 use floway_upstream_runtime::models_fetch::fetch_upstream_models;
 use floway_upstream_shared::endpoints::{ModelEndpoint, ModelEndpoints, ModelKind, parse_model_kind};
 use floway_upstream_shared::model::{
-    GenerationModelInfo, Modalities, Modality, ModelLimits, OpaqueBlobCompatibilityScope, UpstreamModel,
-    reconcile_generation, validate_output_modalities,
+    GenerationModelInfo, Modalities, Modality, ModelLimits, UpstreamModel, reconcile_generation,
+    validate_output_modalities,
 };
 use floway_upstream_shared::model_config::{
     UpstreamModelConfig, generation_field, opaque_blob_compatibility_scope_field, pricing_field,
 };
-use floway_upstream_shared::options::UpstreamOptionValues;
 use floway_upstream_shared::record::UpstreamRecord;
 use floway_upstream_shared::url::join_base_and_path;
 use serde_json::{Map, Value};
@@ -33,30 +32,6 @@ use crate::pipelines::ANTHROPIC_VERSION;
 struct ListedModel {
     model: UpstreamModel,
     kind: Option<ModelKind>,
-}
-
-fn unbound(id: &str) -> UpstreamModel {
-    UpstreamModel {
-        id: id.to_owned(),
-        display_name: None,
-        owned_by: None,
-        created: None,
-        limits: ModelLimits::default(),
-        kind: ModelKind::Generation,
-        pricing: None,
-        generation: None,
-        endpoints: ModelEndpoints::NONE,
-        upstream_model_id: id.to_owned(),
-        opaque_blob_compatibility_scope: OpaqueBlobCompatibilityScope {
-            bind_to_upstream: true,
-            key: None,
-        },
-        upstream_data: Some(Value::from(id)),
-        rerank_target: None,
-        decision_target: None,
-        options: UpstreamOptionValues::default(),
-        option_overrides: None,
-    }
 }
 
 fn number(object: &Map<String, Value>, key: &str) -> Option<f64> {
@@ -101,7 +76,7 @@ fn listed_model(value: &Value) -> Option<ListedModel> {
         limits: limits(entry),
         pricing: pricing.filter(|pricing| pricing.entries.iter().all(|entry| !entry.rates.is_empty())),
         generation,
-        ..unbound(id)
+        ..UpstreamModel::listed(id)
     };
     if let Ok(Some(scope)) = scope {
         model.opaque_blob_compatibility_scope = scope;
@@ -130,7 +105,7 @@ fn listed_gemini_model(value: &Value) -> Option<ListedModel> {
             max_context_window_tokens: input,
             max_prompt_tokens: input,
         },
-        ..unbound(id)
+        ..UpstreamModel::listed(id)
     };
     Some(ListedModel { model, kind: None })
 }
@@ -300,25 +275,10 @@ pub fn project_manual_models(
 ) -> Result<Vec<UpstreamModel>> {
     custom_config(record)?;
     let models = manual_models.iter().map(|manual| {
-        let layers = [Some(&record.option_overrides), manual.option_overrides.as_ref()];
-        let unbound = unbound(&manual.upstream_model_id);
-        let kind = manual.endpoints.kind();
         Ok(UpstreamModel {
-            id: manual.public_model_id().to_owned(),
-            display_name: manual.display_name.clone(),
-            limits: manual.limits.unwrap_or_default(),
-            kind,
-            pricing: manual.pricing.clone(),
-            generation: manual.generation.clone().filter(|_| kind == ModelKind::Generation),
-            endpoints: manual.endpoints,
-            opaque_blob_compatibility_scope: manual
-                .opaque_blob_compatibility_scope
-                .clone()
-                .unwrap_or(unbound.opaque_blob_compatibility_scope.clone()),
             rerank_target: manual.rerank_target.clone(),
             decision_target: manual.decision_target.clone(),
-            options: default_options().resolve(layers)?,
-            ..unbound
+            ..manual.project(&default_options(), &record.option_overrides)?
         })
     });
     models.collect()

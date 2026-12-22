@@ -3,10 +3,11 @@
 import { ts } from '../translate/setup.mts';
 import { connected, generation } from './chat.mts';
 import { audio, decision, rerank } from './dialects.mts';
-import { chance, chunked, many, oneOf, some, type Answer, type Model, type Suite } from './harness.mts';
+import { chance, chunked, many, oneOf, some, type Answer, type Model, type Sent, type Suite } from './harness.mts';
 import { images } from './images.mts';
 import { search } from './search.mts';
 import { text } from './text.mts';
+import { accountAnswer } from '../upstreams/ollama.mts';
 
 type Any = any;
 
@@ -18,6 +19,8 @@ export interface Vendor {
   known: (url: string) => string;
   /** What the vendor sends instead of the answer that a suite made. */
   reshaped?: (url: string, answer: Answer) => Answer;
+  /** Answers to what the vendor asks on its own. */
+  aside?: (sent: Sent) => Answer | undefined;
 }
 
 const textOf = ({ chunks = [] }: Answer) => Buffer.concat(chunks.map(chunk => Buffer.from(chunk, 'base64'))).toString();
@@ -105,9 +108,18 @@ const cloudflare: Vendor = {
   },
 };
 
-const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare };
+const ollama: Vendor = {
+  registration: (await ts('../upstreams/ollama/runtime/src/index.ts')).ollamaUpstreamRegistration,
+  upstream: id => ({ config: { baseUrl: `https://${id}.example${oneOf(['', '/', '/api//'])}`, ...some({ apiKey: [80, () => ` key-${id} `], cloudUsage: [80, () => chance(80)] }) } }),
+  known: url => url,
+  aside: accountAnswer,
+};
+
+const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama };
 /** What the upstream of a vendor answers, by the suite that asked. */
 const answered = (vendor: Vendor, suite: Suite, sent: Parameters<Suite['answer']>[0], body: Any) => {
+  const aside = vendor.aside?.(sent);
+  if (aside !== undefined) return aside;
   const answer = suite.answer({ ...sent, url: vendor.known(sent.url) }, body);
   return vendor.reshaped?.(sent.url, answer) ?? answer;
 };
@@ -119,7 +131,7 @@ export const connectedVendor = (name: string): Suite => {
   const other = VENDORS[name === 'custom' ? 'azure' : 'custom']!;
   return {
     ...suite, registrations: registrations!, upstream: upstream!,
-    vary: model => ({ options: {}, ...suite.vary?.(model) }),
+    vary: model => ({ options: { openaiResponsesCompaction: 'native' }, ...suite.vary?.(model) }),
     answer: (sent, body) => sent.url.startsWith('https://u4.') ? suite.answer({ ...sent, url: other.known(sent.url) }, body) : answered(VENDORS[name]!, suite, sent, body),
   };
 };
@@ -141,7 +153,7 @@ export const vendor = (name: string): Suite => {
   let asked = suites[0]!;
   return {
     models,
-    vary: model => ({ options: {}, ...owners.get(model.id)!.vary?.(model) }),
+    vary: model => ({ options: { openaiResponsesCompaction: 'native' }, ...owners.get(model.id)!.vary?.(model) }),
     rules: suites[0]!.rules!,
     before: () => {
       asked = oneOf(suites);

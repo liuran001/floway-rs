@@ -6,6 +6,7 @@ use std::sync::Arc;
 use floway_upstream_azure::AzureUpstream;
 use floway_upstream_cloudflare::CloudflareUpstream;
 use floway_upstream_custom::CustomUpstream;
+use floway_upstream_ollama::OllamaUpstream;
 use floway_upstream_runtime::registry::UpstreamRegistry;
 
 pub fn upstream_registry() -> UpstreamRegistry {
@@ -13,5 +14,6 @@ pub fn upstream_registry() -> UpstreamRegistry {
         Arc::new(CustomUpstream::default()),
         Arc::new(AzureUpstream::default()),
         Arc::new(CloudflareUpstream::default()),
+        Arc::new(OllamaUpstream::default()),
     ])
 }

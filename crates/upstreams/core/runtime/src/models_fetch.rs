@@ -74,16 +74,12 @@ pub async fn fetch_upstream_models<T>(
 ) -> Result<T> {
     let response = fetch.await.map_err(UpstreamModelsUnavailableError::failed)?;
     let (status, headers) = (response.status, HttpHeaders::from_response(&response.headers));
-    let body = response.body.collect().await;
-    let text = |bytes: &[u8]| {
-        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-        String::from_utf8_lossy(bytes).into_owned()
-    };
+    let body = response.body.text().await;
     if !(200..300).contains(&status) {
-        return Err(UpstreamModelsUnavailableError::answered(status, headers, text(&body?)).into());
+        return Err(UpstreamModelsUnavailableError::answered(status, headers, body?).into());
     }
     let body = body.map_err(UpstreamModelsUnavailableError::failed)?;
-    let parsed = parse_as_js(&text(&body)).map_err(UpstreamModelsUnavailableError::failed)?;
+    let parsed = parse_as_js(&body).map_err(UpstreamModelsUnavailableError::failed)?;
     Ok(parse(parsed)
         .ok_or_else(|| UpstreamModelsUnavailableError::failed(anyhow!("Invalid /models response shape")))?)
 }

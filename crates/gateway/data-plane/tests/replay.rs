@@ -574,7 +574,7 @@ fn rows(repo: floway_gateway_repo::Ctx<'_>, sql: &str) -> anyhow::Result<Vec<ser
             let value = match row.get_ref(at)? {
                 ValueRef::Null => Value::Null,
                 ValueRef::Integer(value) => json!(value),
-                ValueRef::Real(value) => json!(value),
+                ValueRef::Real(value) => floway_json::js_number(value),
                 ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
                 ValueRef::Blob(_) => panic!("a blob: {sql}"),
             };
@@ -988,6 +988,11 @@ async fn azure_upstreams_serve_web_sockets_alike() {
 #[tokio::test]
 async fn cloudflare_upstreams_serve_alike() {
     replay(include_str!("cloudflare.generated.json")).await;
+}
+
+#[tokio::test]
+async fn ollama_upstreams_serve_alike() {
+    replay(include_str!("ollama.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

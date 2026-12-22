@@ -28,6 +28,9 @@ pub type MutateState = Box<dyn FnMut(Value, i64) -> Result<Value> + Send>;
 
 /// `UpstreamRuntimeRepo`: the state upstreams keep, such as rotated tokens.
 pub trait UpstreamRuntimeRepo: Send + Sync {
+    /// `Date.now()`: what the times in states and metrics are told by.
+    fn now_ms(&self) -> i64;
+
     /// The upstream and its version.
     fn get_by_id(&self, id: &str) -> BoxFuture<'static, Result<Option<(UpstreamRecord, i64)>>>;
 

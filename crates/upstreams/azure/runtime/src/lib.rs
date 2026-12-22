@@ -11,7 +11,7 @@ use floway_upstream_runtime::ops::UpstreamPipelines;
 use floway_upstream_runtime::registry::{Upstream, UpstreamAccess};
 use floway_upstream_shared::ValidationError;
 use floway_upstream_shared::endpoints::ModelKind;
-use floway_upstream_shared::model::{DecisionTarget, OpaqueBlobCompatibilityScope, UpstreamModel};
+use floway_upstream_shared::model::{DecisionTarget, UpstreamModel};
 use floway_upstream_shared::model_config::{UpstreamModelConfig, models_field, non_empty_string_field};
 use floway_upstream_shared::options::{ResponsesCompaction, Support, UpstreamOptionValues};
 use floway_upstream_shared::record::{UpstreamCatalogMode, UpstreamRecord};
@@ -91,32 +91,13 @@ pub fn azure_config(record: &UpstreamRecord) -> Result<AzureUpstreamConfig, Vali
 fn project_models(record: &UpstreamRecord, manual_models: &[UpstreamModelConfig]) -> Result<Vec<UpstreamModel>> {
     azure_config(record)?;
     let models = manual_models.iter().map(|manual| {
-        let layers = [Some(&record.option_overrides), manual.option_overrides.as_ref()];
-        let kind = manual.endpoints.kind();
-        let scope = manual.opaque_blob_compatibility_scope.clone();
         Ok(UpstreamModel {
-            id: manual.public_model_id().to_owned(),
-            display_name: manual.display_name.clone(),
-            owned_by: None,
-            created: None,
-            limits: manual.limits.unwrap_or_default(),
-            kind,
-            pricing: manual.pricing.clone(),
-            generation: manual.generation.clone().filter(|_| kind == ModelKind::Generation),
-            endpoints: manual.endpoints,
-            upstream_model_id: manual.upstream_model_id.clone(),
-            opaque_blob_compatibility_scope: scope.unwrap_or(OpaqueBlobCompatibilityScope {
-                bind_to_upstream: true,
-                key: None,
-            }),
             upstream_data: Some(json!({ "upstreamModelId": manual.upstream_model_id })),
-            rerank_target: None,
-            decision_target: (kind == ModelKind::Decision).then_some(DecisionTarget {
+            decision_target: (manual.endpoints.kind() == ModelKind::Decision).then_some(DecisionTarget {
                 protocol: DecisionProtocol::TypesafeSystemone,
                 path: None,
             }),
-            options: default_options().resolve(layers)?,
-            option_overrides: None,
+            ..manual.project(&default_options(), &record.option_overrides)?
         })
     });
     models.collect()

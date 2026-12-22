@@ -67,7 +67,6 @@ pub trait Upstream: Send + Sync {
         &'c self,
         _record: &'c UpstreamRecord,
         _access: UpstreamAccess,
-        _now: i64,
     ) -> Option<BoxFuture<'c, Result<()>>> {
         None
     }

@@ -97,6 +97,13 @@ impl ResponseBody {
         }
         Ok(Bytes::from(out))
     }
+
+    /// `Response.text()`: whatever is not UTF-8 is replaced.
+    pub async fn text(self) -> Result<String, HttpError> {
+        let bytes = self.collect().await?;
+        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+        Ok(String::from_utf8_lossy(bytes).into_owned())
+    }
 }
 
 impl Stream for ResponseBody {

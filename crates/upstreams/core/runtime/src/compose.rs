@@ -10,7 +10,7 @@ use floway_protocols::common::HttpRequestBody;
 use floway_protocols::openai_responses::{to_compact_payload, websocket_body};
 
 use crate::error::OperationError;
-use crate::http::OutboundHttpRequest;
+use crate::http::{OutboundHttpRequest, ResponseHead};
 use crate::ops::{
     EventStream, Handler, OpenAIResponses, OperationOk, ProtocolOp, ResponsesAction, ResponsesRequest, UpstreamCall,
     decode_response,
@@ -37,6 +37,16 @@ pub async fn send_built<Op: ProtocolOp>(
     request: &Op::Request,
     built: Result<OutboundHttpRequest>,
 ) -> Exchange<OperationOk<Op::Response>> {
+    send_built_and(call, request, built, |_| {}).await
+}
+
+/// [`send_built`], with a look at the head of whatever the upstream answers.
+pub async fn send_built_and<Op: ProtocolOp>(
+    call: &UpstreamCall<Op>,
+    request: &Op::Request,
+    built: Result<OutboundHttpRequest>,
+    answered: impl FnOnce(&ResponseHead),
+) -> Exchange<OperationOk<Op::Response>> {
     let outbound = match built {
         Ok(outbound) => outbound,
         Err(error) => return Exchange::undialed(OperationError::Internal(error)),
@@ -45,6 +55,7 @@ pub async fn send_built<Op: ProtocolOp>(
     Exchange {
         outcome: sent
             .outcome
+            .inspect(|response| answered(&response.head))
             .and_then(|response| decode_response::<Op>(request, &call.model, response)),
         dial_started_at: sent.dial_started_at,
     }

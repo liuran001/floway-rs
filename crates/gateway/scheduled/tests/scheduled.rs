@@ -187,11 +187,11 @@ impl Upstream for Tasked {
         &'c self,
         record: &'c UpstreamRecord,
         access: UpstreamAccess,
-        now: i64,
     ) -> Option<BoxFuture<'c, anyhow::Result<()>>> {
         (self.kind == "custom").then_some(Box::pin(async move {
             anyhow::ensure!(record.config["broken"].is_null(), "quota page is gone");
             let stored = access.repo.get_by_id(&record.id).await?.unwrap();
+            let now = access.repo.now_ms();
             access
                 .repo
                 .save_state(&record.id, Box::new(move |_, _| Ok(Value::from(now))))

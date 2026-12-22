@@ -14,7 +14,9 @@ use serde_json::{Map, Value};
 use crate::endpoints::{MODEL_KINDS, ModelEndpoint, ModelEndpoints, ModelKind};
 use crate::error::ValidationError;
 use crate::model::*;
-use crate::options::{OptionOverridesError, UpstreamOptionOverrides, validate_option_overrides_record};
+use crate::options::{
+    OptionOverridesError, UpstreamOptionOverrides, UpstreamOptionValues, validate_option_overrides_record,
+};
 use crate::url::validate_upstream_path;
 
 /// `UpstreamModelConfig`: a manual row of an upstream's `config.models`, or
@@ -56,6 +58,32 @@ impl UpstreamModelConfig {
             "" => &self.upstream_model_id,
             configured => configured,
         }
+    }
+
+    /// The model this row stands for, under an upstream with `overrides`. What
+    /// only some vendors know of a model (targets and data of their own) is
+    /// left to them.
+    pub fn project(
+        &self,
+        defaults: &UpstreamOptionValues,
+        overrides: &UpstreamOptionOverrides,
+    ) -> Result<UpstreamModel, ValidationError> {
+        let kind = self.endpoints.kind();
+        let mut model = UpstreamModel {
+            id: self.public_model_id().to_owned(),
+            display_name: self.display_name.clone(),
+            limits: self.limits.unwrap_or_default(),
+            kind,
+            pricing: self.pricing.clone(),
+            generation: self.generation.clone().filter(|_| kind == ModelKind::Generation),
+            endpoints: self.endpoints,
+            options: defaults.resolve([Some(overrides), self.option_overrides.as_ref()])?,
+            ..UpstreamModel::listed(&self.upstream_model_id)
+        };
+        if let Some(scope) = &self.opaque_blob_compatibility_scope {
+            model.opaque_blob_compatibility_scope = scope.clone();
+        }
+        Ok(model)
     }
 }
 

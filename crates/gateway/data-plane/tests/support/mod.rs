@@ -148,7 +148,11 @@ impl Script {
     }
 }
 
-/// Whether the request goes to the web, not to an upstream.
+/// What vendors ask of accounts besides requests of clients.
+const ASIDE: [&str; 3] = ["/api/usage", "/api/balance", "/api/me"];
+
+/// Whether the request goes to the web, not to an upstream, or is beside
+/// those of clients.
 pub fn is_outside(url: &str) -> bool {
     let hosts = [
         "https://api.tavily.com/",
@@ -156,7 +160,7 @@ pub fn is_outside(url: &str) -> bool {
         "http://img.example/",
         "https://raw.githubusercontent.com/",
     ];
-    hosts.iter().any(|host| url.starts_with(host))
+    hosts.iter().any(|host| url.starts_with(host)) || ASIDE.iter().any(|path| url.ends_with(path))
 }
 
 async fn wait(seconds: u64) {
@@ -613,6 +617,7 @@ pub fn vendors() -> Vec<Arc<dyn Upstream>> {
         Arc::new(floway_upstream_azure::AzureUpstream::default()),
         Arc::new(floway_upstream_cloudflare::CloudflareUpstream::default()),
         Arc::new(floway_upstream_custom::CustomUpstream::default()),
+        Arc::new(floway_upstream_ollama::OllamaUpstream::default()),
     ]
 }
 
