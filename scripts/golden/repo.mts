@@ -8,9 +8,11 @@
 //   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/repo.mts
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 
 import { scenarios, type Step } from './repo-scenarios.mts';
 
@@ -55,6 +57,7 @@ const load = (path: string) => import(pathToFileURL(join(tsDir, path)).href);
 const { createNodeSqliteDatabase } = await load('platforms/node/src/node-sqlite-database.ts');
 const { applyMigrations } = await load('platforms/node/src/migrate.ts');
 const { SqlRepo } = await load('gateway/repo/src/sql.ts');
+const { concatTextValues } = await load('libs/json/shared/src/index.ts');
 
 type SqlDb = {
   prepare(q: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results: T[] }> }; all<T>(): Promise<{ results: T[] }> };
@@ -100,6 +103,27 @@ const VOLATILE: Record<string, string[]> = {
 // Every table's rows as SQL literals, in a canonical order. The migration
 // ledger is the same on both sides by construction and is left out;
 // sqlite_sequence is kept because AUTOINCREMENT state is observable.
+// Two zlib builds compress differently, so what a hash or a length of gzipped
+// bytes decides is masked, and the bytes themselves compare unpacked.
+const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+const maskKeys = (text: string) => text.replace(/(\/objects\/[0-9a-f]{64}\/[0-9a-f]{64}\/)[0-9a-f]{64}-/g, '$1<gz>-');
+// `payload_json` of a stored Responses item, as a SQL literal.
+const unpackPayload = (literal: string) => {
+  const packed = /"storage":"(\w+)","encoding":"gzip","sha256":"(\w+)",(?:"payload":"([\w+/=]+)"|"byteLength":\d+)\}'$/.exec(literal);
+  if (packed === null) return literal;
+  const [, storage, hash, payload] = packed;
+  if (payload === undefined) return storage;
+  const bytes = Buffer.from(payload, 'base64');
+  return `${storage} ${sha256(bytes) === hash} ${gunzipSync(bytes).toString()}`;
+};
+const describeFile = (key: string, bytes: Uint8Array) => {
+  if (!key.endsWith('.gz')) return `${bytes.length} ${sha256(bytes)}`;
+  const skeleton = gunzipSync(bytes);
+  return `${key.includes(`/${sha256(bytes)}-`)} ${skeleton.length} ${sha256(skeleton)}`;
+};
+const dumpFiles = (files: Map<string, Uint8Array>) =>
+  Object.fromEntries([...files].map(([key, bytes]) => [maskKeys(key), describeFile(key, bytes)]).sort(([a], [b]) => (a! < b! ? -1 : 1)));
+
 const dump = async (db: SqlDb) => {
   const { results: tables } = await db.prepare(
     `SELECT name FROM sqlite_schema WHERE type = 'table'
@@ -116,14 +140,17 @@ const dump = async (db: SqlDb) => {
     const order = cols.map((_, i) => i + 1).join(', ');
     const { results } = await db.prepare(`SELECT ${select} FROM "${name}" ORDER BY ${order}`).all<Record<string, string>>();
     if (results.length === 0) continue;
-    out[name] = results.map(row => Object.values(row).map(String));
+    out[name] = results.map(row => Object.entries(row).map(([, value], at) =>
+      maskKeys(name === 'responses_items' && cols[at]!.name === 'payload_json' ? unpackPayload(String(value)) : String(value))));
   }
   return out;
 };
 
 // A value as JSON: Maps become [key, value] pair lists, Sets become lists,
 // undefined becomes null at the top level and disappears inside objects.
+const LONG_TEXT = 2000;
 const normalize = (value: unknown): unknown => {
+  if (typeof value === 'string' && value.length > LONG_TEXT) return { $sha256: sha256(value), length: value.length };
   if (value === undefined) return null;
   if (value instanceof Map) return [...value].map(([k, v]) => [normalize(k), normalize(v)]);
   if (value instanceof Set) return [...value].map(normalize);
@@ -152,12 +179,24 @@ const resolveCall = (repo: Record<string, unknown>, call: string) => {
 // Steps whose arguments JSON cannot express. The recorded args stay the
 // scenario's own; the Rust dispatcher interprets them the same way.
 type Any = Record<string, any>;
+let files = new Map<string, Uint8Array>();
 const special: Record<string, (db: SqlDb, repo: Any, ...args: any[]) => Promise<unknown>> = {
   // Changes the database behind the repository's back.
   $sql: (db, _repo, sql: string) => db.exec(sql),
   // A query's rows, each as a list of SQL-independent JSON values.
   $rows: async (db, _repo, sql: string) =>
     (await db.prepare(sql).all<Record<string, unknown>>()).results.map(row => Object.values(row)),
+  // Changes every stored file whose key contains `part`.
+  $files: async (_db, _repo, part: string, change: 'delete' | 'truncate' | 'corrupt') => {
+    const keys = [...files.keys()].filter(key => key.includes(part));
+    for (const key of keys) {
+      const bytes = files.get(key)!;
+      if (change === 'delete') files.delete(key);
+      else if (change === 'truncate') files.set(key, bytes.slice(1));
+      else files.set(key, bytes.with(20, bytes[20]! ^ 1));
+    }
+    return keys.length;
+  },
   // `upstreams.replace` from the row as stored now: `patch` edits the new
   // record, `previousPatch` the one the caller believes is current.
   $replaceUpstream: async (_db, repo, id: string, patch: Any, { previousPatch, ...rest }: Any = {}) => {
@@ -183,15 +222,42 @@ const special: Record<string, (db: SqlDb, repo: Any, ...args: any[]) => Promise<
     repo.performance.queryOverview({ ...opts, bucketForHour: (hour: string) => hour.slice(0, bucketPrefix) }),
 };
 
-// `{ $version: id }` in an argument stands for that upstream's row version.
-const resolveVersions = async (db: SqlDb, value: unknown): Promise<unknown> => {
-  if (Array.isArray(value)) return await Promise.all(value.map(item => resolveVersions(db, item)));
+// Objects in an argument that stand for something else:
+//   { $version: id }                      that upstream's row version
+//   { $repeat: [text, n] }                text n times over
+//   { $base64: n }                        n arbitrary bytes in Base64, others for each n
+//   { $stored: [apiKeyId, id] }           the stored Responses item, texts still spilled
+//   { $concat: [text, ...] }              one text, spilled if any part is
+const resolveArgs = async (db: SqlDb, repo: Any, value: unknown): Promise<unknown> => {
+  if (Array.isArray(value)) {
+    const items = [];
+    for (const item of value) items.push(await resolveArgs(db, repo, item));
+    return items;
+  }
   if (value === null || typeof value !== 'object') return value;
+  if ('$repeat' in value) {
+    const [text, n] = value.$repeat as [string, number];
+    return text.repeat(n);
+  }
+  if ('$base64' in value) {
+    let state = value.$base64 as number;
+    return Buffer.from(Uint8Array.from({ length: value.$base64 as number }, () => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+      return state >>> 24;
+    })).toString('base64');
+  }
+  if ('$stored' in value) {
+    const [apiKeyId, id] = value.$stored as [string, string];
+    return (await repo.openaiResponsesItems.lookupMany(apiKeyId, [id], 0))[0].payload.item;
+  }
+  if ('$concat' in value) return concatTextValues(...await resolveArgs(db, repo, value.$concat) as unknown[]);
   if ('$version' in value) {
     const { results } = await db.prepare('SELECT version FROM upstreams WHERE id = ?').bind(value.$version).all<{ version: number }>();
     return results[0]!.version;
   }
-  return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k, v]) => [k, await resolveVersions(db, v)])));
+  const out: Any = {};
+  for (const [k, v] of Object.entries(value)) out[k] = await resolveArgs(db, repo, v);
+  return out;
 };
 
 const transcripts = [];
@@ -199,7 +265,11 @@ for (const scenario of scenarios) {
   const db = createNodeSqliteDatabase(':memory:') as SqlDb;
   await applyMigrations(db, migrationsDir);
   for (const sql of baseline) await db.exec(sql);
-  const repo = new SqlRepo(db) as unknown as Record<string, unknown>;
+  files = new Map();
+  const repo = new SqlRepo(db, {
+    get: async (key: string) => files.get(key) ?? null,
+    put: async (key: string, bytes: Uint8Array) => void files.set(key, bytes.slice()),
+  }) as unknown as Record<string, unknown>;
   randomCounter = 0;
   clockMs = START_MS;
   for (const sql of scenario.setup ?? []) await db.exec(sql);
@@ -208,7 +278,7 @@ for (const scenario of scenarios) {
     if (step.at !== undefined) clockMs = step.at;
     const record: Record<string, unknown> = { call: step.call, args: step.args ?? [], at: clockMs };
     try {
-      const args = await resolveVersions(db, step.args ?? []) as unknown[];
+      const args = await resolveArgs(db, repo, step.args ?? []) as unknown[];
       record.result = normalize(step.call in special
         ? await special[step.call]!(db, repo, ...args)
         : await resolveCall(repo, step.call)(args));
@@ -217,7 +287,7 @@ for (const scenario of scenarios) {
     }
     steps.push(record);
   }
-  transcripts.push({ name: scenario.name, setup: scenario.setup ?? [], steps, tables: await dump(db) });
+  transcripts.push({ name: scenario.name, setup: scenario.setup ?? [], steps, tables: await dump(db), files: dumpFiles(files) });
 }
 
 const names = new Set<string>();

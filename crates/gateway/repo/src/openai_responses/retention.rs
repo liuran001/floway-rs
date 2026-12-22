@@ -52,12 +52,14 @@ const EFFECTIVE_RETENTION_SQL: &str = "COALESCE(
 /// A table of stored state keyed by API key and refresh day.
 #[derive(Clone, Copy)]
 pub(super) enum StateTable {
+    Items,
     Snapshots,
 }
 
 impl StateTable {
     fn name(self) -> &'static str {
         match self {
+            Self::Items => "responses_items",
             Self::Snapshots => "responses_snapshots",
         }
     }

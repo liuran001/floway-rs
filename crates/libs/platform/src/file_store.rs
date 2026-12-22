@@ -110,6 +110,15 @@ impl FileStore {
         tokio::fs::write(&path, body).await.map_err(Self::io(key))
     }
 
+    /// [`FileStore::put`] on the calling thread.
+    pub fn put_blocking(&self, key: &str, body: &[u8]) -> Result<(), FileStoreError> {
+        let path = self.path_for(key)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(Self::io(key))?;
+        }
+        std::fs::write(&path, body).map_err(Self::io(key))
+    }
+
     /// Writes a stream; a failed source or write removes the partial file.
     pub async fn put_stream<S>(&self, key: &str, body: S) -> Result<(), FileStoreError>
     where
@@ -144,6 +153,15 @@ impl FileStore {
     pub async fn get(&self, key: &str) -> Result<Option<Bytes>, FileStoreError> {
         match tokio::fs::read(self.path_for(key)?).await {
             Ok(bytes) => Ok(Some(Bytes::from(bytes))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Self::io(key)(e)),
+        }
+    }
+
+    /// [`FileStore::get`] on the calling thread.
+    pub fn get_blocking(&self, key: &str) -> Result<Option<Vec<u8>>, FileStoreError> {
+        match std::fs::read(self.path_for(key)?) {
+            Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(Self::io(key)(e)),
         }

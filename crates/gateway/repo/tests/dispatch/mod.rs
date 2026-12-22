@@ -524,6 +524,16 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, args: &[Value]) -> anyhow::Result<Valu
         "requestLogs.countBefore" => out(ctx.request_logs().count_before(arg(a, 0))?),
         "requestLogs.deleteAll" => out(ctx.request_logs().delete_all()?),
 
+        "openaiResponsesItems.deleteExpiredBatch" => {
+            out(ctx
+                .openai_responses_items()
+                .delete_expired_batch(&arg::<String>(a, 0), arg(a, 1), arg(a, 2))?)
+        }
+        "openaiResponsesItems.findOldestRefreshedAt" => out(ctx
+            .openai_responses_items()
+            .find_oldest_refreshed_at(&arg::<String>(a, 0))?),
+        "openaiResponsesItems.deleteAll" => out(ctx.openai_responses_items().delete_all()?),
+
         "openaiResponsesSnapshots.lookup" => {
             out(ctx
                 .openai_responses_snapshots()

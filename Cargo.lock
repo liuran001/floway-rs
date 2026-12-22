@@ -757,7 +757,10 @@ dependencies = [
  "floway-gateway-agent-setup",
  "floway-gateway-contracts",
  "floway-json",
+ "floway-platform",
+ "floway-poly-hash",
  "floway-pricing",
+ "floway-protocols",
  "floway-upstream-shared",
  "hkdf",
  "rand",
@@ -765,6 +768,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "thiserror",
  "tokio",
 ]
@@ -797,8 +801,12 @@ dependencies = [
 name = "floway-json"
 version = "0.1.0"
 dependencies = [
+ "floway-platform",
+ "indexmap",
  "ryu-js",
+ "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
 ]
 
@@ -838,6 +846,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "floway-protocols"
+version = "0.1.0"
+dependencies = [
+ "floway-json",
 ]
 
 [[package]]

@@ -4,11 +4,13 @@
 //! the same error messages, and the same rows in every table.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use floway_gateway_repo::migrations::{MigrationSource, apply_migrations};
-use floway_gateway_repo::{Ctx, RepoEnv, RepoState};
+use floway_gateway_repo::{Repo, RepoEnv, SqlDatabase};
+use floway_platform::FileStore;
 use rusqlite::Connection;
 use rusqlite::backup::Backup;
 use serde::Serialize;
@@ -16,6 +18,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 mod dispatch;
+mod items;
 
 const TRANSCRIPTS: &str = include_str!("repo.generated.json");
 
@@ -51,16 +54,14 @@ pub fn out<T: Serialize>(value: T) -> anyhow::Result<Value> {
     Ok(serde_json::to_value(value)?)
 }
 
-fn open() -> Connection {
-    floway_gateway_repo::SqlDatabase::open_in_memory()
-        .unwrap()
-        .into_connection()
+fn open() -> SqlDatabase {
+    SqlDatabase::open_in_memory().unwrap()
 }
 
 /// The migrated database every scenario starts from. Migrating takes a few
 /// hundred milliseconds in a debug build, copying the result almost nothing.
 fn migrated(baseline: &[String]) -> Connection {
-    let mut conn = open();
+    let mut conn = open().into_connection();
     apply_migrations(&mut conn, &MigrationSource::Embedded).unwrap();
     for sql in baseline {
         conn.execute_batch(sql).unwrap();
@@ -68,16 +69,15 @@ fn migrated(baseline: &[String]) -> Connection {
     conn
 }
 
-fn copy_of(template: &Connection) -> Connection {
-    let mut conn = open();
-    Backup::new(template, &mut conn)
-        .unwrap()
-        .run_to_completion(i32::MAX, Duration::ZERO, None)
+fn copy_of(template: &Connection) -> SqlDatabase {
+    let copy = open();
+    copy.call_blocking(|conn| Ok(Backup::new(template, conn)?.run_to_completion(i32::MAX, Duration::ZERO, None)?))
         .unwrap();
-    conn
+    copy
 }
 
 fn dump(conn: &Connection, volatile: &BTreeMap<String, Vec<String>>) -> BTreeMap<String, Vec<Vec<String>>> {
+    let payload = |table: &str, column: &str| table == "responses_items" && column == "payload_json";
     let tables: Vec<String> = conn
         .prepare(
             "SELECT name FROM sqlite_schema WHERE type = 'table'
@@ -114,7 +114,17 @@ fn dump(conn: &Connection, volatile: &BTreeMap<String, Vec<String>>) -> BTreeMap
         let rows: Vec<Vec<String>> = conn
             .prepare(&format!("SELECT {select} FROM \"{name}\" ORDER BY {order}"))
             .unwrap()
-            .query_map([], |row| (0..cols.len()).map(|i| row.get::<_, String>(i)).collect())
+            .query_map([], |row| {
+                let literal = |i: usize| {
+                    let literal: String = row.get(i)?;
+                    Ok(items::mask_keys(&if payload(&name, &cols[i]) {
+                        items::unpack_payload(&literal)
+                    } else {
+                        literal
+                    }))
+                };
+                (0..cols.len()).map(literal).collect()
+            })
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
@@ -133,26 +143,27 @@ fn replay(
 ) -> Vec<String> {
     let mut failures = Vec::new();
     let name = transcript["name"].as_str().unwrap();
-    let conn = copy_of(template);
-    let env = ScriptedEnv {
+    let db = copy_of(template);
+    let env = Arc::new(ScriptedEnv {
         now: AtomicI64::new(start_ms),
         counter: AtomicU64::new(0),
-    };
-    let state = RepoState::default();
+    });
+    let root = tempfile::tempdir().unwrap();
+    let repo = Repo::new(db.clone(), FileStore::open(root.path()).unwrap(), env.clone());
+    let exec = |sql: &Value| db.call_blocking(|conn| Ok(conn.execute_batch(sql.as_str().unwrap())?));
     for sql in transcript["setup"].as_array().unwrap() {
-        conn.execute_batch(sql.as_str().unwrap()).unwrap();
+        exec(sql).unwrap();
     }
     for (i, step) in transcript["steps"].as_array().unwrap().iter().enumerate() {
         env.now.store(step["at"].as_i64().unwrap(), Ordering::SeqCst);
         let call = step["call"].as_str().unwrap();
         let args = step["args"].as_array().unwrap();
-        let ctx = Ctx::new(&conn, &env, &state);
         let outcome = if call == "$sql" {
-            conn.execute_batch(args[0].as_str().unwrap())
-                .map(|()| Value::Null)
-                .map_err(anyhow::Error::from)
+            exec(&args[0]).map(|()| Value::Null)
+        } else if let Some(outcome) = items::dispatch(&repo, call, args) {
+            outcome
         } else {
-            dispatch::dispatch(ctx, call, args)
+            repo.call_blocking(|ctx| dispatch::dispatch(ctx, call, args))
         };
         let actual = match outcome {
             Ok(value) => json!({ "result": value }),
@@ -174,7 +185,7 @@ fn replay(
         }
     }
     let expected: BTreeMap<String, Vec<Vec<String>>> = serde_json::from_value(transcript["tables"].clone()).unwrap();
-    let actual = dump(&conn, volatile);
+    let actual = db.call_blocking(|conn| Ok(dump(conn, volatile))).unwrap();
     for table in expected
         .keys()
         .chain(actual.keys())
@@ -187,6 +198,10 @@ fn replay(
                 actual.get(table)
             ));
         }
+    }
+    let (expected, actual) = (transcript["files"].to_string(), items::dump_files(&repo).to_string());
+    if expected != actual {
+        failures.push(format!("{name} files:\n  expected {expected}\n  actual   {actual}"));
     }
     failures
 }
@@ -209,5 +224,5 @@ fn rust_repo_replays_typescript_transcripts() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(transcripts.len(), 56);
+    assert_eq!(transcripts.len(), 64);
 }

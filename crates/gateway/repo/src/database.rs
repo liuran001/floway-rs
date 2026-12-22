@@ -52,12 +52,19 @@ impl SqlDatabase {
         F: FnOnce(&mut Connection) -> anyhow::Result<T> + Send + 'static,
     {
         let conn = Arc::clone(&self.conn);
-        tokio::task::spawn_blocking(move || {
-            let mut guard = conn.lock().map_err(|_| anyhow!("SQLite connection mutex poisoned"))?;
-            f(&mut guard)
-        })
-        .await
-        .context("SQLite task panicked or was cancelled")?
+        tokio::task::spawn_blocking(move || Self { conn }.call_blocking(f))
+            .await
+            .context("SQLite task panicked or was cancelled")?
+    }
+
+    /// Runs `f` with exclusive access to the connection on this thread, which
+    /// must not be an async one.
+    pub fn call_blocking<T>(&self, f: impl FnOnce(&mut Connection) -> anyhow::Result<T>) -> anyhow::Result<T> {
+        let mut guard = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow!("SQLite connection mutex poisoned"))?;
+        f(&mut guard)
     }
 }
 

@@ -1,18 +1,31 @@
-//! Port of Floway's `libs/json/shared`: JSON number semantics and the base64 /
-//! hex encodings. Spilled-text (`LazyText`) handling lives with the stores that
-//! spill it.
+//! Port of Floway's `libs/json/shared`: the JSON value request and response
+//! bodies carry, text spilled to files, JSON number semantics, and the base64 /
+//! hex encodings.
 
 pub mod base_encoding;
+pub mod lazy_text;
 pub mod number;
 pub mod object;
+mod parse;
 pub mod string;
+mod unspill;
+mod value;
+mod write;
 
 pub use base_encoding::{
     DecodeError, decode_canonical_base64, decode_canonical_base64url, decode_forgiving_base64,
     decode_forgiving_base64url, decode_hex, encode_base64, encode_base64url, encode_hex,
 };
+pub use lazy_text::{
+    ExternalBlobEncoding, ExternalBlobRef, InlineDataUrlMatch, LazyText, LazyTextChunk, Text,
+    match_inline_data_url_prefix,
+};
 pub use number::{is_raw_token, js_number, js_number_string, normalize_as_js_numbers, read_finite};
 pub use object::{is_array_index, normalize_js_key_order};
+pub use parse::{ParseError, parse};
+pub use unspill::{UnspillError, Unspiller};
+pub use value::{Json, JsonNumber, JsonObject};
+pub use write::{SpilledTextError, escaped_byte_length, write_string};
 
 /// `parseJSONWithRawNumbers`: every number keeps its source token.
 pub fn parse_with_raw_numbers(text: &str) -> serde_json::Result<serde_json::Value> {

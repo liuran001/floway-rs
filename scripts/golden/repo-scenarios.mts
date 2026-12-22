@@ -4,6 +4,7 @@
 // passed positionally; `at` moves the frozen clock (epoch ms) before the call.
 
 import { expiryScenarios } from './repo-expiry-scenarios.mts';
+import { itemScenarios } from './repo-items-scenarios.mts';
 import { monitoringScenarios } from './repo-monitoring-scenarios.mts';
 
 export interface Step {
@@ -907,4 +908,5 @@ export const scenarios: Scenario[] = [
   },
   ...monitoringScenarios,
   ...expiryScenarios,
+  ...itemScenarios,
 ];

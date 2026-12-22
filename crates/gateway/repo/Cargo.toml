@@ -11,8 +11,11 @@ anyhow.workspace = true
 floway-gateway-access-control.workspace = true
 floway-gateway-agent-setup.workspace = true
 floway-gateway-contracts.workspace = true
-floway-pricing.workspace = true
 floway-json.workspace = true
+floway-platform.workspace = true
+floway-poly-hash.workspace = true
+floway-pricing.workspace = true
+floway-protocols.workspace = true
 floway-upstream-shared.workspace = true
 hkdf.workspace = true
 rand.workspace = true
@@ -25,6 +28,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 rusqlite = { workspace = true, features = ["backup"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

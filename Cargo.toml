@@ -19,6 +19,7 @@ floway-http = { path = "crates/libs/http" }
 floway-json = { path = "crates/libs/json" }
 floway-poly-hash = { path = "crates/libs/poly-hash" }
 floway-pricing = { path = "crates/libs/pricing" }
+floway-protocols = { path = "crates/libs/protocols" }
 floway-proxy = { path = "crates/libs/proxy" }
 floway-upstream-shared = { path = "crates/upstreams/core/shared" }
 
@@ -38,6 +39,8 @@ hmac = "0.13.0"
 http = "1.6.0"
 icu_collator = "2.4.1"
 icu_locale = "2.4.1"
+indexmap = "2.15.0"
+mimalloc = "0.1.52"
 md-5 = "0.11.0"
 num-bigint = "0.5.1"
 num-integer = "0.1.47"

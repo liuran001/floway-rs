@@ -8,6 +8,8 @@
 
 use std::sync::Arc;
 
+use anyhow::Context as _;
+use floway_platform::FileStore;
 use rusqlite::Connection;
 
 use crate::SqlDatabase;
@@ -20,7 +22,9 @@ use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
 use crate::expiration_sweeps::ExpirationSweeps;
 use crate::model_aliases::ModelAliases;
-use crate::openai_responses::{OpenAIResponsesSnapshots, UpstreamResponsesState};
+use crate::openai_responses::{
+    OpenAIResponsesItemStore, OpenAIResponsesItems, OpenAIResponsesSnapshots, UpstreamResponsesState,
+};
 use crate::performance::Performance;
 use crate::proxies::{Proxies, ProxyBackoffs};
 use crate::request_logs::{RequestLogStatsCache, RequestLogs};
@@ -69,14 +73,16 @@ pub struct RepoState {
 pub struct Repo {
     db: SqlDatabase,
     env: Arc<dyn RepoEnv>,
+    files: FileStore,
     state: Arc<RepoState>,
 }
 
 impl Repo {
-    pub fn new(db: SqlDatabase, env: Arc<dyn RepoEnv>) -> Self {
+    pub fn new(db: SqlDatabase, files: FileStore, env: Arc<dyn RepoEnv>) -> Self {
         Self {
             db,
             env,
+            files,
             state: Arc::default(),
         }
     }
@@ -91,17 +97,38 @@ impl Repo {
         T: Send + 'static,
         F: FnOnce(Ctx<'_>) -> anyhow::Result<T> + Send + 'static,
     {
-        let env = Arc::clone(&self.env);
-        let state = Arc::clone(&self.state);
-        self.db
-            .call(move |conn| {
-                f(Ctx {
-                    conn,
-                    env: env.as_ref(),
-                    state: state.as_ref(),
-                })
-            })
+        self.blocking(move |repo| repo.call_blocking(f)).await
+    }
+
+    /// Runs `f` on the blocking pool, for work that mixes statements with files
+    /// or heavy computation and should not hold the connection throughout.
+    pub async fn blocking<T, F>(&self, f: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Repo) -> anyhow::Result<T> + Send + 'static,
+    {
+        let repo = self.clone();
+        tokio::task::spawn_blocking(move || f(&repo))
             .await
+            .context("Repository task panicked or was cancelled")?
+    }
+
+    /// [`Repo::call`] on this thread, which must not be an async one.
+    pub fn call_blocking<T>(&self, f: impl FnOnce(Ctx<'_>) -> anyhow::Result<T>) -> anyhow::Result<T> {
+        self.db
+            .call_blocking(|conn| f(Ctx::new(conn, self.env.as_ref(), self.state.as_ref())))
+    }
+
+    pub(crate) fn env(&self) -> &dyn RepoEnv {
+        self.env.as_ref()
+    }
+
+    pub fn files(&self) -> &FileStore {
+        &self.files
+    }
+
+    pub fn openai_responses_items(&self) -> OpenAIResponsesItemStore<'_> {
+        OpenAIResponsesItemStore(self)
     }
 }
 
@@ -235,6 +262,10 @@ impl<'c> Ctx<'c> {
 
     pub fn request_logs(self) -> RequestLogs<'c> {
         RequestLogs(self)
+    }
+
+    pub fn openai_responses_items(self) -> OpenAIResponsesItems<'c> {
+        OpenAIResponsesItems(self)
     }
 
     pub fn openai_responses_snapshots(self) -> OpenAIResponsesSnapshots<'c> {
