@@ -7,7 +7,7 @@
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_stream::try_stream;
 use bytes::Bytes;
@@ -17,7 +17,8 @@ use floway_http::{
 use floway_protocols::common::media_type::MediaType;
 use floway_protocols::common::{BufferedHttpBody, SseParser, SseReadable};
 use floway_upstream_shared::record::UpstreamSnapshot;
-use futures_util::{Stream, StreamExt};
+use futures_util::{FutureExt, Stream, StreamExt};
+use tokio_util::task::TaskTracker;
 
 use crate::body::{parse_buffered_body, serialize_request_body};
 use crate::error::{OperationError, StreamFailure};
@@ -46,6 +47,7 @@ impl<T> Exchange<T> {
 pub struct RawResponse {
     pub head: ResponseHead,
     pub body: ResponseBody,
+    background: TaskTracker,
 }
 
 /// `sendHttp`. Dropping the future or the response's body cancels the
@@ -102,7 +104,11 @@ pub async fn send_http(
                 })),
                 None => response.body,
             };
-            Ok(RawResponse { head, body })
+            Ok(RawResponse {
+                head,
+                body,
+                background: services.background.clone(),
+            })
         }
         Err(error) => {
             if let Some(recorder) = recorder {
@@ -155,7 +161,42 @@ impl Stream for Recorded {
     }
 }
 
-pub type SseStream = Pin<Box<dyn Stream<Item = Result<SseReadable, StreamFailure>> + Send>>;
+type Frames = Pin<Box<dyn Stream<Item = Result<SseReadable, StreamFailure>> + Send>>;
+
+/// The frames of an event stream.
+pub struct SseStream {
+    frames: Frames,
+    background: TaskTracker,
+}
+
+/// How long to wait for the end of a body whose protocol has already ended.
+const MAX_REST: Duration = Duration::from_secs(5);
+
+impl SseStream {
+    /// Reads the rest of the body, of which the protocol has no use. The
+    /// connection serves other requests only once a body is read to its end,
+    /// and the capture says whether it was. Nobody waits for that.
+    pub fn finish(self) {
+        let Self { mut frames, background } = self;
+        // The end mostly came with the last event.
+        while let Some(next) = frames.next().now_or_never() {
+            if !matches!(next, Some(Ok(_))) {
+                return;
+            }
+        }
+        background.spawn(tokio::time::timeout(MAX_REST, async move {
+            while let Some(Ok(_)) = frames.next().await {}
+        }));
+    }
+}
+
+impl Stream for SseStream {
+    type Item = Result<SseReadable, StreamFailure>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.frames.poll_next_unpin(cx)
+    }
+}
 
 pub enum FramedBody {
     Sse(SseStream),
@@ -181,7 +222,7 @@ pub struct FramedResponse {
 
 /// `readHttpResponseStage`.
 pub async fn read_response(response: RawResponse) -> Result<FramedResponse, OperationError> {
-    let RawResponse { head, body } = response;
+    let RawResponse { head, body, background } = response;
     let is_event_stream = head
         .content_type()
         .and_then(MediaType::parse)
@@ -189,7 +230,10 @@ pub async fn read_response(response: RawResponse) -> Result<FramedResponse, Oper
     let body = if body.is_empty_body() {
         FramedBody::Buffered(BufferedHttpBody::None)
     } else if head.is_success() && is_event_stream {
-        FramedBody::Sse(read_sse(body.into_stream()))
+        FramedBody::Sse(SseStream {
+            frames: read_sse(body.into_stream()),
+            background,
+        })
     } else {
         match body.collect().await {
             Ok(bytes) => FramedBody::Buffered(parse_buffered_body(bytes, head.content_type())),
@@ -200,7 +244,7 @@ pub async fn read_response(response: RawResponse) -> Result<FramedResponse, Oper
 }
 
 /// `decodeSSEFrames`.
-pub fn read_sse(mut body: BodyStream) -> SseStream {
+fn read_sse(mut body: BodyStream) -> Frames {
     Box::pin(try_stream! {
         let mut parser = SseParser::new();
         let mut frames = Vec::new();

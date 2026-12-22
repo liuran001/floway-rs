@@ -1,0 +1,288 @@
+// The data plane of the TypeScript server on a database of its own, with a
+// scripted upstream: what a client gets, what upstreams are sent and what is
+// written down of it.
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { chance, many, oneOf, pick, prose, realize, some, word } from '../translate/random.mts';
+import { repoRoot, ts } from '../translate/setup.mts';
+
+type Any = any;
+const { createNodeSqliteDatabase } = await ts('../platforms/node/src/node-sqlite-database.ts');
+const { applyMigrations } = await ts('../platforms/node/src/migrate.ts');
+const { FsFileStore } = await ts('../platforms/node/src/fs-file-store.ts');
+const { nodeHttpContentDecoders } = await ts('../platforms/node/src/http-content-decoders.ts');
+const { nodeHttpContentEncoders } = await ts('../platforms/node/src/http-content-encoders.ts');
+const { SqliteImageCacheStore } = await ts('../platforms/node/src/sqlite-image-cache-store.ts');
+const { createSharpImageProcessor } = await ts('../platforms/node/src/sharp-image-processor.ts');
+const { isReplayableBody, readReplayableBody } = await ts('http/src/index.ts');
+const platform = await ts('platform/src/index.ts');
+const { SqlRepo } = await ts('../gateway/repo/src/sql.ts');
+const { initRepo } = await ts('../gateway/repo/src/index.ts');
+const { FileDumpStore, initDumpBroker, initDumpStore } = await ts('../gateway/dump/src/index.ts');
+const { initBackgroundSchedulerResolver } = await ts('../gateway/runtime/src/background.ts');
+const { initGatewayRuntimeBindingsResolver } = await ts('../gateway/runtime/src/bindings.ts');
+const { flushBackground, trackBackground } = await ts('../gateway/runtime/__tests__/test-utils/background-tracker.ts');
+const { createMockUpstreamRegistration, installMockUpstreamRegistrations } = await ts('../upstreams/core/runtime/__tests__/mock-upstream.ts');
+const { mountDataPlane } = await ts('../gateway/data-plane/src/routes.ts');
+const { internalErrorResponse } = await ts('../gateway/runtime/src/index.ts');
+const { Hono } = await import(pathToFileURL(createRequire(join(process.env.FLOWAY_TS_DIR!, 'gateway/data-plane/package.json')).resolve('hono')).href);
+
+// Every id is another one. They are compared as ids only.
+let drawn = 0;
+const uuid = globalThis.crypto.randomUUID();
+const subtle = globalThis.crypto.subtle;
+Object.defineProperty(globalThis, 'crypto', {
+  value: {
+    subtle,
+    getRandomValues: (bytes: Uint8Array) => {
+      drawn += 1;
+      bytes.forEach((_, index) => { bytes[index] = (drawn * 31 + index * 17 + (drawn >> 8)) & 255; });
+      return bytes;
+    },
+    randomUUID: () => (++drawn).toString(16).padStart(8, '0') + uuid.slice(8),
+  },
+});
+
+/** One request of an upstream, as it is sent. */
+export interface Sent { url: string; method: string; headers: [string, string][]; body: string }
+/** `chunks` in base64. The connection fails after them, or instead of them. */
+export interface Answer { status?: number; headers?: [string, string][]; chunks?: string[]; fails?: string }
+export interface Model { id: string; kind: string; endpoints: Record<string, object>; [more: string]: unknown }
+export interface Suite {
+  /** The models that upstreams offer, of which each has some. */
+  models: Model[];
+  /** A request. The body is not yet `realize`d; a string is sent as it is. */
+  request: () => { path: string; body: unknown };
+  answer: (sent: Sent, body: Any) => Answer;
+}
+
+const START = Date.UTC(2026, 0, 2, 3, 59, 0);
+let clock = START;
+globalThis.Date = class extends Date {
+  constructor(...args: Any[]) {
+    super(...(args.length === 0 ? [clock] : args) as [Any]);
+  }
+  static override now() { return clock; }
+} as Any;
+
+const USERS = [
+  { id: 1, username: 'admin', isAdmin: true },
+  { id: 2, username: 'user', isAdmin: false },
+  { id: 3, username: 'nobody', isAdmin: false },
+  { id: 4, username: 'disabled', isAdmin: false },
+];
+const KEYS = [
+  { id: 'k-admin', userId: 1, key: 'sk-admin' },
+  { id: 'k-user', userId: 2, key: 'sk-user' },
+  { id: 'k-dump', userId: 2, key: 'sk-dump', dumpRetentionSeconds: 3600 },
+  { id: 'k-one', userId: 2, key: 'sk-one', upstreamIds: ['u2'] },
+  { id: 'k-off', userId: 2, key: 'sk-off', enabled: false },
+  { id: 'k-nobody', userId: 3, key: 'sk-nobody' },
+  { id: 'k-disabled', userId: 4, key: 'sk-disabled' },
+];
+export const RATES = { input_tokens: '0.0000025', input_cache_read_tokens: '0.00000025', output_tokens: '0.00001' };
+export const PRICING = [
+  { entries: [{ rates: RATES }] },
+  { entries: [{ rates: RATES }, { selector: { serviceTier: 'priority' }, rates: { ...RATES, input_tokens: '0.000005' } }] },
+];
+const TABLES = [
+  'users', 'api_keys', 'client_settings', 'access_records', 'upstreams', 'upstream_models', 'model_aliases', 'site_settings',
+];
+const RECORDED = ['usage', 'usage_requests', 'performance_summary', 'performance_buckets', 'request_logs', 'dump_records', 'upstream_metrics'];
+
+const literal = (value: unknown) => value === null ? 'NULL' : typeof value === 'string' ? `'${value.replaceAll("'", "''")}'` : String(value);
+const base64 = (bytes: Uint8Array | string) => Buffer.from(bytes as Any).toString('base64');
+
+/** `text` in pieces that split anywhere, also within a character. */
+export const chunked = (text: string): string[] => {
+  const bytes = Buffer.from(text);
+  const chunks: string[] = [];
+  for (let at = 0; at < bytes.length;) {
+    const size = 1 + pick(chance(50) ? 400 : 40);
+    chunks.push(base64(bytes.subarray(at, at + size)));
+    at += size;
+  }
+  return chunks;
+};
+export const sse = (events: readonly unknown[], done = true) =>
+  `${events.map(event => typeof event === 'string' ? event : `${(event as Any).type === undefined ? '' : `event: ${(event as Any).type}\n`}data: ${realize(event)}\n\n`).join('')}${done ? 'data: [DONE]\n\n' : ''}`;
+
+const NOISE: [string, string][] = [
+  ['x-request-id', 'req-1'], ['request-id', 'req-2'], ['anthropic-request-id', ' '], ['server', 'up'], ['set-cookie', 'a=b'], ['x-ratelimit-remaining', '7'],
+  ['cache-control', 'no-store'], ['connection', 'keep-alive, x-hop'], ['x-hop', '1'], ['date', 'Thu, 01 Jan 2026 00:00:00 GMT'], ['openai-model', 'other'],
+];
+const noise = () => NOISE.filter(() => chance(18));
+export const answerJson = (body: unknown, status = 200, more: [string, string][] = []): Answer => ({
+  status, headers: [['content-type', oneOf(['application/json', 'application/json; charset=utf-8'])], ...noise(), ...more],
+  chunks: chunked(typeof body === 'string' ? body : realize(body)),
+});
+export const answerEvents = (text: string): Answer => ({
+  headers: [['content-type', oneOf(['text/event-stream', 'text/event-stream; charset=utf-8'])], ...noise()],
+  chunks: chunked(text), ...(chance(8) ? { fails: 'connection reset' } : {}),
+});
+const RETRY = ['5', '1.5', '120', 'Fri, 02 Jan 2026 05:00:00 GMT', 'Thu, 01 Jan 2026 00:00:00 GMT', 'soon', '-1', ''];
+export const refusal = (errors: readonly unknown[]): Answer => oneOf<() => Answer>([
+  () => answerJson(oneOf(errors), oneOf([400, 401, 403, 404, 422, 429, 429, 500, 502, 503, 529]), chance(50) ? [['retry-after', oneOf(RETRY)]] : []),
+  () => answerJson(oneOf(errors), 429, [['retry-after', oneOf(RETRY)]]),
+  () => ({ status: oneOf([400, 404, 500, 502]), headers: [['content-type', oneOf(['text/html', 'text/plain', 'application/json'])], ...noise()], chunks: chunked(oneOf(['<html>nope</html>', 'plain wörds', '', '{"broken":'])) }),
+  () => ({ fails: oneOf(['fetch failed', 'connect ECONNREFUSED']) }),
+])();
+export const OPENAI_ERRORS = [
+  { error: { message: 'bad', type: 'invalid_request_error', param: null, code: 'c' } }, { error: { message: 'slow down', type: 'rate_limit_error' } },
+  { error: { message: 'é', type: 'server_error', code: null, inner: [1, { a: null }] } }, { error: 'flat' }, { detail: 'nope' }, [], 'null',
+];
+
+const upstream = (id: string, sortOrder: number, kind: string) => ({
+  id, kind, name: `Up ${id}`, enabled: true, usageRefreshIntervalMinutes: 0, sortOrder,
+  createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', state: null, optionOverrides: {}, disabledPublicModelIds: [],
+  config: { baseUrl: `https://${id}.example/v1`, ...(chance(80) ? { apiKey: `key-${id}` } : {}) },
+  proxyFallbackList: [{ id: 'direct_fetch' }], modelPrefix: null, hue: sortOrder,
+});
+
+export const createHarness = async (suite: Suite) => {
+  const directory = mkdtempSync(join(tmpdir(), 'floway-golden-'));
+  const files = new FsFileStore(directory);
+  const db = createNodeSqliteDatabase(':memory:') as Any;
+  await applyMigrations(db, join(repoRoot, 'floway/gateway/repo/migrations'));
+  const dumps = new FileDumpStore(db, files);
+  const repo = new SqlRepo(db, dumps);
+  const broker = { publish: async () => {}, subscribe: () => new ReadableStream() };
+
+  // --- What everything takes ------------------------------------------------
+  platform.initRuntimeKind('node');
+  platform.initEnv(() => undefined);
+  platform.initExternalResourceFetcher(async () => new Response(null, { status: 404 }));
+  platform.initHttpContentEncoders(nodeHttpContentEncoders);
+  platform.initFileStore(files);
+  const images = new SqliteImageCacheStore(db, platform.IMAGE_CACHE_POLICY);
+  platform.initImageCacheStore(images);
+  initRepo(repo);
+  initDumpStore(dumps);
+  initDumpBroker(broker);
+  const bindings = {
+    repo, fileStore: files, imageProcessor: createSharpImageProcessor(images), dumpStore: dumps, dumpBroker: broker,
+    externalResourceFetcher: async () => new Response(null, { status: 404 }),
+  };
+  initGatewayRuntimeBindingsResolver(() => bindings);
+  initBackgroundSchedulerResolver(() => trackBackground);
+  // `copilot` does nothing that a client asks for.
+  installMockUpstreamRegistrations([
+    createMockUpstreamRegistration({ kind: 'custom' }), createMockUpstreamRegistration({ kind: 'copilot', pipelines: {} }),
+  ]);
+  const app = new Hono().onError((error: Any, c: Any) => internalErrorResponse(error, c));
+  mountDataPlane(app);
+  app.all('*', (c: Any) => c.notFound());
+
+  // --- The database ---------------------------------------------------------
+  for (const user of USERS) await repo.users.save({ passwordHash: null, createdAt: '2026-01-01T00:00:00.000Z', deletedAt: null, ...user });
+  await db.exec('UPDATE users SET enabled = 0 WHERE id = 4');
+  for (const [at, key] of KEYS.entries()) {
+    await repo.apiKeys.save({
+      name: key.id, serverSecret: `a${at}`.repeat(32), createdAt: '2026-01-01T00:00:00.000Z', upstreamIds: null, enabled: true, deletedAt: null, dumpRetentionSeconds: null, ...key,
+    });
+  }
+  await repo.accessRecords.save({ principal: { kind: 'user', id: 2 }, scope: { kind: 'upstreams' }, sortOrder: 0, values: { 'Model.Use': true } });
+  const options = () => some({ usageCachedTokensAccounting: [40, () => oneOf(['exclusive', 'auto'])] });
+  for (const [at, [id, kind]] of [['u1', 'custom'], ['u2', 'custom'], ['u3', 'custom'], ['u4', 'copilot']].entries()) {
+    const models = suite.models.filter(() => chance(kind === 'copilot' ? 30 : 75)).map(model => ({
+      limits: {}, opaqueBlobCompatibilityScope: { bindToUpstream: true }, ...some({ pricing: [70, () => oneOf(PRICING)] }),
+      ...model, upstreamModelId: chance(60) ? model.id : `${model.id}@${id}`, options: { ...(model.options as object | undefined), ...options() },
+    }));
+    await repo.upstreams.insert({
+      upstream: upstream(id!, at, kind!),
+      modelsWrite: { models: models.map(model => ({ source: 'auto', model })), cacheAction: { kind: 'set-fresh', revision: 44, fetchedAt: 1 } },
+    });
+  }
+  const targets = suite.models.map(model => ({ target_model_id: model.id, rules: {} }));
+  await repo.modelAliases.insert({
+    id: 'a1', name: 'alias', kind: suite.models[0]!.kind, selection: 'first-available', displayName: null, visibleInModelsList: true,
+    targets, announcedMetadata: null, sortOrder: 0, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const rows = async (table: string): Promise<Any[]> => (await db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results;
+  const setup: string[] = [...TABLES].reverse().map(table => `DELETE FROM ${table}`);
+  for (const table of TABLES) {
+    for (const row of await rows(table)) {
+      setup.push(`INSERT INTO ${table} (${Object.keys(row).map(name => `"${name}"`).join(', ')}) VALUES (${Object.values(row).map(literal).join(', ')})`);
+    }
+  }
+  // Only what requests add is compared.
+  for (const table of RECORDED) await db.exec(`DELETE FROM ${table}`);
+
+  // --- The upstream ---------------------------------------------------------
+  let exchanges: { sent: Sent; answer: Answer }[] = [];
+  platform.initFetch(async (input: Any, init: Any) => {
+    const bytes = isReplayableBody(init.body) ? await readReplayableBody(init.body) : new Uint8Array(await new Response(init.body).arrayBuffer());
+    const sent: Sent = { url: String(input), method: init.method, headers: [...new Headers(init.headers)] as [string, string][], body: new TextDecoder().decode(bytes) };
+    let body: unknown;
+    try { body = JSON.parse(sent.body); } catch { body = undefined; }
+    const answer = suite.answer(sent, body);
+    exchanges.push({ sent, answer });
+    const { status = 200, headers = [], chunks, fails } = answer;
+    if (chunks === undefined && fails !== undefined) throw new TypeError(fails);
+    const queue = (chunks ?? []).map(chunk => new Uint8Array(Buffer.from(chunk, 'base64')));
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const next = queue.shift();
+        if (next !== undefined) controller.enqueue(next);
+        else if (fails !== undefined) controller.error(new TypeError(fails));
+        else controller.close();
+      },
+    });
+    return new Response(status === 204 || status === 304 ? null : stream, { status, headers });
+  }, { decoders: nodeHttpContentDecoders });
+
+  // --- Requests -------------------------------------------------------------
+  const credentials = (): [string, string][] => {
+    if (chance(4)) return [];
+    const key = chance(88) ? oneOf(['sk-admin', 'sk-user', 'sk-user', 'sk-dump', 'sk-dump', 'sk-one']) : oneOf(['sk-off', 'sk-nobody', 'sk-disabled', 'gone', '']);
+    return [oneOf<[string, string]>([['authorization', `Bearer ${key}`], ['x-api-key', key], ['x-goog-api-key', key]])];
+  };
+  const CLIENT: [string, string][] = [
+    ['user-agent', 'client/1'], ['x-forwarded-for', '10.0.0.1, 10.0.0.2'], ['cf-connecting-ip', '::ffff:192.0.2.1'], ['x-real-ip', ' '], ['x-thing', 'plain'],
+    ['cookie', 'a=b'], ['accept', '*/*'], ['x-floway-session', ''],
+  ];
+  const run = async () => {
+    clock += oneOf([0, 1, 900, 61_000, 3_600_000]);
+    const before = chance(12) ? [`INSERT OR REPLACE INTO site_settings (id, updated_at, request_log_enabled, request_log_record_ip) VALUES (1, 'x', ${pick(2)}, ${pick(2)})`] : [];
+    for (const sql of before) await db.exec(sql);
+    const { path, body } = suite.request();
+    const text = typeof body === 'string' ? body : realize(body);
+    const headers = [
+      ...credentials(), ...(chance(92) ? [['content-type', chance(90) ? 'application/json' : 'text/plain']] : []), ...CLIENT.filter(() => chance(15)),
+      ...(chance(1) ? [['x-floway-session', 's']] : []), ...(chance(1) ? [['x-floway-admin-key', 's']] : []),
+    ] as [string, string][];
+    exchanges = [];
+    const request = { path, method: 'POST', headers, body: base64(text) };
+    const response: Response = await app.request(path, { method: 'POST', headers, body: Buffer.from(text) });
+    const received: Buffer[] = [];
+    let failed: string | null = null;
+    try {
+      for await (const chunk of (response.body ?? []) as Any) received.push(Buffer.from(chunk));
+    } catch (error: Any) {
+      failed = error.message;
+    }
+    await flushBackground();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await flushBackground();
+    const [record] = await rows('dump_records');
+    const wire = record === undefined ? null : await new Response(await dumps.openWireStream(record.key_id, record.id)).text();
+    const recorded: Record<string, Any[]> = {};
+    for (const table of RECORDED) {
+      recorded[table] = await rows(table);
+      await db.exec(`DELETE FROM ${table}`);
+    }
+    return {
+      at: clock, before, request, exchanges,
+      response: { status: response.status, headers: [...response.headers], body: base64(Buffer.concat(received)), failed },
+      recorded: Object.fromEntries(Object.entries(recorded).filter(([, found]) => found.length > 0)), wire,
+    };
+  };
+  return { setup, run, close: () => rmSync(directory, { recursive: true, force: true }) };
+};
+
+export { chance, many, oneOf, pick, prose, some, word };

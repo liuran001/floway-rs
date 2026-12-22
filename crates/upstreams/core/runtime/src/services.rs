@@ -10,6 +10,7 @@ use floway_upstream_shared::metrics::{UpstreamMetricIdentity, normalize_upstream
 use floway_upstream_shared::record::{UpstreamRecord, UpstreamSnapshot};
 use futures_util::future::try_join_all;
 use serde_json::Value;
+use tokio_util::task::TaskTracker;
 
 use crate::graceful_interrupt::GracefulInterrupt;
 use crate::http::HttpCapture;
@@ -55,6 +56,9 @@ pub struct UpstreamServices {
     /// Likewise.
     pub graceful_interrupt: Option<Arc<GracefulInterrupt>>,
     pub responses_session: Option<Arc<dyn ResponsesSessionStore>>,
+    /// Work that outlives the response and that the record of the request
+    /// waits for.
+    pub background: TaskTracker,
 }
 
 /// `UpstreamMetricObservation`.

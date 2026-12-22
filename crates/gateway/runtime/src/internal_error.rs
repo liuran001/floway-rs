@@ -43,14 +43,36 @@ fn causes(mut chain: std::iter::Skip<anyhow::Chain<'_>>) -> Option<Value> {
     Some(cause)
 }
 
+/// `InternalDebugError`: what clients are told of a failure of Floway itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DebugError {
+    pub name: &'static str,
+    pub message: String,
+    pub stack: String,
+    pub cause: Option<Value>,
+}
+
+impl DebugError {
+    /// `toInternalDebugError`.
+    pub fn new(error: &anyhow::Error) -> Self {
+        Self {
+            name: "Error",
+            message: error.to_string(),
+            stack: format!("{error:?}"),
+            cause: causes(error.chain().skip(1)),
+        }
+    }
+}
+
 pub fn internal_error_body(error: &anyhow::Error, method: &Method, path: &str) -> Value {
-    let mut body = json!({
-        "type": "internal_error",
-        "name": "Error",
-        "message": error.to_string(),
-        "stack": format!("{error:?}"),
-    });
-    if let Some(cause) = causes(error.chain().skip(1)) {
+    let DebugError {
+        name,
+        message,
+        stack,
+        cause,
+    } = DebugError::new(error);
+    let mut body = json!({ "type": "internal_error", "name": name, "message": message, "stack": stack });
+    if let Some(cause) = cause {
         body["cause"] = cause;
     }
     body["method"] = json!(method.as_str());

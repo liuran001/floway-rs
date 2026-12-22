@@ -13,6 +13,7 @@ floway-gateway-agent-setup = { path = "crates/gateway/agent-setup" }
 floway-gateway-catalog = { path = "crates/gateway/catalog" }
 floway-gateway-contracts = { path = "crates/gateway/contracts" }
 floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
+floway-gateway-data-plane = { path = "crates/gateway/data-plane" }
 floway-gateway-dial = { path = "crates/gateway/dial" }
 floway-gateway-dump = { path = "crates/gateway/dump" }
 floway-gateway-repo = { path = "crates/gateway/repo" }
@@ -46,6 +47,7 @@ hkdf = "0.13.0"
 hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
+httpdate = "1.0.4"
 hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
 icu_collator = "2.4.1"

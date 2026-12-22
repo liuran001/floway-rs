@@ -1,0 +1,44 @@
+//! Port of `gateway/data-plane/src/routes.ts` and of
+//! `PUBLIC_DATA_PLANE_ROUTES`.
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::Request;
+use axum::routing::{MethodFilter, on};
+
+use crate::hosts::http::Route;
+use crate::pipelines::common::openai_errors::render_openai_host_error;
+use crate::pipelines::common::services::Environment;
+use crate::pipelines::completions::openai_completions;
+use crate::pipelines::embeddings::openai_embeddings;
+
+macro_rules! route {
+    ($run:path, $render_error:path) => {
+        Route {
+            run: |services, request| Box::pin($run(services, request)),
+            render_error: $render_error,
+        }
+    };
+}
+
+/// `mountDataPlane`.
+pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
+    let mut router = Router::new();
+    let mut mount = |paths: &[&str], route: Route| {
+        for path in paths {
+            let environment = environment.clone();
+            let serve = move |request: Request| route.serve(environment.clone(), request);
+            router = std::mem::take(&mut router).route(path, on(MethodFilter::POST, serve));
+        }
+    };
+    mount(
+        &["/v1/embeddings", "/embeddings"],
+        route!(openai_embeddings, render_openai_host_error),
+    );
+    mount(
+        &["/v1/completions", "/completions"],
+        route!(openai_completions, render_openai_host_error),
+    );
+    router
+}

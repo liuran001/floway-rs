@@ -514,6 +514,7 @@ impl Replay {
             web_sockets: has_socket.then(|| self.slot.clone()),
             graceful_interrupt: has_socket.then(|| interrupt.clone()),
             responses_session: flag(turn, "withStore").then(|| Arc::new(store) as Arc<dyn ResponsesSessionStore>),
+            background: Default::default(),
         };
         let model_id = str_of(turn, "model");
         let model: UpstreamModel =

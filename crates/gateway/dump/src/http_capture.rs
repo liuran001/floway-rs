@@ -101,6 +101,7 @@ impl HttpCapture for Exchanges {
         Box::new(Recorder {
             exchanges: self.clone(),
             index: exchanges.len() - 1,
+            is_over: false,
         })
     }
 }
@@ -108,11 +109,20 @@ impl HttpCapture for Exchanges {
 struct Recorder {
     exchanges: Exchanges,
     index: usize,
+    is_over: bool,
 }
 
 impl Recorder {
     fn with(&self, edit: impl FnOnce(&mut Exchange)) {
         edit(&mut self.exchanges.lock()[self.index]);
+    }
+
+    fn failed(&mut self, error: String) {
+        self.is_over = true;
+        self.with(|exchange| match &mut exchange.response {
+            Some(response) => response.error = Some(error),
+            None => exchange.sent.error = Some(error),
+        });
     }
 }
 
@@ -137,7 +147,8 @@ impl HttpCaptureRecorder for Recorder {
         });
     }
 
-    fn finish(self: Box<Self>) {
+    fn finish(mut self: Box<Self>) {
+        self.is_over = true;
         self.with(|exchange| {
             if let Some(response) = &mut exchange.response {
                 response.complete = true;
@@ -145,13 +156,18 @@ impl HttpCaptureRecorder for Recorder {
         });
     }
 
-    fn fail(self: Box<Self>, error: &(dyn Error + 'static)) {
-        self.with(|exchange| {
-            let error = Some(error_text(error));
-            match &mut exchange.response {
-                Some(response) => response.error = error,
-                None => exchange.sent.error = error,
-            }
-        });
+    fn fail(mut self: Box<Self>, error: &(dyn Error + 'static)) {
+        self.failed(error_text(error));
+    }
+}
+
+/// What `AbortSignal.reason` says by default.
+const ABORTED: &str = "This operation was aborted";
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        if !self.is_over {
+            self.failed(ABORTED.to_owned());
+        }
     }
 }

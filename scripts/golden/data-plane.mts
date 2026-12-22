@@ -1,0 +1,32 @@
+// Generates crates/gateway/data-plane/tests/<suite>.generated.json: requests of
+// clients, the answers of a scripted upstream, and what the data plane of the
+// TypeScript server makes of them and writes down.
+//
+//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/data-plane.mts <suite> [requests] [seed] [file]
+
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { createHarness, type Suite } from './data-plane/harness.mts';
+import { text } from './data-plane/text.mts';
+import { reseed } from './translate/random.mts';
+import { repoRoot } from './translate/setup.mts';
+
+const SUITES: Record<string, Suite> = { text };
+
+const [name = '', count = '200', seed = '7', file = join(repoRoot, `crates/gateway/data-plane/tests/${name}.generated.json`)] = process.argv.slice(2);
+const suite = SUITES[name];
+if (suite === undefined) throw new Error(`no such suite: ${name}; there are ${Object.keys(SUITES).join(', ')}`);
+reseed(Number(seed));
+const { setup, run, close } = await createHarness(suite);
+const cases = [];
+const statuses: Record<string, number> = {};
+for (let at = 0; at < Number(count); at++) {
+  const made = await run();
+  cases.push(made);
+  statuses[made.response.status] = (statuses[made.response.status] ?? 0) + 1;
+}
+close();
+const json = `{"setup":${JSON.stringify(setup)},\n"cases":[\n${cases.map(made => JSON.stringify(made)).join(',\n')}\n]}\n`;
+writeFileSync(file, json);
+console.log(`wrote ${cases.length} requests to ${file} (${json.length} bytes)`, statuses);

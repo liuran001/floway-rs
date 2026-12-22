@@ -1,0 +1,355 @@
+//! Repeats the requests of `scripts/golden/data-plane.mts` and compares what
+//! clients get, what upstreams are sent and what is written down with the
+//! TypeScript implementation.
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
+
+use axum::body::Body;
+use futures_util::StreamExt;
+use rusqlite::types::ValueRef;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use support::{Answer, Sent, Server, unbase64};
+
+#[derive(Deserialize)]
+struct Vectors {
+    setup: Vec<String>,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+struct Case {
+    at: i64,
+    before: Vec<String>,
+    request: Request,
+    exchanges: Vec<Turn>,
+    response: Response,
+    recorded: Recorded,
+    wire: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Request {
+    path: String,
+    method: String,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+#[derive(Deserialize)]
+struct Turn {
+    sent: Sent,
+    answer: Answer,
+}
+
+#[derive(Deserialize)]
+struct Response {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: String,
+    failed: Option<String>,
+}
+
+/// The rows of each table that has any.
+type Recorded = BTreeMap<String, Vec<serde_json::Map<String, Value>>>;
+
+const RECORDED: [&str; 7] = [
+    "usage",
+    "usage_requests",
+    "performance_summary",
+    "performance_buckets",
+    "request_logs",
+    "dump_records",
+    "upstream_metrics",
+];
+
+/// How long is an id that starts at `text`.
+fn id_length(text: &[u8]) -> Option<usize> {
+    let is_hex = |byte: &u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    let is_id = |length: usize, is_part: &dyn Fn(usize, &u8) -> bool| {
+        let id = text.get(..length)?;
+        let ends = text.get(length).is_none_or(|next| !next.is_ascii_alphanumeric());
+        (ends && id.iter().enumerate().all(|(at, byte)| is_part(at, byte))).then_some(length)
+    };
+    is_id(36, &|at, byte| {
+        if matches!(at, 8 | 13 | 18 | 23) {
+            *byte == b'-'
+        } else {
+            is_hex(byte)
+        }
+    })
+    .or_else(|| is_id(32, &|_, byte| is_hex(byte)))
+    .or_else(|| is_id(26, &|_, byte| byte.is_ascii_digit() || byte.is_ascii_uppercase()))
+}
+
+/// Where in `text`, a JSON text within `quote` texts, the details of an
+/// internal error start and end, which has other classes and another stack in
+/// each implementation.
+fn internals(text: &[u8], quote: usize) -> Option<(usize, usize)> {
+    let delimiter = format!("{}\"", "\\".repeat(quote));
+    let opening = r#""provider_specific_fields":{"name":"#.replace('"', &delimiter);
+    if !text.starts_with(opening.as_bytes()) {
+        return None;
+    }
+    let (mut at, mut slashes, mut depth, mut in_string) = (opening.len(), 0, 1, false);
+    while depth > 0 {
+        match text[at] {
+            b'"' if slashes == quote => in_string = !in_string,
+            b'{' if !in_string => depth += 1,
+            b'}' if !in_string => depth -= 1,
+            _ => {}
+        }
+        slashes = if text[at] == b'\\' { slashes + 1 } else { 0 };
+        at += 1;
+    }
+    Some((opening.len(), at - 1))
+}
+
+/// Without ids and what only describes the implementation.
+fn settled(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let rest = &bytes[at..];
+        let starts = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
+        let quote = rest.iter().take_while(|byte| **byte == b'\\').count();
+        if starts && let Some(length) = id_length(rest) {
+            out.push(b'#');
+            at += length;
+        } else if rest.get(quote) == Some(&b'"')
+            && let Some((start, end)) = internals(rest, quote)
+        {
+            out.extend_from_slice(&rest[..start]);
+            at += end;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// What depends on how fast the machine is: only whether it is there.
+const TIMES: [&str; 8] = [
+    "ttft_ms",
+    "tpot_us",
+    "ttft_ms_sum",
+    "tpot_us_sum",
+    "lower",
+    "upper",
+    "ttftMs",
+    "tpotUs",
+];
+
+/// What a call stack in the response makes longer.
+const LENGTHS: [&str; 2] = ["responseBytes", "payloadBytes"];
+
+fn settled_value(value: &mut Value, has_stack: bool) {
+    match value {
+        Value::String(text) => {
+            // An error as JavaScript shows it.
+            let message = text.split("\n    at ").next().unwrap_or_default();
+            let message = match message.split_once(": ") {
+                Some((class, message)) if class.ends_with("Error") && !class.contains(' ') => message,
+                _ => message,
+            };
+            *text = settled(message);
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| settled_value(item, has_stack)),
+        Value::Object(entries) => {
+            if entries.contains_key("stack") {
+                entries.clear();
+            }
+            for (name, value) in entries {
+                let varies = |names: &[&str]| names.contains(&name.as_str());
+                if value.is_number() && (varies(&TIMES) || has_stack && varies(&LENGTHS)) {
+                    *value = json!("some");
+                }
+                settled_value(value, has_stack);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn settled_json(text: &str, has_stack: bool) -> Value {
+    let mut value = serde_json::from_str(text).unwrap();
+    settled_value(&mut value, has_stack);
+    value
+}
+
+fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
+    for row in rows.values_mut().flatten() {
+        for (name, value) in row.iter_mut() {
+            let is_json = |text: &str| name.ends_with("_json") && !text.is_empty();
+            if let Some(text) = value.as_str()
+                && is_json(text)
+            {
+                *value = settled_json(text, has_stack);
+            }
+        }
+    }
+    for rows in rows.values_mut() {
+        rows.sort_by_key(|row| Value::Object(row.clone()).to_string());
+    }
+    let mut value = json!(rows);
+    settled_value(&mut value, has_stack);
+    value
+}
+
+async fn recorded(server: &Server) -> Recorded {
+    let read = server.repo.call(|repo| {
+        let mut recorded = Recorded::new();
+        for table in RECORDED {
+            let mut statement = repo.conn.prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))?;
+            let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
+            let rows = statement.query_map([], |row| {
+                let mut found = serde_json::Map::new();
+                for (at, name) in names.iter().enumerate() {
+                    let value = match row.get_ref(at)? {
+                        ValueRef::Null => Value::Null,
+                        ValueRef::Integer(value) => json!(value),
+                        ValueRef::Real(value) => json!(value),
+                        ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
+                        ValueRef::Blob(_) => panic!("a blob in {table}"),
+                    };
+                    found.insert(name.clone(), value);
+                }
+                Ok(found)
+            })?;
+            let rows = rows.collect::<Result<Vec<_>, _>>()?;
+            if !rows.is_empty() {
+                recorded.insert(table.to_owned(), rows);
+            }
+            repo.conn.execute(&format!("DELETE FROM {table}"), [])?;
+        }
+        Ok(recorded)
+    });
+    read.await.unwrap()
+}
+
+/// The record of the dashboard, read before its row is deleted.
+async fn wire(server: &Server) -> Option<String> {
+    let find = server.repo.call(|repo| {
+        let sql = "SELECT key_id, id FROM dump_records ORDER BY rowid LIMIT 1";
+        repo.all(sql, [], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+    });
+    let (key, id) = find.await.unwrap().pop()?;
+    let mut stream = server.dumps.store.open_wire_stream(key, id).await.unwrap()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        bytes.extend_from_slice(&chunk.unwrap());
+    }
+    Some(String::from_utf8(bytes).unwrap())
+}
+
+fn compare(what: &str, ours: &Value, theirs: &Value, label: &str) -> bool {
+    if ours == theirs {
+        return true;
+    }
+    let show = |value: &Value| match value {
+        Value::String(text) => text.clone(),
+        value => serde_json::to_string_pretty(value).unwrap(),
+    };
+    let (ours, theirs) = (show(ours), show(theirs));
+    println!("\n=== {label}: {what}");
+    if ours.lines().count() < 4 {
+        println!("- {theirs}\n+ {ours}");
+        return false;
+    }
+    let (ours, theirs): (Vec<_>, Vec<_>) = (ours.lines().collect(), theirs.lines().collect());
+    for line in theirs.iter().filter(|line| !ours.contains(line)).take(12) {
+        println!("- {line}");
+    }
+    for line in ours.iter().filter(|line| !theirs.contains(line)).take(12) {
+        println!("+ {line}");
+    }
+    false
+}
+
+async fn replay(vectors: &str) {
+    let vectors: Vectors = serde_json::from_str(vectors).unwrap();
+    let server = Server::new(vectors.setup.join(";\n")).await;
+    let mut failures = 0;
+    for (at, case) in vectors.cases.into_iter().enumerate() {
+        server.env.now.store(case.at, Ordering::Relaxed);
+        server.sql(case.before.join(";")).await;
+        let (sent, answers): (Vec<_>, Vec<_>) = case.exchanges.into_iter().map(|turn| (turn.sent, turn.answer)).unzip();
+        *server.script.answers.lock().unwrap() = answers.into();
+        let body = unbase64(&case.request.body);
+        let label = format!("request {at}: {} {}", case.request.path, String::from_utf8_lossy(&body));
+        let mut request = http::Request::builder()
+            .method(case.request.method.as_str())
+            .uri(&case.request.path);
+        for (name, value) in &case.request.headers {
+            request = request.header(name, value.trim());
+        }
+        let response = server.request(request.body(Body::from(body)).unwrap()).await;
+        let status = response.status().as_u16();
+        let mut headers = floway_http::HttpHeaders::from_response(response.headers()).to_wire();
+        let length = headers.iter().position(|(name, _)| name == "content-length");
+        // The host of the TypeScript server adds it later.
+        let length = length.map(|at| headers.remove(at).1);
+        let mut chunks = response.into_body().into_data_stream();
+        let (mut received, mut failed) = (Vec::new(), None);
+        while let Some(chunk) = chunks.next().await {
+            match chunk {
+                Ok(chunk) => received.extend_from_slice(&chunk),
+                Err(error) => failed = Some(error.to_string()),
+            }
+        }
+        server.settle().await;
+        assert!(length.is_none_or(|length| length == received.len().to_string()));
+
+        let text = |bytes: &[u8]| settled(&String::from_utf8_lossy(bytes));
+        let wire = wire(&server).await;
+        let asked = std::mem::take(&mut *server.script.sent.lock().unwrap());
+        let asked: Vec<_> = asked.iter().map(|sent| format!("{sent:?}")).collect();
+        let theirs = &case.response;
+        let expected = unbase64(&theirs.body);
+        let has_stack = String::from_utf8_lossy(&expected).contains("\"stack\":");
+        let same = [
+            compare("status", &json!(status), &json!(theirs.status), &label),
+            compare("headers", &json!(headers), &json!(theirs.headers), &label),
+            compare("body", &json!(text(&received)), &json!(text(&expected)), &label),
+            compare("failure", &json!(failed), &json!(theirs.failed), &label),
+            compare(
+                "sent",
+                &json!(asked),
+                &json!(sent.iter().map(|sent| format!("{sent:?}")).collect::<Vec<_>>()),
+                &label,
+            ),
+            compare(
+                "rows",
+                &settled_rows(recorded(&server).await, has_stack),
+                &settled_rows(case.recorded, has_stack),
+                &label,
+            ),
+            compare(
+                "dump",
+                &json!(wire.map(|it| settled_json(&it, has_stack))),
+                &json!(case.wire.map(|it| settled_json(&it, has_stack))),
+                &label,
+            ),
+        ];
+        failures += usize::from(same.contains(&false));
+    }
+    assert_eq!(failures, 0, "requests are answered differently");
+}
+
+#[tokio::test]
+async fn embeddings_and_completions_are_served_alike() {
+    replay(include_str!("text.generated.json")).await;
+}
+
+/// Vectors of another seed or size, for a check by hand.
+#[tokio::test]
+async fn other_vectors_are_served_alike() {
+    if let Ok(path) = std::env::var("FLOWAY_DATA_PLANE_VECTORS") {
+        replay(&std::fs::read_to_string(path).unwrap()).await;
+    }
+}

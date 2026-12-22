@@ -10,6 +10,11 @@ use crate::common::{
     index_of, openai_error_payload_message,
 };
 
+/// `isOpenAICompletionsErrorEvent`.
+pub fn is_error_event(event: &Json) -> bool {
+    openai_error_payload_message(event).is_some()
+}
+
 /// `decodeOpenAICompletionsStream`.
 #[derive(Debug, Default)]
 pub struct CompletionsDecoder;
@@ -19,7 +24,7 @@ impl StreamDecoder for CompletionsDecoder {
         Ok(match TargetFrames::new("OpenAI Completions").read(frame)? {
             TargetFrame::Skip => Decoded::Skip,
             TargetFrame::Done => Decoded::End,
-            TargetFrame::Json(event) if openai_error_payload_message(&event).is_some() => Decoded::Last(event),
+            TargetFrame::Json(event) if is_error_event(&event) => Decoded::Last(event),
             TargetFrame::Json(event) => Decoded::Event(event),
         })
     }

@@ -135,3 +135,10 @@ environment must drop them, and the binary refuses to start while
 | Closing a WebSocket to an upstream | Waits until the close frame is written. | The frame is written in the background. | A stalled upstream delays no turn. |
 | Search backend answers that are not JSON | The message quotes V8's parse error. | It quotes the binary's parse error. | Diagnostic text; the error code is the same. |
 | Internal error report | `name`, `stack` and `cause` of a JavaScript `Error`. | The same fields: `name` is `Error`, `stack` is the chain of causes, with a backtrace when `RUST_BACKTRACE` is set. | Diagnostic text for the operator. |
+| Fractional token counts | A usage count that is no whole number, such as `1.5`, fails the request internally. | The whole part is recorded. | The client gets its answer; no real upstream sends one. |
+| Token counts spelled `7.0` | Not recorded from a body that is not streamed, though they are from a stream. | Recorded from both. | The same number; Python servers spell floats so. |
+| Rest of a body after its protocol ended | Reads it to its end, however long that takes, before the request is written down. | The same in the background, for at most 5 seconds. | An upstream that leaves its connection open delays no record. |
+| Request cut off during the upload | Handled as a request without a body, which the client no longer sees refused. | Recorded as aborted, with status 499. | Says what happened. |
+| `Retry-After` with a two-digit year | `Date.parse` rules. | RFC 9110 §5.6.7: at most 50 years ahead. | Only an obsolete date format reaches it. |
+| Multipart bodies with unusual headers | Parsed by undici, which applies `content-transfer-encoding: base64`. | Parsed by the binary, which reads `filename*` and leaves the content as sent. | RFC 7578 §4.7 deprecates the header; no client of these APIs sends it. |
+| Percent-encoded fixed path segments | `/v1/%65mbeddings` finds the route. | 404. | No client encodes unreserved characters. |

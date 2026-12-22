@@ -146,7 +146,7 @@ const run = (dump: Any, [name, ...args]: Any[]) => {
     for (const chunk of response.chunks) recorder.recordChunk(decode(chunk));
   }
   if (end === 'finish') recorder.finish();
-  else if (end === 'cancel') recorder.cancel();
+  else if (end === 'cancel') recorder.cancel(withoutStack('This operation was aborted'));
   else if (end !== 'none') recorder.fail(withoutStack(end.fail));
   return null;
 };

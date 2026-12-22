@@ -801,6 +801,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-gateway-data-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "axum",
+ "bytes",
+ "floway-gateway-catalog",
+ "floway-gateway-contracts",
+ "floway-gateway-dial",
+ "floway-gateway-dump",
+ "floway-gateway-repo",
+ "floway-gateway-runtime",
+ "floway-gateway-web-search",
+ "floway-http",
+ "floway-json",
+ "floway-platform",
+ "floway-pricing",
+ "floway-protocols",
+ "floway-proxy",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "http",
+ "httpdate",
+ "memchr",
+ "rand",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tower",
+ "tracing",
+]
+
+[[package]]
 name = "floway-gateway-dial"
 version = "0.1.0"
 dependencies = [
@@ -1105,6 +1144,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tokio-util",
  "url",
 ]
 
@@ -2745,6 +2785,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

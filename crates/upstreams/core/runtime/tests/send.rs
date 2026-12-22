@@ -150,6 +150,7 @@ fn setup(answer: Answer) -> Setup {
             web_sockets: None,
             graceful_interrupt: None,
             responses_session: None,
+            background: Default::default(),
         },
         upstream: UpstreamSnapshot::new(&record, 1),
         log,
@@ -191,7 +192,7 @@ fn chunks(items: Vec<Result<Bytes, HttpError>>) -> ResponseBody {
 }
 
 fn body(exchange: Exchange) -> ResponseBody {
-    let RawResponse { head, body } = exchange.outcome.unwrap();
+    let RawResponse { head, body, .. } = exchange.outcome.unwrap();
     assert_eq!(head.status, 200);
     body
 }

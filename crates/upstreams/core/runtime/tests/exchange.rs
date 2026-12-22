@@ -273,6 +273,7 @@ where
         web_sockets: None,
         graceful_interrupt: None,
         responses_session: None,
+        background: Default::default(),
     };
     let record: UpstreamRecord = serde_json::from_value(serde_json::json!({
         "id": "u", "kind": "custom", "name": "U", "enabled": true, "usageRefreshIntervalMinutes": 0, "sortOrder": 0,

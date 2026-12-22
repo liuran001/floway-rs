@@ -15,5 +15,5 @@ pub use client_ip::client_ip;
 pub use content_encoding::negotiate_content_encoding;
 pub use encoded_json::encoded_json_response;
 pub use headers::header_text;
-pub use internal_error::{InternalError, internal_errors};
+pub use internal_error::{DebugError, InternalError, internal_errors};
 pub use short_id::short_id;

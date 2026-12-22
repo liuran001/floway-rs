@@ -1,0 +1,341 @@
+//! A server with a scripted upstream, after `mock-upstream.ts` and
+//! `scripts/golden/data-plane/harness.mts`.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::Body;
+use bytes::Bytes;
+use floway_gateway_data_plane::{Environment, data_plane_routes};
+use floway_gateway_dial::{DialEnvironment, ProxyEntry, Transport};
+use floway_gateway_dump::{DumpBroker, DumpStore, Dumps};
+use floway_gateway_repo::{MigrationSource, Repo, RepoEnv, SqlDatabase, apply_migrations};
+use floway_gateway_runtime::Auth;
+use floway_http::{
+    BoxFuture, FetchRequest, Fetcher, HttpError, HttpHeaders, HttpRequest, HttpResponse, RequestBody, ResponseBody,
+    WebSocketConnection, read_replayable_body,
+};
+use floway_json::{Json, JsonObject, ObjectExt};
+use floway_platform::FileStore;
+use floway_protocols::common::HttpRequestBody;
+use floway_proxy::{ProxyRequestTarget, WebSocketRequest};
+use floway_upstream_runtime::OutboundHttpRequest;
+use floway_upstream_runtime::ops::{self, Handler, ProtocolOp, UpstreamCall, UpstreamPipelines, decode_response};
+use floway_upstream_runtime::registry::{Upstream, UpstreamAccess, UpstreamRegistry};
+use floway_upstream_runtime::send::{Exchange, exchange};
+use floway_upstream_shared::model::UpstreamModel;
+use floway_upstream_shared::model_config::UpstreamModelConfig;
+use floway_upstream_shared::options::UpstreamOptionValues;
+use floway_upstream_shared::record::{UpstreamCatalogMode, UpstreamRecord};
+use floway_upstream_shared::url::join_base_and_path;
+use serde::Deserialize;
+
+/// A clock that tests set, and ids that are never the same.
+#[derive(Default)]
+pub struct Env {
+    pub now: AtomicI64,
+    drawn: AtomicU32,
+}
+
+impl RepoEnv for Env {
+    fn now_ms(&self) -> i64 {
+        self.now.load(Ordering::Relaxed)
+    }
+
+    fn fill_random(&self, buf: &mut [u8]) {
+        let drawn = self.drawn.fetch_add(1, Ordering::Relaxed) + 1;
+        for (index, byte) in buf.iter_mut().enumerate() {
+            *byte = (drawn * 31 + index as u32 * 17 + (drawn >> 8)) as u8;
+        }
+    }
+}
+
+/// A request that an upstream was sent. Its headers are in order.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Sent {
+    pub url: String,
+    pub method: String,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+/// The connection fails with `fails` after `chunks`, or instead of them.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Answer {
+    pub status: Option<u16>,
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+    pub chunks: Option<Vec<String>>,
+    pub fails: Option<String>,
+}
+
+pub fn unbase64(text: &str) -> Vec<u8> {
+    floway_json::decode_canonical_base64(text).unwrap()
+}
+
+/// Answers in the order of its script.
+#[derive(Default)]
+pub struct Script {
+    pub answers: Mutex<VecDeque<Answer>>,
+    pub sent: Mutex<Vec<Sent>>,
+}
+
+fn failure(message: String) -> HttpError {
+    HttpError::transport(message)
+}
+
+impl Answer {
+    fn respond(self) -> Result<HttpResponse, HttpError> {
+        let mut chunks: Vec<Result<Bytes, HttpError>> = match self.chunks {
+            Some(chunks) => chunks.iter().map(|chunk| Ok(unbase64(chunk).into())).collect(),
+            None => return Err(failure(self.fails.expect("an answer without chunks fails"))),
+        };
+        chunks.extend(self.fails.map(|message| Err(failure(message))));
+        let mut headers = http::HeaderMap::new();
+        for (name, value) in self.headers {
+            headers.append(
+                http::HeaderName::try_from(name).unwrap(),
+                http::HeaderValue::try_from(value.trim()).unwrap(),
+            );
+        }
+        Ok(HttpResponse {
+            status: self.status.unwrap_or(200),
+            status_text: String::new(),
+            headers,
+            body: ResponseBody::from_stream(Box::pin(futures_util::stream::iter(chunks))),
+        })
+    }
+}
+
+impl Transport for Script {
+    fn direct_fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+        Box::pin(async move {
+            let body = match request.body {
+                None => Bytes::new(),
+                Some(RequestBody::Bytes(bytes)) => bytes,
+                Some(RequestBody::Replayable(body)) => read_replayable_body(&*body).await?,
+            };
+            let lines = request
+                .headers
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str()));
+            let mut headers = HttpHeaders::from_iter(lines).to_wire();
+            for (name, _) in &mut headers {
+                name.make_ascii_lowercase();
+            }
+            headers.sort();
+            self.sent.lock().unwrap().push(Sent {
+                url: request.url,
+                method: request.method,
+                headers,
+                body: String::from_utf8(body.to_vec()).unwrap(),
+            });
+            let answer = self.answers.lock().unwrap().pop_front();
+            answer.expect("an answer to every request").respond()
+        })
+    }
+
+    fn direct_connect<'a>(
+        &'a self,
+        _: &'a ProxyRequestTarget,
+        _: &'a HttpRequest,
+    ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
+        unreachable!()
+    }
+
+    fn proxied<'a>(
+        &'a self,
+        _: &'a ProxyEntry,
+        _: &'a ProxyRequestTarget,
+        _: &'a HttpRequest,
+    ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
+        unreachable!()
+    }
+
+    fn web_socket<'a>(
+        &'a self,
+        _: Option<&'a ProxyEntry>,
+        _: &'a ProxyRequestTarget,
+        _: &'a WebSocketRequest,
+    ) -> BoxFuture<'a, Result<WebSocketConnection, HttpError>> {
+        unreachable!()
+    }
+}
+
+/// `createMockHttpPipelines`.
+struct MockUpstream {
+    kind: &'static str,
+    pipelines: UpstreamPipelines,
+}
+
+/// What an operation sends: the path and the body.
+type Build<Op> = fn(&<Op as ProtocolOp>::Request, &UpstreamModel) -> (String, HttpRequestBody);
+
+fn call<Op: ProtocolOp>(build: Build<Op>) -> Option<Handler<Op>>
+where
+    Op::Request: Sync,
+    Op::Response: Send,
+{
+    Some(Arc::new(move |call: UpstreamCall<Op>| {
+        Box::pin(async move {
+            let (path, body) = build(&call.request, &call.model);
+            let config = &call.upstream.config;
+            let mut headers = HttpHeaders::new();
+            if matches!(body, HttpRequestBody::Json(_)) {
+                headers.append("content-type", "application/json");
+            }
+            if let Some(key) = config["apiKey"].as_str() {
+                headers.append("authorization", format!("Bearer {key}"));
+            }
+            let request = OutboundHttpRequest {
+                url: join_base_and_path(config["baseUrl"].as_str().unwrap(), &path),
+                method: "POST",
+                headers,
+                body,
+            };
+            let sent = exchange(&call.services, &call.upstream, request).await;
+            Exchange {
+                outcome: sent
+                    .outcome
+                    .and_then(|response| decode_response::<Op>(&call.request, &call.model, response)),
+                dial_started_at: sent.dial_started_at,
+            }
+        })
+    }))
+}
+
+/// `payload` for the model as the upstream calls it.
+fn json(payload: &Json, model: &UpstreamModel) -> JsonObject {
+    let mut body = payload.as_object().unwrap().clone();
+    body.set("model", Json::from(model.upstream_model_id.as_str()));
+    body
+}
+
+fn mock_pipelines() -> UpstreamPipelines {
+    UpstreamPipelines {
+        openai_completions: call::<ops::OpenAICompletions>(|payload, model| {
+            (
+                "/completions".into(),
+                HttpRequestBody::Json(json(payload, model).into()),
+            )
+        }),
+        openai_embeddings: call::<ops::OpenAIEmbeddings>(|payload, model| {
+            ("/embeddings".into(), HttpRequestBody::Json(json(payload, model).into()))
+        }),
+        ..UpstreamPipelines::default()
+    }
+}
+
+impl Upstream for MockUpstream {
+    fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    fn default_options(&self) -> UpstreamOptionValues {
+        UpstreamOptionValues::default()
+    }
+
+    fn catalog_mode(&self) -> UpstreamCatalogMode {
+        UpstreamCatalogMode::Hybrid
+    }
+
+    fn pipelines(&self) -> &UpstreamPipelines {
+        &self.pipelines
+    }
+
+    fn get_models<'c>(
+        &'c self,
+        _: &'c UpstreamRecord,
+        _: &'c [UpstreamModelConfig],
+        _: UpstreamAccess,
+    ) -> BoxFuture<'c, anyhow::Result<Vec<UpstreamModel>>> {
+        unreachable!()
+    }
+}
+
+/// Nothing outside is there.
+struct Nowhere;
+
+impl Fetcher for Nowhere {
+    fn fetch(&self, _: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+        let answer = Answer {
+            status: Some(404),
+            chunks: Some(Vec::new()),
+            ..Answer::default()
+        };
+        Box::pin(async move { answer.respond() })
+    }
+}
+
+pub struct Server {
+    pub env: Arc<Env>,
+    pub repo: Repo,
+    pub script: Arc<Script>,
+    pub dumps: Dumps,
+    pub app: Router,
+    _files: tempfile::TempDir,
+}
+
+impl Server {
+    /// With what `setup` writes into the database.
+    pub async fn new(setup: String) -> Self {
+        let db = SqlDatabase::open_in_memory().unwrap();
+        let migrated = db.call(move |conn| {
+            apply_migrations(conn, &MigrationSource::Embedded)?;
+            Ok(conn.execute_batch(&setup)?)
+        });
+        migrated.await.unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let (env, script) = (Arc::new(Env::default()), Arc::new(Script::default()));
+        let repo = Repo::new(db, FileStore::open(directory.path()).unwrap(), env.clone());
+        let dumps = Dumps {
+            store: DumpStore::new(repo.clone()),
+            broker: DumpBroker::default(),
+        };
+        let upstream = |kind, pipelines| Arc::new(MockUpstream { kind, pipelines }) as Arc<dyn Upstream>;
+        let app = data_plane_routes(Arc::new(Environment {
+            repo: repo.clone(),
+            files: Arc::new(repo.files().clone()),
+            auth: Auth::new(repo.clone(), None, false),
+            upstreams: UpstreamRegistry::new(vec![
+                upstream("custom", mock_pipelines()),
+                upstream("copilot", UpstreamPipelines::default()),
+            ]),
+            dial: DialEnvironment {
+                repo: repo.clone(),
+                transport: script.clone(),
+                runtime_location: Some("LOCAL".into()),
+            },
+            external: Arc::new(Nowhere),
+            dumps: dumps.clone(),
+            runtime_location: "LOCAL".into(),
+        }));
+        Self {
+            env,
+            repo,
+            script,
+            dumps,
+            app,
+            _files: directory,
+        }
+    }
+
+    pub async fn sql(&self, sql: String) {
+        let run = self.repo.call(move |repo| Ok(repo.conn.execute_batch(&sql)?));
+        run.await.unwrap();
+    }
+
+    pub async fn request(&self, request: http::Request<Body>) -> axum::response::Response {
+        tower::ServiceExt::oneshot(self.app.clone(), request).await.unwrap()
+    }
+
+    /// Until everything requests started is over.
+    pub async fn settle(&self) {
+        let metrics = tokio::runtime::Handle::current().metrics();
+        while metrics.num_alive_tasks() > 0 {
+            tokio::time::sleep(std::time::Duration::from_micros(200)).await;
+        }
+    }
+}

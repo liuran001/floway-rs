@@ -131,11 +131,17 @@ where
     T: Send + 'static,
 {
     Box::pin(stream! {
-        while let Some(frame) = frames.next().await {
-            let frame = match frame {
-                Ok(frame) => frame,
-                Err(failure) => {
+        loop {
+            let frame = match frames.next().await {
+                Some(Ok(frame)) => frame,
+                Some(Err(failure)) => {
                     yield Err(failure);
+                    return;
+                }
+                None => {
+                    if let Err(error) = decoder.finish() {
+                        yield Err(error.into());
+                    }
                     return;
                 }
             };
@@ -143,24 +149,26 @@ where
                 Ok(Decoded::Skip) => {}
                 Ok(Decoded::Event(event)) => yield Ok(item(&frame, event)),
                 Ok(Decoded::Last(event)) => {
+                    frames.finish();
                     yield Ok(item(&frame, event));
                     return;
                 }
                 Ok(Decoded::Rest(events)) => {
+                    frames.finish();
                     for event in events {
                         yield Ok(item(&frame, event));
                     }
                     return;
                 }
-                Ok(Decoded::End) => return,
+                Ok(Decoded::End) => {
+                    frames.finish();
+                    return;
+                }
                 Err(error) => {
                     yield Err(error.into());
                     return;
                 }
             }
-        }
-        if let Err(error) = decoder.finish() {
-            yield Err(error.into());
         }
     })
 }

@@ -129,6 +129,20 @@ pub enum AuthFailureReason {
     UserDisabled,
 }
 
+impl AuthFailureReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MissingCredentials => "missing_credentials",
+            Self::SessionNotAllowed => "session_not_allowed",
+            Self::AdminKeyNotAllowed => "admin_key_not_allowed",
+            Self::AdminKeyLoginOnly => "admin_key_login_only",
+            Self::InvalidApiKey => "invalid_api_key",
+            Self::ApiKeyDisabled => "api_key_disabled",
+            Self::UserDisabled => "user_disabled",
+        }
+    }
+}
+
 /// Why a request was refused; its status is always 401.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthFailure {
