@@ -43,6 +43,8 @@ environment must drop them, and the binary refuses to start while
 | SQLite dialect | Accepts every statement Node's bundled SQLite accepts: math functions and the percentile extension are compiled in (`.cargo/config.toml`). | full-corpus migration test |
 | SQLite release | The binary bundles SQLite 3.55.0 (`floway version`); the Node 26.15.1 server image bundles 3.54.1. Both read and write the same file format; a statement accepted by one release and not the other is a parity-harness failure. | `floway version`, parity harness |
 | Connection settings | `foreign_keys=ON`; double-quoted string literals rejected in DML and DDL; journal mode left at the file's setting. | `database.rs` |
+| Repository reads and writes | Each ported `SqlRepo` method returns the same values and error messages and leaves the same rows (as SQL literals, so storage types count) as the TypeScript method under the same clock and random stream. Ported: API keys, users, groups. | `crates/gateway/repo/tests/transcripts.rs` against `scripts/golden/repo.mts` |
+| API key order | Lists sort by `Intl.Collator('en', { numeric: true })`, then UTF-16 code units of name, then id. | `crates/gateway/contracts/tests/api_key_order.rs` against `scripts/golden/api-key-order.mts` (ICU 78) |
 | No binary-only migrations | Until the Node target is retired, the binary adds no migration of its own, so a rollback always finds a schema the Node target knows. | review |
 
 ## Files
@@ -96,3 +98,4 @@ environment must drop them, and the binary refuses to start while
 | WebSocket tunnel teardown | Cancelling the tunnel's reader (a finished response body) sends a close frame (1000) before closing the transport. | Dropping the tunnel closes the transport without a close frame; a close the server sends is still answered. | The server sees the same end of connection; RFC 6455 §7.1.1 lets either side close the underlying TCP connection. |
 | Outbound decoder errors | A corrupt coded body fails with zlib's TypeError. | Same failure point with the decoder crate's message. | Message text only. |
 | Outbound address selection | `net.connect` with `autoSelectFamily` tries addresses one at a time, 250 ms each. | Addresses alternate families and further attempts start every 250 ms without cancelling earlier ones (RFC 8305). | Same first-success address in the common case; a slow first address no longer forfeits its connect. |
+| Corrupt stored JSON | Errors such as `upstream_ids JSON is malformed for <row>: <V8 message>`. | Same prefix, then serde_json's message. | Only a hand-corrupted row reaches it; the row label is unchanged. |

@@ -1,0 +1,172 @@
+//! The repository handle and the per-call context its domains run in.
+//!
+//! The TypeScript `SqlRepo` (`gateway/repo/src/sql.ts`) is a set of async
+//! domain objects over one synchronous `node:sqlite` connection. Here a call
+//! takes the connection once on the blocking pool and runs synchronous domain
+//! code against it, so a multi-statement method is never interleaved with
+//! another request's statements.
+
+use std::sync::Arc;
+
+use rusqlite::Connection;
+
+use crate::SqlDatabase;
+use crate::api_keys::ApiKeys;
+use crate::time::iso_string;
+use crate::users::{Groups, Users};
+
+/// The clock and the random source the repository reads. Production uses
+/// [`SystemRepoEnv`]; tests substitute deterministic ones.
+pub trait RepoEnv: Send + Sync {
+    /// `Date.now()`: milliseconds since the Unix epoch.
+    fn now_ms(&self) -> i64;
+    /// `crypto.getRandomValues`.
+    fn fill_random(&self, buf: &mut [u8]);
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemRepoEnv;
+
+impl RepoEnv for SystemRepoEnv {
+    fn now_ms(&self) -> i64 {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock before 1970");
+        i64::try_from(now.as_millis()).expect("clock in range")
+    }
+
+    fn fill_random(&self, buf: &mut [u8]) {
+        rand::fill(buf);
+    }
+}
+
+/// `SqlRepo`: the database plus the environment its domains read.
+#[derive(Clone)]
+pub struct Repo {
+    db: SqlDatabase,
+    env: Arc<dyn RepoEnv>,
+}
+
+impl Repo {
+    pub fn new(db: SqlDatabase, env: Arc<dyn RepoEnv>) -> Self {
+        Self { db, env }
+    }
+
+    pub fn database(&self) -> &SqlDatabase {
+        &self.db
+    }
+
+    /// Runs `f` with the connection on the blocking pool.
+    pub async fn call<T, F>(&self, f: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(Ctx<'_>) -> anyhow::Result<T> + Send + 'static,
+    {
+        let env = Arc::clone(&self.env);
+        self.db
+            .call(move |conn| {
+                f(Ctx {
+                    conn,
+                    env: env.as_ref(),
+                })
+            })
+            .await
+    }
+}
+
+/// One call's view of the repository: the connection and the environment.
+#[derive(Clone, Copy)]
+pub struct Ctx<'c> {
+    pub conn: &'c Connection,
+    pub env: &'c dyn RepoEnv,
+}
+
+impl<'c> Ctx<'c> {
+    pub fn new(conn: &'c Connection, env: &'c dyn RepoEnv) -> Self {
+        Self { conn, env }
+    }
+
+    /// `new Date().toISOString()`.
+    pub fn now_iso(&self) -> String {
+        iso_string(self.env.now_ms())
+    }
+
+    pub fn now_ms(&self) -> i64 {
+        self.env.now_ms()
+    }
+
+    pub fn random_bytes<const N: usize>(&self) -> [u8; N] {
+        let mut bytes = [0u8; N];
+        self.env.fill_random(&mut bytes);
+        bytes
+    }
+
+    pub fn api_keys(self) -> ApiKeys<'c> {
+        ApiKeys(self)
+    }
+
+    pub fn users(self) -> Users<'c> {
+        Users(self)
+    }
+
+    pub fn groups(self) -> Groups<'c> {
+        Groups(self)
+    }
+
+    /// `.all()`: every row through `map`.
+    pub fn all<T>(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+        map: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> anyhow::Result<Vec<T>> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let rows = stmt.query_map(params, map)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// `.first()`: the first row through `map`, if any.
+    pub fn first<T>(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+        map: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> anyhow::Result<Option<T>> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let mut rows = stmt.query(params)?;
+        Ok(rows.next()?.map(map).transpose()?)
+    }
+
+    /// `.run()`: `meta.changes`.
+    pub fn run(&self, sql: &str, params: impl rusqlite::Params) -> anyhow::Result<i64> {
+        Ok(changes(self.conn.prepare_cached(sql)?.execute(params)?))
+    }
+
+    /// `runStatements` / `db.batch`: every statement `f` runs commits or
+    /// rolls back together. Inside an open transaction `f` joins it.
+    pub fn atomic<T>(&self, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+        if !self.conn.is_autocommit() {
+            return f();
+        }
+        self.conn.execute_batch("BEGIN")?;
+        match f() {
+            Ok(value) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(value)
+            }
+            Err(error) => {
+                // SQLite rolls back by itself on some error classes, and the
+                // explicit ROLLBACK then fails with "no transaction is
+                // active"; the original error is the one to report.
+                // https://www.sqlite.org/lang_transaction.html
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(error)
+            }
+        }
+    }
+}
+
+/// `result.meta.changes` as the JavaScript number the callers compare.
+pub(crate) fn changes(n: usize) -> i64 {
+    i64::try_from(n).expect("row count fits in i64")
+}

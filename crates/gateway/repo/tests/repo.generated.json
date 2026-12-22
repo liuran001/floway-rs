@@ -1,0 +1,2271 @@
+{
+ "startMs": 1767323045678,
+ "baseline": [
+  "UPDATE \"access_records\" SET \"created_at\" = '2026-01-01T00:00:00.000Z' WHERE \"created_at\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'",
+  "UPDATE \"access_records\" SET \"updated_at\" = '2026-01-01T00:00:00.000Z' WHERE \"updated_at\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'",
+  "UPDATE \"search_config\" SET \"updated_at\" = '2026-01-01T00:00:00.000Z' WHERE \"updated_at\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'",
+  "UPDATE \"site_settings\" SET \"updated_at\" = '2026-01-01T00:00:00.000Z' WHERE \"updated_at\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'",
+  "UPDATE \"users\" SET \"created_at\" = '2026-01-01T00:00:00.000Z' WHERE \"created_at\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'"
+ ],
+ "transcripts": [
+  {
+   "name": "apiKeys: save, list ordering, lookups",
+   "setup": [],
+   "steps": [
+    {
+     "call": "apiKeys.save",
+     "args": [
+      {
+       "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "id": "key-a",
+       "userId": 1,
+       "name": "Alpha",
+       "key": "sk-alpha",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "upstreamIds": null,
+       "enabled": true,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.save",
+     "args": [
+      {
+       "serverSecret": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "id": "key-b",
+       "userId": 1,
+       "name": "beta",
+       "key": "sk-beta",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "upstreamIds": [
+        "u2",
+        "u1"
+       ],
+       "enabled": true,
+       "deletedAt": null,
+       "dumpRetentionSeconds": 3600,
+       "lastUsedAt": "2026-01-03T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.save",
+     "args": [
+      {
+       "serverSecret": "cececececececececececececececececececececececececececececececece",
+       "id": "key-c",
+       "userId": 1,
+       "name": "Beta",
+       "key": "sk-gamma",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "upstreamIds": null,
+       "enabled": false,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.save",
+     "args": [
+      {
+       "serverSecret": "cfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcf",
+       "id": "key-d",
+       "userId": 7,
+       "name": "alpha",
+       "key": "sk-delta",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "upstreamIds": null,
+       "enabled": true,
+       "deletedAt": "2026-01-02T00:00:00.000Z",
+       "dumpRetentionSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.list",
+     "args": [],
+     "at": 1767323045678,
+     "result": [
+      {
+       "id": "key-a",
+       "userId": 1,
+       "name": "Alpha",
+       "key": "sk-alpha",
+       "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": null,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      },
+      {
+       "id": "key-b",
+       "userId": 1,
+       "name": "beta",
+       "key": "sk-beta",
+       "serverSecret": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "lastUsedAt": "2026-01-03T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": [
+        "u2",
+        "u1"
+       ],
+       "deletedAt": null,
+       "dumpRetentionSeconds": 3600
+      },
+      {
+       "id": "key-c",
+       "userId": 1,
+       "name": "Beta",
+       "key": "sk-gamma",
+       "serverSecret": "cececececececececececececececececececececececececececececececece",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": false,
+       "upstreamIds": null,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ]
+    },
+    {
+     "call": "apiKeys.listIncludingDeleted",
+     "args": [],
+     "at": 1767323045678,
+     "result": [
+      {
+       "id": "key-d",
+       "userId": 7,
+       "name": "alpha",
+       "key": "sk-delta",
+       "serverSecret": "cfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcf",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": null,
+       "deletedAt": "2026-01-02T00:00:00.000Z",
+       "dumpRetentionSeconds": null
+      },
+      {
+       "id": "key-a",
+       "userId": 1,
+       "name": "Alpha",
+       "key": "sk-alpha",
+       "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": null,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      },
+      {
+       "id": "key-b",
+       "userId": 1,
+       "name": "beta",
+       "key": "sk-beta",
+       "serverSecret": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "lastUsedAt": "2026-01-03T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": [
+        "u2",
+        "u1"
+       ],
+       "deletedAt": null,
+       "dumpRetentionSeconds": 3600
+      },
+      {
+       "id": "key-c",
+       "userId": 1,
+       "name": "Beta",
+       "key": "sk-gamma",
+       "serverSecret": "cececececececececececececececececececececececececececececececece",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": false,
+       "upstreamIds": null,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ]
+    },
+    {
+     "call": "apiKeys.listByUserId",
+     "args": [
+      1
+     ],
+     "at": 1767323045678,
+     "result": [
+      {
+       "id": "key-a",
+       "userId": 1,
+       "name": "Alpha",
+       "key": "sk-alpha",
+       "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": null,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      },
+      {
+       "id": "key-b",
+       "userId": 1,
+       "name": "beta",
+       "key": "sk-beta",
+       "serverSecret": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "lastUsedAt": "2026-01-03T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": [
+        "u2",
+        "u1"
+       ],
+       "deletedAt": null,
+       "dumpRetentionSeconds": 3600
+      },
+      {
+       "id": "key-c",
+       "userId": 1,
+       "name": "Beta",
+       "key": "sk-gamma",
+       "serverSecret": "cececececececececececececececececececececececececececececececece",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": false,
+       "upstreamIds": null,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ]
+    },
+    {
+     "call": "apiKeys.listByUserIdIncludingDeleted",
+     "args": [
+      7
+     ],
+     "at": 1767323045678,
+     "result": [
+      {
+       "id": "key-d",
+       "userId": 7,
+       "name": "alpha",
+       "key": "sk-delta",
+       "serverSecret": "cfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcf",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": null,
+       "deletedAt": "2026-01-02T00:00:00.000Z",
+       "dumpRetentionSeconds": null
+      }
+     ]
+    },
+    {
+     "call": "apiKeys.findByRawKey",
+     "args": [
+      "sk-beta"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "key-b",
+      "userId": 1,
+      "name": "beta",
+      "key": "sk-beta",
+      "serverSecret": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "lastUsedAt": "2026-01-03T00:00:00.000Z",
+      "enabled": true,
+      "upstreamIds": [
+       "u2",
+       "u1"
+      ],
+      "deletedAt": null,
+      "dumpRetentionSeconds": 3600
+     }
+    },
+    {
+     "call": "apiKeys.findByRawKey",
+     "args": [
+      "sk-delta"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.getById",
+     "args": [
+      "key-a"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "key-a",
+      "userId": 1,
+      "name": "Alpha",
+      "key": "sk-alpha",
+      "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "enabled": true,
+      "upstreamIds": null,
+      "deletedAt": null,
+      "dumpRetentionSeconds": null
+     }
+    },
+    {
+     "call": "apiKeys.getById",
+     "args": [
+      "missing"
+     ],
+     "at": 1767323045678,
+     "result": null
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "api_keys": [
+     [
+      "'key-a'",
+      "1",
+      "'Alpha'",
+      "'sk-alpha'",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'"
+     ],
+     [
+      "'key-b'",
+      "1",
+      "'beta'",
+      "'sk-beta'",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-03T00:00:00.000Z'",
+      "'[\"u2\",\"u1\"]'",
+      "NULL",
+      "3600",
+      "'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd'"
+     ],
+     [
+      "'key-c'",
+      "1",
+      "'Beta'",
+      "'sk-gamma'",
+      "0",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'cececececececececececececececececececececececececececececececece'"
+     ],
+     [
+      "'key-d'",
+      "7",
+      "'alpha'",
+      "'sk-delta'",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "NULL",
+      "'2026-01-02T00:00:00.000Z'",
+      "NULL",
+      "'cfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcf'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "apiKeys: update patches, soft delete, last used",
+   "setup": [],
+   "steps": [
+    {
+     "call": "apiKeys.save",
+     "args": [
+      {
+       "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "id": "key-a",
+       "userId": 1,
+       "name": "Alpha",
+       "key": "sk-alpha",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "upstreamIds": null,
+       "enabled": true,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.save",
+     "args": [
+      {
+       "serverSecret": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "id": "key-b",
+       "userId": 3,
+       "name": "Alpha",
+       "key": "sk-b",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "upstreamIds": null,
+       "enabled": true,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.update",
+     "args": [
+      "key-a",
+      {
+       "name": "Renamed"
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "key-a",
+      "userId": 1,
+      "name": "Renamed",
+      "key": "sk-alpha",
+      "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "enabled": true,
+      "upstreamIds": null,
+      "deletedAt": null,
+      "dumpRetentionSeconds": null
+     }
+    },
+    {
+     "call": "apiKeys.update",
+     "args": [
+      "key-a",
+      {
+       "enabled": false,
+       "upstreamIds": [
+        "x"
+       ]
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "key-a",
+      "userId": 1,
+      "name": "Renamed",
+      "key": "sk-alpha",
+      "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "enabled": false,
+      "upstreamIds": [
+       "x"
+      ],
+      "deletedAt": null,
+      "dumpRetentionSeconds": null
+     }
+    },
+    {
+     "call": "apiKeys.update",
+     "args": [
+      "key-a",
+      {
+       "upstreamIds": null,
+       "dumpRetentionSeconds": 60,
+       "key": "sk-new"
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "key-a",
+      "userId": 1,
+      "name": "Renamed",
+      "key": "sk-new",
+      "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "enabled": false,
+      "upstreamIds": null,
+      "deletedAt": null,
+      "dumpRetentionSeconds": 60
+     }
+    },
+    {
+     "call": "apiKeys.update",
+     "args": [
+      "key-a",
+      {}
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "key-a",
+      "userId": 1,
+      "name": "Renamed",
+      "key": "sk-new",
+      "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "enabled": false,
+      "upstreamIds": null,
+      "deletedAt": null,
+      "dumpRetentionSeconds": 60
+     }
+    },
+    {
+     "call": "apiKeys.update",
+     "args": [
+      "missing",
+      {
+       "name": "x"
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.setLastUsedAt",
+     "args": [
+      "key-a",
+      "2026-02-01T00:00:00.000Z"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.softDelete",
+     "args": [
+      "key-a"
+     ],
+     "at": 1772600767890,
+     "result": true
+    },
+    {
+     "call": "apiKeys.softDelete",
+     "args": [
+      "key-a"
+     ],
+     "at": 1772600767890,
+     "result": false
+    },
+    {
+     "call": "apiKeys.update",
+     "args": [
+      "key-a",
+      {
+       "name": "gone"
+      }
+     ],
+     "at": 1772600767890,
+     "result": null
+    },
+    {
+     "call": "apiKeys.softDeleteByUserId",
+     "args": [
+      3
+     ],
+     "at": 1772600767890,
+     "result": 1
+    },
+    {
+     "call": "apiKeys.softDeleteByUserId",
+     "args": [
+      3
+     ],
+     "at": 1772600767890,
+     "result": 0
+    },
+    {
+     "call": "apiKeys.listIncludingDeleted",
+     "args": [],
+     "at": 1772600767890,
+     "result": [
+      {
+       "id": "key-b",
+       "userId": 3,
+       "name": "Alpha",
+       "key": "sk-b",
+       "serverSecret": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "enabled": true,
+       "upstreamIds": null,
+       "deletedAt": "2026-03-04T05:06:07.890Z",
+       "dumpRetentionSeconds": null
+      },
+      {
+       "id": "key-a",
+       "userId": 1,
+       "name": "Renamed",
+       "key": "sk-new",
+       "serverSecret": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "lastUsedAt": "2026-02-01T00:00:00.000Z",
+       "enabled": false,
+       "upstreamIds": null,
+       "deletedAt": "2026-03-04T05:06:07.890Z",
+       "dumpRetentionSeconds": 60
+      }
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "api_keys": [
+     [
+      "'key-a'",
+      "1",
+      "'Renamed'",
+      "'sk-new'",
+      "0",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-02-01T00:00:00.000Z'",
+      "NULL",
+      "'2026-03-04T05:06:07.890Z'",
+      "60",
+      "'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'"
+     ],
+     [
+      "'key-b'",
+      "3",
+      "'Alpha'",
+      "'sk-b'",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "NULL",
+      "'2026-03-04T05:06:07.890Z'",
+      "NULL",
+      "'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "apiKeys: constraint and stored-data errors",
+   "setup": [
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, upstream_ids) VALUES ('bad-json', 1, 'x', 'sk-x', '2026', '0101010101010101010101010101010101010101010101010101010101010101', '[1,')",
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, upstream_ids) VALUES ('bad-shape', 1, 'y', 'sk-y', '2026', '0202020202020202020202020202020202020202020202020202020202020202', '{\"a\":1}')",
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, upstream_ids) VALUES ('bad-entry', 1, 'z', 'sk-z', '2026', '0303030303030303030303030303030303030303030303030303030303030303', '[\"a\",2]')"
+   ],
+   "steps": [
+    {
+     "call": "apiKeys.getById",
+     "args": [
+      "bad-shape"
+     ],
+     "at": 1767323045678,
+     "error": "upstream_ids is not an array for api_keys.id=bad-shape"
+    },
+    {
+     "call": "apiKeys.getById",
+     "args": [
+      "bad-entry"
+     ],
+     "at": 1767323045678,
+     "error": "upstream_ids contains non-string entries for api_keys.id=bad-entry"
+    },
+    {
+     "call": "apiKeys.save",
+     "args": [
+      {
+       "serverSecret": "9898989898989898989898989898989898989898989898989898989898989898",
+       "id": "dup",
+       "userId": 1,
+       "name": "Alpha",
+       "key": "sk-x",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "upstreamIds": null,
+       "enabled": true,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "error": "UNIQUE constraint failed: api_keys.key"
+    },
+    {
+     "call": "apiKeys.save",
+     "args": [
+      {
+       "serverSecret": "ABC",
+       "id": "bad-secret",
+       "userId": 1,
+       "name": "Alpha",
+       "key": "sk-q",
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "upstreamIds": null,
+       "enabled": true,
+       "deletedAt": null,
+       "dumpRetentionSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "error": "CHECK constraint failed: length(server_secret) = 64 AND server_secret NOT GLOB '*[^0-9a-f]*'"
+    },
+    {
+     "call": "apiKeys.deleteAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "apiKeys.list",
+     "args": [],
+     "at": 1767323045678,
+     "result": []
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "users: create, save, lookups, soft delete",
+   "setup": [],
+   "steps": [
+    {
+     "call": "users.list",
+     "args": [],
+     "at": 1767323045678,
+     "result": [
+      {
+       "id": 1,
+       "username": "admin",
+       "passwordHash": null,
+       "isAdmin": true,
+       "enabled": true,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": false
+      }
+     ]
+    },
+    {
+     "call": "users.createNewUser",
+     "args": [
+      {
+       "username": "carol",
+       "passwordHash": null,
+       "isAdmin": false,
+       "createdAt": "2026-01-05T00:00:00.000Z",
+       "deletedAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "username": "carol",
+      "passwordHash": null,
+      "isAdmin": false,
+      "createdAt": "2026-01-05T00:00:00.000Z",
+      "deletedAt": null,
+      "enabled": true,
+      "id": 2
+     }
+    },
+    {
+     "call": "users.createNewUser",
+     "args": [
+      {
+       "username": "dave",
+       "passwordHash": "h",
+       "isAdmin": true,
+       "enabled": false,
+       "createdAt": "2026-01-05T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": true
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "username": "dave",
+      "passwordHash": "h",
+      "isAdmin": true,
+      "enabled": false,
+      "createdAt": "2026-01-05T00:00:00.000Z",
+      "deletedAt": null,
+      "passwordChangeRequired": true,
+      "id": 3
+     }
+    },
+    {
+     "call": "users.save",
+     "args": [
+      {
+       "id": 10,
+       "username": "bob",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "users.save",
+     "args": [
+      {
+       "id": 10,
+       "username": "Bobby",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null,
+       "enabled": false,
+       "passwordChangeRequired": true
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "users.findByUsername",
+     "args": [
+      "BOBBY"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 10,
+      "username": "Bobby",
+      "passwordHash": "hash-b",
+      "isAdmin": false,
+      "enabled": false,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "deletedAt": null,
+      "passwordChangeRequired": true
+     }
+    },
+    {
+     "call": "users.getById",
+     "args": [
+      10
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 10,
+      "username": "Bobby",
+      "passwordHash": "hash-b",
+      "isAdmin": false,
+      "enabled": false,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "deletedAt": null,
+      "passwordChangeRequired": true
+     }
+    },
+    {
+     "call": "users.getById",
+     "args": [
+      99
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "users.save",
+     "args": [
+      {
+       "id": 11,
+       "username": "bobby",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "error": "UNIQUE constraint failed: users.username"
+    },
+    {
+     "call": "users.softDelete",
+     "args": [
+      10
+     ],
+     "at": 1775001600000,
+     "result": true
+    },
+    {
+     "call": "users.softDelete",
+     "args": [
+      10
+     ],
+     "at": 1775001600000,
+     "result": false
+    },
+    {
+     "call": "users.save",
+     "args": [
+      {
+       "id": 11,
+       "username": "bobby",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null
+      }
+     ],
+     "at": 1775001600000,
+     "result": null
+    },
+    {
+     "call": "users.list",
+     "args": [],
+     "at": 1775001600000,
+     "result": [
+      {
+       "id": 1,
+       "username": "admin",
+       "passwordHash": null,
+       "isAdmin": true,
+       "enabled": true,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": false
+      },
+      {
+       "id": 2,
+       "username": "carol",
+       "passwordHash": null,
+       "isAdmin": false,
+       "enabled": true,
+       "createdAt": "2026-01-05T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": false
+      },
+      {
+       "id": 3,
+       "username": "dave",
+       "passwordHash": "h",
+       "isAdmin": true,
+       "enabled": false,
+       "createdAt": "2026-01-05T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": true
+      },
+      {
+       "id": 11,
+       "username": "bobby",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "enabled": true,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": false
+      }
+     ]
+    },
+    {
+     "call": "users.listIncludingDeleted",
+     "args": [],
+     "at": 1775001600000,
+     "result": [
+      {
+       "id": 1,
+       "username": "admin",
+       "passwordHash": null,
+       "isAdmin": true,
+       "enabled": true,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": false
+      },
+      {
+       "id": 2,
+       "username": "carol",
+       "passwordHash": null,
+       "isAdmin": false,
+       "enabled": true,
+       "createdAt": "2026-01-05T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": false
+      },
+      {
+       "id": 3,
+       "username": "dave",
+       "passwordHash": "h",
+       "isAdmin": true,
+       "enabled": false,
+       "createdAt": "2026-01-05T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": true
+      },
+      {
+       "id": 10,
+       "username": "Bobby",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "enabled": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": "2026-04-01T00:00:00.000Z",
+       "passwordChangeRequired": true
+      },
+      {
+       "id": 11,
+       "username": "bobby",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "enabled": true,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null,
+       "passwordChangeRequired": false
+      }
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "10",
+      "'Bobby'",
+      "'hash-b'",
+      "0",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-04-01T00:00:00.000Z'",
+      "1",
+      "0"
+     ],
+     [
+      "11",
+      "'bobby'",
+      "'hash-b'",
+      "0",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "2",
+      "'carol'",
+      "NULL",
+      "0",
+      "'2026-01-05T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "3",
+      "'dave'",
+      "'h'",
+      "1",
+      "'2026-01-05T00:00:00.000Z'",
+      "NULL",
+      "1",
+      "0"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "groups: create, members, restore, delete",
+   "setup": [],
+   "steps": [
+    {
+     "call": "users.save",
+     "args": [
+      {
+       "id": 2,
+       "username": "bob",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "users.save",
+     "args": [
+      {
+       "id": 3,
+       "username": "eve",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "groups.create",
+     "args": [
+      "Ops",
+      10
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 1,
+      "name": "Ops",
+      "hue": 10,
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "deletedAt": null
+     }
+    },
+    {
+     "call": "groups.create",
+     "args": [
+      "Dev",
+      200
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 2,
+      "name": "Dev",
+      "hue": 200,
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "deletedAt": null
+     }
+    },
+    {
+     "call": "groups.create",
+     "args": [
+      "ops",
+      20
+     ],
+     "at": 1767323045678,
+     "error": "UNIQUE constraint failed: groups.name"
+    },
+    {
+     "call": "groups.create",
+     "args": [
+      "Bad hue",
+      360
+     ],
+     "at": 1767323045678,
+     "error": "CHECK constraint failed: hue >= 0 AND hue < 360"
+    },
+    {
+     "call": "groups.findByName",
+     "args": [
+      "OPS"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 1,
+      "name": "Ops",
+      "hue": 10,
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "deletedAt": null
+     }
+    },
+    {
+     "call": "groups.setMember",
+     "args": [
+      1,
+      2,
+      true
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "groups.setMember",
+     "args": [
+      1,
+      3,
+      true
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "groups.setMember",
+     "args": [
+      1,
+      99,
+      true
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "groups.setMember",
+     "args": [
+      2,
+      2,
+      true
+     ],
+     "at": 1767398400000,
+     "result": null
+    },
+    {
+     "call": "groups.listMemberships",
+     "args": [],
+     "at": 1767398400000,
+     "result": [
+      [
+       1,
+       [
+        2,
+        3
+       ]
+      ],
+      [
+       2,
+       [
+        2
+       ]
+      ]
+     ]
+    },
+    {
+     "call": "groups.listMemberIds",
+     "args": [
+      1
+     ],
+     "at": 1767398400000,
+     "result": [
+      2,
+      3
+     ]
+    },
+    {
+     "call": "groups.listIdsByUserId",
+     "args": [
+      2
+     ],
+     "at": 1767398400000,
+     "result": [
+      1,
+      2
+     ]
+    },
+    {
+     "call": "groups.listIdsByUserIds",
+     "args": [
+      [
+       3,
+       2,
+       2,
+       50
+      ]
+     ],
+     "at": 1767398400000,
+     "result": [
+      [
+       3,
+       [
+        1
+       ]
+      ],
+      [
+       2,
+       [
+        1,
+        2
+       ]
+      ],
+      [
+       50,
+       []
+      ]
+     ]
+    },
+    {
+     "call": "groups.listIdsByUserIds",
+     "args": [
+      []
+     ],
+     "at": 1767398400000,
+     "result": []
+    },
+    {
+     "call": "groups.replaceUserGroups",
+     "args": [
+      2,
+      [
+       2
+      ]
+     ],
+     "at": 1767398400000,
+     "result": null
+    },
+    {
+     "call": "groups.replaceMembers",
+     "args": [
+      1,
+      [
+       3,
+       2,
+       3
+      ]
+     ],
+     "at": 1767398400000,
+     "result": null
+    },
+    {
+     "call": "users.save",
+     "args": [
+      {
+       "id": 3,
+       "username": "eve",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null
+      },
+      [
+       2,
+       1,
+       2
+      ]
+     ],
+     "at": 1767398400000,
+     "result": null
+    },
+    {
+     "call": "groups.setMember",
+     "args": [
+      1,
+      3,
+      false
+     ],
+     "at": 1767398400000,
+     "result": null
+    },
+    {
+     "call": "groups.save",
+     "args": [
+      {
+       "id": 2,
+       "name": "Devs",
+       "hue": 0,
+       "createdAt": "2025-12-31T00:00:00.000Z",
+       "deletedAt": null
+      }
+     ],
+     "at": 1767398400000,
+     "result": null
+    },
+    {
+     "call": "groups.restore",
+     "args": [
+      [
+       {
+        "id": 1,
+        "name": "Devs",
+        "hue": 5,
+        "createdAt": "2025-01-01T00:00:00.000Z",
+        "deletedAt": null,
+        "memberIds": [
+         2
+        ]
+       },
+       {
+        "id": 2,
+        "name": "Ops",
+        "hue": 6,
+        "createdAt": "2025-01-01T00:00:00.000Z",
+        "deletedAt": null,
+        "memberIds": [
+         3,
+         2
+        ]
+       }
+      ]
+     ],
+     "at": 1767398400000,
+     "result": null
+    },
+    {
+     "call": "groups.restore",
+     "args": [
+      []
+     ],
+     "at": 1767398400000,
+     "result": null
+    },
+    {
+     "call": "groups.list",
+     "args": [],
+     "at": 1767398400000,
+     "result": [
+      {
+       "id": 1,
+       "name": "Devs",
+       "hue": 5,
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "deletedAt": null
+      },
+      {
+       "id": 2,
+       "name": "Ops",
+       "hue": 6,
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "deletedAt": null
+      }
+     ]
+    },
+    {
+     "call": "groups.softDelete",
+     "args": [
+      1
+     ],
+     "at": 1777593600000,
+     "result": true
+    },
+    {
+     "call": "groups.softDelete",
+     "args": [
+      1
+     ],
+     "at": 1777593600000,
+     "result": false
+    },
+    {
+     "call": "groups.getById",
+     "args": [
+      1
+     ],
+     "at": 1777593600000,
+     "result": null
+    },
+    {
+     "call": "groups.listIncludingDeleted",
+     "args": [],
+     "at": 1777593600000,
+     "result": [
+      {
+       "id": 1,
+       "name": "Devs",
+       "hue": 5,
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "deletedAt": "2026-05-01T00:00:00.000Z"
+      },
+      {
+       "id": 2,
+       "name": "Ops",
+       "hue": 6,
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "deletedAt": null
+      }
+     ]
+    },
+    {
+     "call": "groups.deleteMembershipsByUserId",
+     "args": [
+      3
+     ],
+     "at": 1777593600000,
+     "result": 1
+    },
+    {
+     "call": "groups.listMemberships",
+     "args": [],
+     "at": 1777593600000,
+     "result": [
+      [
+       2,
+       [
+        2
+       ]
+      ]
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "group_members": [
+     [
+      "2",
+      "2",
+      "'2026-01-03T00:00:00.000Z'"
+     ]
+    ],
+    "groups": [
+     [
+      "1",
+      "'Devs'",
+      "5",
+      "'2026-01-02T03:04:05.678Z'",
+      "'2026-05-01T00:00:00.000Z'"
+     ],
+     [
+      "2",
+      "'Ops'",
+      "6",
+      "'2026-01-02T03:04:05.678Z'",
+      "NULL"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "2",
+      "'bob'",
+      "'hash-b'",
+      "0",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "3",
+      "'eve'",
+      "'hash-b'",
+      "0",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "groups: restore rolls back as a whole",
+   "setup": [],
+   "steps": [
+    {
+     "call": "groups.create",
+     "args": [
+      "A",
+      1
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 1,
+      "name": "A",
+      "hue": 1,
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "deletedAt": null
+     }
+    },
+    {
+     "call": "groups.create",
+     "args": [
+      "B",
+      2
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 2,
+      "name": "B",
+      "hue": 2,
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "deletedAt": null
+     }
+    },
+    {
+     "call": "groups.create",
+     "args": [
+      "C",
+      3
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 3,
+      "name": "C",
+      "hue": 3,
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "deletedAt": null
+     }
+    },
+    {
+     "call": "groups.restore",
+     "args": [
+      [
+       {
+        "id": 1,
+        "name": "X",
+        "hue": 9,
+        "createdAt": "2025-01-01T00:00:00.000Z",
+        "deletedAt": null,
+        "memberIds": []
+       },
+       {
+        "id": 4,
+        "name": "c",
+        "hue": 9,
+        "createdAt": "2025-01-01T00:00:00.000Z",
+        "deletedAt": null,
+        "memberIds": []
+       }
+      ]
+     ],
+     "at": 1780272000000,
+     "error": "UNIQUE constraint failed: groups.name"
+    },
+    {
+     "call": "groups.listIncludingDeleted",
+     "args": [],
+     "at": 1780272000000,
+     "result": [
+      {
+       "id": 1,
+       "name": "A",
+       "hue": 1,
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "deletedAt": null
+      },
+      {
+       "id": 2,
+       "name": "B",
+       "hue": 2,
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "deletedAt": null
+      },
+      {
+       "id": 3,
+       "name": "C",
+       "hue": 3,
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "deletedAt": null
+      }
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "groups": [
+     [
+      "1",
+      "'A'",
+      "1",
+      "'2026-01-02T03:04:05.678Z'",
+      "NULL"
+     ],
+     [
+      "2",
+      "'B'",
+      "2",
+      "'2026-01-02T03:04:05.678Z'",
+      "NULL"
+     ],
+     [
+      "3",
+      "'C'",
+      "3",
+      "'2026-01-02T03:04:05.678Z'",
+      "NULL"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "groups: deleteAll",
+   "setup": [],
+   "steps": [
+    {
+     "call": "users.save",
+     "args": [
+      {
+       "id": 2,
+       "username": "bob",
+       "passwordHash": "hash-b",
+       "isAdmin": false,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "deletedAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "groups.create",
+     "args": [
+      "A",
+      1
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 1,
+      "name": "A",
+      "hue": 1,
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "deletedAt": null
+     }
+    },
+    {
+     "call": "groups.setMember",
+     "args": [
+      1,
+      2,
+      true
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "groups.deleteAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "groups.listIncludingDeleted",
+     "args": [],
+     "at": 1767323045678,
+     "result": []
+    },
+    {
+     "call": "users.deleteAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": null
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ]
+   }
+  }
+ ]
+}

@@ -36,6 +36,15 @@ impl SqlDatabase {
         })
     }
 
+    /// The connection itself, for synchronous single-owner use (tests and
+    /// offline tools). Fails while a clone of this handle is alive.
+    pub fn into_connection(self) -> Connection {
+        Arc::try_unwrap(self.conn)
+            .expect("no other handle to the SQLite connection")
+            .into_inner()
+            .expect("SQLite connection mutex poisoned")
+    }
+
     /// Runs `f` with exclusive access to the connection on the blocking pool.
     pub async fn call<T, F>(&self, f: F) -> anyhow::Result<T>
     where
@@ -62,5 +71,7 @@ fn configure(conn: &Connection) -> anyhow::Result<()> {
         .context("disable DQS for DDL")?;
     conn.execute_batch("PRAGMA foreign_keys = ON")
         .context("enable foreign keys")?;
+    // The Node adapter keeps an LRU of 256 compiled statements.
+    conn.set_prepared_statement_cache_capacity(256);
     Ok(())
 }

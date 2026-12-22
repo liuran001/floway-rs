@@ -1,9 +1,14 @@
 //! Persistence layer. Mirrors `gateway/repo` in the Floway TypeScript tree.
 
+pub mod api_keys;
+pub mod ctx;
 pub mod database;
 pub mod migrations;
 pub mod server_secret;
+pub mod time;
+pub mod users;
 
+pub use ctx::{Ctx, Repo, RepoEnv, SystemRepoEnv};
 pub use database::SqlDatabase;
 pub use migrations::{MigrationSource, apply_migrations, embedded_migration_names};
 
