@@ -4,9 +4,14 @@
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::api_keys::{ApiKey, ApiKeyUpdate};
 use floway_gateway_repo::model_aliases::ModelAliasRecord;
+use floway_gateway_repo::monitoring::{
+    OverviewBucket, OverviewBucketId, PerformanceOverviewQuery, PerformanceSliceQuery, UsageOverviewQuery,
+};
 use floway_gateway_repo::proxies::{ProxyDialBackoffPolicy, ProxyPatch};
 use floway_gateway_repo::upstreams::{StoredUpstreamRecord, UpstreamCatalogFilter, UpstreamReplaceInput};
+use floway_gateway_repo::usage::WebSearchUsageFilter;
 use floway_gateway_repo::users::{Group, GroupWithMembers, NewUser, User};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::{arg, opt_arg, out};
@@ -88,6 +93,77 @@ fn save_state(ctx: Ctx<'_>, a: &[Value]) -> anyhow::Result<Value> {
         Ok(Value::Object(next))
     })?;
     Ok(Value::Array(seen))
+}
+
+/// Field `name` of an options object.
+fn field<T: DeserializeOwned>(options: &Value, name: &str) -> T {
+    arg(&[options.get(name).cloned().unwrap_or(Value::Null)], 0)
+}
+
+fn overview_bucket(options: &Value) -> OverviewBucket {
+    let bucket = &options["bucket"];
+    if bucket == "all" {
+        OverviewBucket::All
+    } else if bucket.get("calendar").is_some() {
+        OverviewBucket::Calendar {
+            calendar: field(bucket, "calendar"),
+            timezone_offset_minutes: field(bucket, "timezoneOffsetMinutes"),
+        }
+    } else {
+        OverviewBucket::Grid {
+            origin: field(bucket, "origin"),
+            hours: field(bucket, "hours"),
+        }
+    }
+}
+
+fn usage_overview(ctx: Ctx<'_>, o: &Value) -> anyhow::Result<Value> {
+    out(ctx.usage().query_overview(&UsageOverviewQuery {
+        actor_user_id: field(o, "actorUserId"),
+        is_admin: field(o, "isAdmin"),
+        visible_user_ids: field(o, "visibleUserIds"),
+        visible_upstreams: field(o, "visibleUpstreams"),
+        start: field(o, "start"),
+        end: field(o, "end"),
+        owned_keys_only: field(o, "ownedKeysOnly"),
+        filters: field(o, "filters"),
+        bucket: overview_bucket(o),
+        hourly_buckets: field::<Vec<OverviewBucketId>>(o, "hourlyBuckets"),
+    })?)
+}
+
+/// See `$performanceOverview` in `scripts/golden/repo.mts`.
+fn performance_overview(ctx: Ctx<'_>, o: &Value) -> anyhow::Result<Value> {
+    let prefix: usize = field(o, "bucketPrefix");
+    out(ctx.performance().query_overview(&PerformanceOverviewQuery {
+        actor_user_id: field(o, "actorUserId"),
+        is_admin: field(o, "isAdmin"),
+        visible_user_ids: field(o, "visibleUserIds"),
+        visible_upstreams: field(o, "visibleUpstreams"),
+        start: field(o, "start"),
+        end: field(o, "end"),
+        group_by: field(o, "groupBy"),
+        filters: field(o, "filters"),
+        bucket_for_hour: |hour: &str| Ok(hour[..prefix].to_owned()),
+    })?)
+}
+
+fn performance_slices(ctx: Ctx<'_>, o: &Value) -> anyhow::Result<Value> {
+    out(ctx.performance().query_slices(&PerformanceSliceQuery {
+        actor_user_id: field(o, "actorUserId"),
+        is_admin: field(o, "isAdmin"),
+        visible_user_ids: field(o, "visibleUserIds"),
+        visible_upstreams: field(o, "visibleUpstreams"),
+        start: field(o, "start"),
+        end: field(o, "end"),
+        filters: field(o, "filters"),
+        dimension: field(o, "dimension"),
+        owned_keys_only: field(o, "ownedKeysOnly"),
+        bucket: overview_bucket(o),
+        hourly_buckets: field(o, "hourlyBuckets"),
+        include_totals: field(o, "includeTotals"),
+        include_facets: field(o, "includeFacets"),
+    })?)
 }
 
 /// `{ $version: id }` stands for that upstream's current row version.
@@ -386,6 +462,48 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, args: &[Value]) -> anyhow::Result<Valu
                 .upstream_metrics()
                 .query(&arg::<String>(a, 0), arg(a, 1), arg(a, 2), arg(a, 3))?)
         }
+
+        "usage.record" => out(ctx.usage().record(&arg(a, 0))?),
+        "usage.set" => out(ctx.usage().set(&arg(a, 0))?),
+        "usage.listAll" => out(ctx.usage().list_all()?),
+        "usage.deleteAll" => out(ctx.usage().delete_all()?),
+        "usage.query" => out(ctx.usage().query(
+            field::<Option<Vec<String>>>(&a[0], "keyIds").as_deref(),
+            &field::<String>(&a[0], "start"),
+            &field::<String>(&a[0], "end"),
+        )?),
+        "usage.queryOverview" => usage_overview(ctx, &a[0]),
+
+        "webSearchUsage.record" => out(ctx.web_search_usage().record(&arg(a, 0))?),
+        "webSearchUsage.set" => out(ctx.web_search_usage().set(&arg(a, 0))?),
+        "webSearchUsage.listAll" => out(ctx.web_search_usage().list_all()?),
+        "webSearchUsage.deleteAll" => out(ctx.web_search_usage().delete_all()?),
+        "webSearchUsage.query" => out(ctx.web_search_usage().query(
+            &WebSearchUsageFilter {
+                backend: field(&a[0], "backend"),
+                key_id: field(&a[0], "keyId"),
+                action: field(&a[0], "action"),
+            },
+            &field::<String>(&a[0], "start"),
+            &field::<String>(&a[0], "end"),
+        )?),
+
+        "performance.recordSample" => out(ctx.performance().record_sample(&arg(a, 0))?),
+        "performance.recordZeroOutputError" => out(ctx.performance().record_zero_output_error(&arg(a, 0))?),
+        "performance.recordNeutral" => out(ctx.performance().record_neutral(&arg(a, 0))?),
+        "performance.listAll" => out(ctx.performance().list_all()?),
+        "performance.set" => out(ctx.performance().set(&arg(a, 0))?),
+        "performance.deleteAll" => out(ctx.performance().delete_all()?),
+        "performance.querySlices" => performance_slices(ctx, &a[0]),
+        "$performanceOverview" => performance_overview(ctx, &a[0]),
+
+        "requestLogs.insert" => out(ctx.request_logs().insert(&arg(a, 0))?),
+        "requestLogs.list" => out(ctx.request_logs().list(&arg(a, 0))?),
+        "requestLogs.getById" => out(ctx.request_logs().get_by_id(&arg::<String>(a, 0), arg(a, 1))?),
+        "requestLogs.stats" => out(ctx.request_logs().stats(&arg(a, 0), arg(a, 1))?),
+        "requestLogs.deleteBeforeBatch" => out(ctx.request_logs().delete_before_batch(arg(a, 0), arg(a, 1))?),
+        "requestLogs.countBefore" => out(ctx.request_logs().count_before(arg(a, 0))?),
+        "requestLogs.deleteAll" => out(ctx.request_logs().delete_all()?),
 
         "modelAliases.deleteAll" => out(ctx.model_aliases().delete_all()?),
 

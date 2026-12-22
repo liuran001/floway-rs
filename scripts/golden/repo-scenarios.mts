@@ -3,6 +3,8 @@
 // port. A step names `<domain>.<method>` on SqlRepo; `args` are JSON values
 // passed positionally; `at` moves the frozen clock (epoch ms) before the call.
 
+import { monitoringScenarios } from './repo-monitoring-scenarios.mts';
+
 export interface Step {
   call: string;
   args?: unknown[];
@@ -902,4 +904,5 @@ export const scenarios: Scenario[] = [
       { call: 'upstreamMetrics.listAll' },
     ],
   },
+  ...monitoringScenarios,
 ];

@@ -11,6 +11,7 @@ anyhow.workspace = true
 floway-gateway-access-control.workspace = true
 floway-gateway-agent-setup.workspace = true
 floway-gateway-contracts.workspace = true
+floway-pricing.workspace = true
 floway-json.workspace = true
 floway-upstream-shared.workspace = true
 hkdf.workspace = true

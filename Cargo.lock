@@ -757,6 +757,7 @@ dependencies = [
  "floway-gateway-agent-setup",
  "floway-gateway-contracts",
  "floway-json",
+ "floway-pricing",
  "floway-upstream-shared",
  "hkdf",
  "rand",

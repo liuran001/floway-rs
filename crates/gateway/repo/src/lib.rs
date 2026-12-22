@@ -8,11 +8,15 @@ pub mod ctx;
 pub mod database;
 pub mod migrations;
 pub mod model_aliases;
+pub mod monitoring;
+pub mod performance;
 pub mod proxies;
+pub mod request_logs;
 pub mod server_secret;
 pub mod settings;
 pub mod time;
 pub mod upstreams;
+pub mod usage;
 pub mod users;
 
 pub use ctx::{Ctx, Repo, RepoEnv, RepoState, SystemRepoEnv};

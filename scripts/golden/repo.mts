@@ -174,6 +174,10 @@ const special: Record<string, (db: SqlDb, repo: Any, ...args: any[]) => Promise<
     });
     return seen;
   },
+  // `performance.queryOverview` with buckets keyed by the first `bucketPrefix`
+  // characters of the hour.
+  $performanceOverview: (_db, repo, { bucketPrefix, ...opts }: Any) =>
+    repo.performance.queryOverview({ ...opts, bucketForHour: (hour: string) => hour.slice(0, bucketPrefix) }),
 };
 
 // `{ $version: id }` in an argument stands for that upstream's row version.

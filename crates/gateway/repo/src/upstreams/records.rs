@@ -78,14 +78,24 @@ fn decode_typed<T: DeserializeOwned>(raw: &str, what: &str, id: &str) -> anyhow:
 
 /// `parseUpstreamKind`.
 pub(super) fn read_kind(row: &Row<'_>, id: &str) -> anyhow::Result<String> {
-    let kind: String = row.get("kind")?;
+    read_kind_column(row, "kind", id)
+}
+
+/// `parseUpstreamKind` of a joined row's `column`.
+pub(crate) fn read_kind_column(row: &Row<'_>, column: &str, id: &str) -> anyhow::Result<String> {
+    let kind: String = row.get(column)?;
     assert_upstream_kind(&kind).with_context(|| format!("Invalid upstream kind for {id}"))?;
     Ok(kind)
 }
 
 /// `parseUpstreamHue`. The column's INTEGER affinity still admits a float.
 pub(super) fn read_hue(row: &Row<'_>, id: &str) -> anyhow::Result<i64> {
-    let value = match row.get_ref("hue")? {
+    read_hue_column(row, "hue", id)
+}
+
+/// `parseUpstreamHue` of a joined row's `column`.
+pub(crate) fn read_hue_column(row: &Row<'_>, column: &str, id: &str) -> anyhow::Result<i64> {
+    let value = match row.get_ref(column)? {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(hue) => hue.into(),
         ValueRef::Real(hue) => floway_json::js_number(hue),

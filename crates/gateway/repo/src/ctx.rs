@@ -19,10 +19,13 @@ use crate::accounts::{
 use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
 use crate::model_aliases::ModelAliases;
+use crate::performance::Performance;
 use crate::proxies::{Proxies, ProxyBackoffs};
+use crate::request_logs::{RequestLogStatsCache, RequestLogs};
 use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
 use crate::time::iso_string;
 use crate::upstreams::{UpstreamMetrics, UpstreamModels, Upstreams};
+use crate::usage::{Usage, WebSearchUsage};
 use crate::users::{Groups, Users};
 
 /// The clock and the random source the repository reads. Production uses
@@ -54,6 +57,7 @@ impl RepoEnv for SystemRepoEnv {
 #[derive(Debug, Default)]
 pub struct RepoState {
     pub(crate) site_settings: SiteSettingsCache,
+    pub(crate) request_log_stats: RequestLogStatsCache,
 }
 
 /// `SqlRepo`: the database plus the environment its domains read.
@@ -211,6 +215,22 @@ impl<'c> Ctx<'c> {
 
     pub fn upstream_metrics(self) -> UpstreamMetrics<'c> {
         UpstreamMetrics(self)
+    }
+
+    pub fn usage(self) -> Usage<'c> {
+        Usage(self)
+    }
+
+    pub fn web_search_usage(self) -> WebSearchUsage<'c> {
+        WebSearchUsage(self)
+    }
+
+    pub fn performance(self) -> Performance<'c> {
+        Performance(self)
+    }
+
+    pub fn request_logs(self) -> RequestLogs<'c> {
+        RequestLogs(self)
     }
 
     /// `.all()`: every row through `map`.

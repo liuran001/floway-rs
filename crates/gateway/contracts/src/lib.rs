@@ -3,10 +3,12 @@
 
 pub mod api_key;
 pub mod client_settings;
+pub mod dump;
 pub mod gateway_paths;
 pub mod metrics;
 pub mod performance;
 pub mod preferences;
+pub mod request_log;
 pub mod usage_metrics;
 pub mod web_search;
 
