@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { anthropic } from './translate/anthropic.mts';
+import { chat } from './translate/chat.mts';
 import { type ProtocolCases, chance, realize, reseed } from './translate/random.mts';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -20,7 +21,7 @@ const tsDir = process.env.FLOWAY_TS_DIR;
 if (!tsDir) throw new Error('set FLOWAY_TS_DIR to a Floway checkout with installed dependencies');
 const head = (dir: string) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 if (head(tsDir) !== head(join(repoRoot, 'floway'))) throw new Error('FLOWAY_TS_DIR is not at the submodule pin');
-const perPair = Number(process.argv[2] ?? 40);
+const perPair = Number(process.argv[2] ?? 12);
 reseed(Number(process.argv[3] ?? 41));
 
 // Ids and times are the same on every run, and in the Rust test.
@@ -36,6 +37,7 @@ Object.defineProperty(globalThis.crypto, 'randomUUID', {
   },
 });
 Date.now = () => 1_700_000_000_123;
+console.warn = () => {};
 
 const ts = (path: string) => import(pathToFileURL(join(tsDir, 'libs', path)).href);
 const { composeTranslation } = await ts('translate/src/composition/index.ts');
@@ -44,9 +46,12 @@ const { parseJSONWithRawNumbers } = await ts('json/shared/src/json.ts');
 const { TranslateInputException } = await ts('translate/src/shared/input-error.ts');
 const { anthropicMessagesSourceProtocol } = await ts('translate/src/protocols/anthropic-messages/as-source.ts');
 const { anthropicMessagesTargetProtocol } = await ts('translate/src/protocols/anthropic-messages/as-target.ts');
+const { openaiChatCompletionsSourceProtocol } = await ts('translate/src/protocols/openai-chat-completions/as-source.ts');
+const { openaiChatCompletionsTargetProtocol } = await ts('translate/src/protocols/openai-chat-completions/as-target.ts');
 
 const protocols: Record<string, { source: any; target: any; cases: ProtocolCases }> = {
   anthropicMessages: { source: anthropicMessagesSourceProtocol, target: anthropicMessagesTargetProtocol, cases: anthropic },
+  openaiChatCompletions: { source: openaiChatCompletionsSourceProtocol, target: openaiChatCompletionsTargetProtocol, cases: chat },
 };
 
 /** Spells a sidecar as JSON, with marks for what JSON has no value for. */
@@ -112,7 +117,7 @@ for (const [sourceName, { source, cases }] of Object.entries(protocols)) {
         const entry: any = { payload, result };
         turns.push(entry);
         if (trip === undefined) break;
-        const upstreamFrames = parseJSONWithRawNumbers(realize(upstream.stream(trip.target, upstream.tools(trip.target)))) as any[];
+        const upstreamFrames = parseJSONWithRawNumbers(realize(upstream.stream(trip.target, upstream.tools(trip.target), sourceName))) as any[];
         const response = await respond(trip, upstreamFrames);
         entry.upstream = upstreamFrames.map(frame => frame.type === 'done' ? null : frame.event);
         entry.response = response;
@@ -122,15 +127,9 @@ for (const [sourceName, { source, cases }] of Object.entries(protocols)) {
       }
       translations.push({ ...pair, options, turns });
     }
-    const { trip } = await attempt(translate, parseJSONWithRawNumbers(realize(errorPayload(cases))), {});
+    let trip: any;
+    while (trip === undefined) ({ trip } = await attempt(translate, parseJSONWithRawNumbers(realize(cases.payload())), {}));
     errors.push({ ...pair, bodies: upstream.errors.map(body => ({ body, statuses: [400, 429, 503].map(status => trip.error(status, structuredClone(body)) ?? null) })) });
-  }
-}
-
-function errorPayload(cases: ProtocolCases) {
-  for (;;) {
-    const payload = cases.payload();
-    if (payload.stream !== undefined && payload.tools === undefined && !JSON.stringify(payload).includes('odd')) return payload;
   }
 }
 

@@ -18,6 +18,11 @@ pub(crate) enum Mapping {
 /// Inside a character.
 const INVALID: u32 = u32::MAX;
 
+fn stated_range(start: Option<&Json>, end: Option<&Json>) -> Option<(u64, u64)> {
+    let (start, end) = (start?.as_index()?, end?.as_index()?);
+    (start <= end).then_some((start, end))
+}
+
 /// Made when the first citation needs positions, and given every later piece of
 /// the text.
 #[derive(Debug)]
@@ -120,7 +125,11 @@ impl TextCoordinates {
     }
 
     /// The range in UTF-16 of one an upstream states.
-    pub(crate) fn utf16_range(&self, start: Option<&Json>, end: Option<&Json>) -> Result<(usize, usize), TranslateError> {
+    pub(crate) fn utf16_range(
+        &self,
+        start: Option<&Json>,
+        end: Option<&Json>,
+    ) -> Result<(usize, usize), TranslateError> {
         let is_utf8 = self.mapping == Mapping::Utf8ToUtf16;
         let unit = if is_utf8 { "UTF-8 byte" } else { "code-point" };
         if is_utf8 && self.unpaired_surrogates != 0 {
@@ -128,8 +137,7 @@ impl TextCoordinates {
                 "UTF-8 byte coordinates require well-formed Unicode",
             ));
         }
-        let (start, end) = (start.and_then(Json::as_index), end.and_then(Json::as_index));
-        let (Some(start), Some(end)) = (start, end.filter(|end| start.is_some_and(|start| start <= *end))) else {
+        let Some((start, end)) = stated_range(start, end) else {
             return Err(TranslateError::stream(format!("Invalid {unit} range")));
         };
         if end >= self.boundaries.len() as u64 {
@@ -140,6 +148,20 @@ impl TextCoordinates {
             (INVALID, _) | (_, INVALID) => Err(TranslateError::stream("UTF-8 byte range splits a character")),
             (start, end) => Ok((start as usize, end as usize)),
         }
+    }
+
+    /// The range in UTF-16 of one an upstream states in code points, cut to the
+    /// text there is, and whether it was longer.
+    pub(crate) fn clamped_utf16_range(
+        &self,
+        start: Option<&Json>,
+        end: Option<&Json>,
+    ) -> Result<((usize, usize), bool), TranslateError> {
+        let Some((start, end)) = stated_range(start, end) else {
+            return Err(TranslateError::stream("Invalid code-point range"));
+        };
+        let at = |index: u64| self.boundaries[self.length().min(index as usize)] as usize;
+        Ok(((at(start), at(end)), end > self.length() as u64))
     }
 
     /// The range in the protocol's unit of one in UTF-16.

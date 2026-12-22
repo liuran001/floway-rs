@@ -121,6 +121,7 @@ fn restored_calls(turn: &Json) -> Vec<PendingCall> {
             name: text(block, "name").unwrap_or_default(),
             call_id: text(block, "id"),
             wire_id: None,
+            legacy: false,
         })
         .collect()
 }

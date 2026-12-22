@@ -752,13 +752,19 @@ impl Ir {
         }
     }
 
-    /// Opens a group of token log probabilities and returns its index.
-    pub(crate) fn logprob_group(&mut self, choice: usize, scope: LogprobScope) -> usize {
+    /// Adds the choice's groups of token log probabilities, none yet, unless
+    /// they are there.
+    pub(crate) fn ensure_logprobs(&mut self, choice: usize) {
         self.writable(choice, None, None);
         if self.output.choices[choice].logprobs.is_none() {
             self.output.choices[choice].logprobs = Some(Vec::new());
             self.show(Record::Other(choice));
         }
+    }
+
+    /// Opens a group of token log probabilities and returns its index.
+    pub(crate) fn logprob_group(&mut self, choice: usize, scope: LogprobScope) -> usize {
+        self.ensure_logprobs(choice);
         let groups = self.output.choices[choice].logprobs.get_or_insert_default();
         let group = groups.len();
         groups.push(LogprobGroup {

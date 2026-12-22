@@ -50,8 +50,8 @@ export interface ProtocolCases {
   payload: () => any;
   /** Such a request with the assistant's answer and what a client says next. */
   next: (payload: any, frames: any[]) => any | undefined;
-  /** An upstream's answer to `target`. */
-  stream: (target: any, tools: readonly Tool[]) => any[];
+  /** An upstream's answer to `target`, for a client of `source`. */
+  stream: (target: any, tools: readonly Tool[], source: string) => any[];
   /** The tools a request declares, by the names it states. */
   tools: (target: any) => Tool[];
   errors: unknown[];

@@ -299,3 +299,36 @@ fn numbers_keep_their_tokens() {
     let text = codec.encode(number.clone()).unwrap();
     assert_eq!(codec.decode(&text).unwrap(), Some(number));
 }
+
+/// Some upstreams state every field of a delta, null where there is nothing.
+/// The TypeScript implementation fails on some of these.
+#[test]
+fn null_fields_of_chat_deltas_state_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let files = FileStore::open(directory.path()).unwrap();
+    let case = json!({ "source": "anthropicMessages", "target": "openaiChatCompletions" });
+    let pair = Pair::new(&case, &files);
+    let translation = pair.translate(&minimal_payload(pair.source)).unwrap();
+    let chunk = |delta: &str, reason: &str| {
+        let choice = format!(r#"{{"index":0,"delta":{delta},"finish_reason":{reason}}}"#);
+        parse(&format!(r#"{{"id":"c","created":1,"model":"m","choices":[{choice}]}}"#)).unwrap()
+    };
+    let nulls = [
+        r#"{"content":"hi","refusal":null,"audio":null,"tool_calls":null,"function_call":null}"#,
+        r#"{"content":null,"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"f","arguments":null}}]}"#,
+        r#"{"tool_calls":[{"index":0,"id":null,"type":null,"function":{"name":null,"arguments":"{\"b\":1}"}}]}"#,
+    ];
+    let absent = [
+        r#"{"content":"hi"}"#,
+        r#"{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"f"}}]}"#,
+        r#"{"tool_calls":[{"index":0,"function":{"arguments":"{\"b\":1}"}}]}"#,
+    ];
+    let [nulls, absent] = [nulls, absent].map(|deltas| {
+        let mut upstream: Vec<Json> = deltas.iter().map(|delta| chunk(delta, "null")).collect();
+        upstream.push(chunk("{}", "\"tool_calls\""));
+        upstream.push(Json::Null);
+        respond(&translation, &upstream)
+    });
+    assert_eq!(nulls.get("error"), None);
+    assert_eq!(spelled(&nulls), spelled(&absent));
+}

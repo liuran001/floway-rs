@@ -13,6 +13,8 @@ pub(crate) struct PendingCall {
     pub call_id: Option<String>,
     /// See [`AnsweredCall::wire_id`].
     pub wire_id: Option<String>,
+    /// See [`AnsweredCall::legacy`].
+    pub legacy: bool,
 }
 
 struct Allocator {
@@ -84,6 +86,7 @@ pub(crate) fn assign_call_ids(
                         name: call.name,
                         restored: true,
                         wire_id: call.wire_id,
+                        legacy: call.legacy,
                     });
                 }
             }
@@ -106,6 +109,7 @@ pub(crate) fn assign_call_ids(
                         call_id,
                         restored: false,
                         wire_id: None,
+                        legacy: false,
                     });
                 }
             }

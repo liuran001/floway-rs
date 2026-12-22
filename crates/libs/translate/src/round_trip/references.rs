@@ -184,7 +184,7 @@ impl References {
         for (path, field) in fields {
             let Some(original) = value_at(turn, path) else {
                 return Err(TranslateError::stream(
-                    "ReferenceBuilder state does not match its assistant turn",
+                    "ReferenceBuilder state object does not match its assistant turn",
                 ));
             };
             let literal_cost = literal_cost(original);

@@ -53,11 +53,11 @@ impl Settings {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum OutputFormatKind {
-    Text,
-    JsonObject,
     JsonSchema,
+    /// `text`, `json_object` or whatever else a client names.
+    Named(String),
 }
 
 #[derive(Debug, Clone)]
@@ -177,6 +177,9 @@ pub(crate) struct AnsweredCall {
     pub restored: bool,
     /// The id the target's own turn states it with.
     pub wire_id: Option<String>,
+    /// The target's own turn states it as Chat Completions' `function_call`,
+    /// which has no id.
+    pub legacy: bool,
 }
 
 #[derive(Debug, Clone)]

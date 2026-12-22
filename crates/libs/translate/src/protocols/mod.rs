@@ -1,6 +1,7 @@
 //! Each protocol as the client's (`source`) and as the upstream's (`target`).
 
 mod anthropic_messages;
+mod openai_chat_completions;
 
 use floway_json::{Json, JsonObject};
 use floway_protocols::common::Frame;
@@ -76,6 +77,7 @@ pub(crate) trait EventReader: Send {
 pub(crate) fn source(protocol: Protocol) -> &'static dyn SourceProtocol {
     match protocol {
         Protocol::AnthropicMessages => &anthropic_messages::Source,
+        Protocol::OpenAiChatCompletions => &openai_chat_completions::Source,
         _ => todo!(),
     }
 }
@@ -83,6 +85,7 @@ pub(crate) fn source(protocol: Protocol) -> &'static dyn SourceProtocol {
 pub(crate) fn target(protocol: Protocol) -> &'static dyn TargetProtocol {
     match protocol {
         Protocol::AnthropicMessages => &anthropic_messages::Target,
+        Protocol::OpenAiChatCompletions => &openai_chat_completions::Target,
         _ => todo!(),
     }
 }
