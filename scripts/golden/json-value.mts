@@ -34,7 +34,7 @@ const texts = [
   '[]', '[ ]', '[1,]', '[,1]', '[1 2]', '[1', '[', ']', '{}', '{ }', '{,}', '{"a"}', '{"a":}', '{"a":1,}', '{"a":1', '{"a" 1}', '{a:1}', "{'a':1}", '{"a":1}}', '[1]x', '1 2',
   '{"a":1,"b":2,"a":3}', '{"a":{"a":[{"a":null}]}}', '{"":""}', '{"\\u0061":1,"a":2}', '{"__proto__":1,"constructor":2,"toString":3}',
   '"\\u00e9\\u20ac\\ud83d\\ude00"', '"\u00e9\u20ac\u{1f600}"', '"\\b\\f\\n\\r\\t\\/\\\\\\""', '"\\u0000\\u001f\\u007f\\u2028"', '"\\u000A"', '"\\u12"', '"\\u12G4"', '"\\x41"', '"\\', '"abc', '"a\nb"', '"a\tb"', '"a\u0000b"', '"\u007f\u2028"',
-  '"\\ud83d"', '"\\ude00"', '"\\ud83dx"', '"\\ud83d\\u0041"', '"\\ud83d\\ud83d\\ude00"', '"\\ud83d\\ue000"', '"\\ud83d\\udfff"', '"\\uD83D\\uDE00"',
+  '"\\ud83d"', '"\\ude00"', '"\\ud83dx"', '"\\ud83d\\u0041"', '"\\ud83d\\ud83d\\ude00"', '"\\ud83d\\ue000"', '"\\ud83d\\udfff"', '"\\uD83D\\uDE00"', '{"\\ud83d":"\\udbff\\udfff\\udfff\\ud800"}', '"\u{100000}\u{10ffff}"',
   '\ufeff1', '\u00a01', '\v1', '/*x*/1',
   `"${'x'.repeat(31)}\\n${'y'.repeat(33)}"`, `"${'x'.repeat(32)}"`, `"${'x'.repeat(63)}\u00e9"`, `"${'x'.repeat(40)}\u0001"`,
   `${'['.repeat(200)}${']'.repeat(200)}`,
@@ -76,15 +76,41 @@ const parsed = [...new Set(texts)].flatMap(text => {
     return [{ text, error: true }];
   }
   // Departures: see docs/compat-contract.md.
-  if (some(value, text => !text.isWellFormed())) return [{ text, error: true }];
   if (some(value, (text, isKey) => isKey && /^\d+$/.test(text))) return [];
   const written = new TextDecoder().decode(json.encodeJsonBody(value));
   if (written !== JSON.stringify(value)) throw new Error(`the TypeScript writers disagree on ${text}`);
   return [{ text, written }];
 });
 
-const strings = ['', 'plain', '"\\', '\b\t\n\f\r\u0000\u0001\u001f\u007f', '\u00e9\u20ac\u{1f600}\u2028', `${'x'.repeat(100)}"${'y'.repeat(100)}\n`].map(text => ({
-  text,
+// ---- Texts cut off at any point, and the same garbled.
+
+const partials = new Set(['', ' ', '"', '"a', '-', '1', '12 ', '1.', '1e', 'tru', 'true', 'nullx1', '}', ']', '{]', '[}', ',', ':', '\\', '{"a":1}}', '[1]]', '{"a":[1}', '{"a":1,"b":[1,2}', '{"a":"b" x"c":1', '{"a":fals\u00e9"b":1}', '[1 2]', '{"a":"\\\u00e9"', '\u00a0[1', '\u3000{"a":1']);
+const wholes = [
+  '{"path":"a\\"b\\\\","n":-1.50e+3,"on":true,"list":[1, 2.0,{"x":null}],"e":{},"s":"\u00e9\\u00e9\u{1f600}"}',
+  '[[],["a","b"],{"k":[{"v":"\\\\"}]},0,-0,10, 1E5,false]',
+  '{"a":{"b":{"c":"d","e":"f"}, "g" : [ "h" , {"i":"j"} ]},"a":1}',
+  ...Array.from({ length: 24 }, () => valueText(0)),
+];
+for (const whole of wholes) for (let end = 0; end <= whole.length; end++) partials.add(whole.slice(0, end));
+for (let i = 0; i < 600; i++) {
+  const text = [...oneOf(wholes)];
+  for (let edits = 0; edits <= pick(2); edits++) {
+    text.splice(pick(text.length + 1), pick(3), ...oneOf([[], ['"'], [','], [':'], ['{'], ['}'], ['['], [']'], ['.'], ['e'], ['-'], ['\\'], [' '], ['x'], ['true'], ['\u00e9']]));
+  }
+  partials.add(text.slice(0, pick(2) ? undefined : pick(text.length + 1)).join(''));
+}
+const partial = [...partials].filter(text => text.isWellFormed()).flatMap(text => {
+  let value: unknown;
+  try {
+    value = json.parsePartialJSONWithRawNumbers(text);
+  } catch {
+    return [{ text, error: true }];
+  }
+  if (some(value, (key, isKey) => isKey && /^\d+$/.test(key))) return [];
+  return [{ text, written: JSON.stringify(value) }];
+});
+
+const strings = ['', 'plain', '"\\', '\b\t\n\f\r\u0000\u0001\u001f\u007f', '\u00e9\u20ac\u{1f600}\u2028', '\ud83d', 'a\ude00\ud83db', `${'x'.repeat(100)}"${'y'.repeat(100)}\n`].map(text => ({
   written: JSON.stringify(text),
   escapedByteLength: json.jsonEscapedStringUtf8ByteLength(text),
 }));
@@ -187,5 +213,5 @@ for (const value of values) {
 }
 
 const outFile = join(repoRoot, 'crates/libs/json/tests/json-value.generated.json');
-writeFileSync(outFile, `${JSON.stringify({ parsed, strings, files, lazy, dataUrls, unspilled }, null, 1)}\n`);
-console.log(`wrote ${parsed.length} texts, ${lazy.length} ropes and ${unspilled.length} values to ${outFile}`);
+writeFileSync(outFile, `${JSON.stringify({ parsed, partial, strings, files, lazy, dataUrls, unspilled }, null, 1)}\n`);
+console.log(`wrote ${parsed.length} texts, ${partial.length} partial ones (${partial.filter(entry => 'error' in entry).length} invalid), ${lazy.length} ropes and ${unspilled.length} values to ${outFile}`);

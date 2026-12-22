@@ -7,6 +7,7 @@ pub mod lazy_text;
 pub mod number;
 pub mod object;
 mod parse;
+mod partial;
 pub mod string;
 mod unspill;
 mod value;
@@ -23,8 +24,9 @@ pub use lazy_text::{
 pub use number::{is_raw_token, js_number, js_number_string, normalize_as_js_numbers, read_finite};
 pub use object::{is_array_index, normalize_js_key_order};
 pub use parse::{ParseError, parse};
+pub use partial::parse_partial;
 pub use unspill::{UnspillError, Unspiller};
-pub use value::{Json, JsonNumber, JsonObject};
+pub use value::{Json, JsonNumber, JsonObject, ObjectExt};
 pub use write::{SpilledTextError, escaped_byte_length, write_string};
 
 /// `parseJSONWithRawNumbers`: every number keeps its source token.

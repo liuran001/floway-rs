@@ -317,12 +317,12 @@ pub(super) fn read(
         descriptor.as_object().is_some(),
         "Invalid responses_items.payload_json for id={id}"
     );
-    if descriptor.get("version").and_then(safe_integer) != Some(3) {
+    if descriptor.get("version").and_then(Json::as_index) != Some(3) {
         return Ok(None);
     }
     let field = |name: &str| descriptor.get(name).and_then(Json::as_str);
     let sha256 = field("sha256").filter(|hex| is_sha256_hex(hex) && field("encoding") == Some("gzip"));
-    let byte_length = descriptor.get("byteLength").and_then(safe_integer);
+    let byte_length = descriptor.get("byteLength").and_then(Json::as_index);
     let body = match (field("storage"), sha256, field("payload"), byte_length) {
         (Some("inline"), Some(sha256), Some(payload), _) => {
             anyhow::ensure!(
@@ -365,13 +365,6 @@ pub(super) fn read(
         .get("item")
         .with_context(|| format!("Invalid stored OpenAI Responses payload for id={id}"))?;
     decode_skeleton(id, item).map(Some)
-}
-
-/// A non-negative integer an f64 holds exactly.
-fn safe_integer(value: &Json) -> Option<u64> {
-    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
-    let number = value.as_number()?.as_f64();
-    (number.fract() == 0.0 && (0.0..=MAX_SAFE_INTEGER).contains(&number)).then_some(number as u64)
 }
 
 fn is_sha256_hex(text: &str) -> bool {
@@ -428,7 +421,7 @@ fn decode_blob_ref(id: &str, value: &Json) -> anyhow::Result<ExternalBlobRef> {
         "Invalid lazy-text blob entry in OpenAI Responses payload for id={id}"
     );
     let text = |name: &str| value.get(name).and_then(Json::as_str);
-    let integer = |name: &str| value.get(name).and_then(safe_integer);
+    let integer = |name: &str| value.get(name).and_then(Json::as_index);
     let blob = (|| {
         Some(ExternalBlobRef {
             file_key: text("k").filter(|key| !key.is_empty())?.to_owned(),

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use floway_json::{
     ExternalBlobRef, InlineDataUrlMatch, Json, JsonObject, LazyTextChunk, Text, Unspiller, decode_hex,
-    escaped_byte_length, match_inline_data_url_prefix, parse, write_string,
+    escaped_byte_length, match_inline_data_url_prefix, parse, parse_partial, write_string,
 };
 use floway_platform::FileStore;
 use serde_json::{Value, json};
@@ -34,9 +34,19 @@ fn parses_and_writes_what_typescript_does() {
 }
 
 #[test]
+fn parses_what_there_is_of_a_text() {
+    for case in cases(&golden(), "partial") {
+        let text = case["text"].as_str().unwrap();
+        let written = parse_partial(text).map(|value| value.stringify().unwrap());
+        assert_eq!(written.as_deref().ok(), case["written"].as_str(), "{text}");
+    }
+}
+
+#[test]
 fn writes_strings() {
     for case in cases(&golden(), "strings") {
-        let text = case["text"].as_str().unwrap();
+        let value = parse(case["written"].as_str().unwrap()).unwrap();
+        let text = value.as_str().unwrap();
         let mut written = String::new();
         write_string(text, &mut written);
         assert_eq!(written, case["written"].as_str().unwrap());

@@ -88,8 +88,10 @@ impl Json {
         Self::Array(Arc::new(items))
     }
 
-    pub fn object(entries: impl IntoIterator<Item = (String, Json)>) -> Self {
-        Self::Object(Arc::new(entries.into_iter().collect()))
+    pub fn object<K: Into<String>>(entries: impl IntoIterator<Item = (K, Json)>) -> Self {
+        Self::Object(Arc::new(
+            entries.into_iter().map(|(key, value)| (key.into(), value)).collect(),
+        ))
     }
 
     pub fn is_null(&self) -> bool {
@@ -108,6 +110,18 @@ impl Json {
             Self::Number(number) => Some(number),
             _ => None,
         }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        self.as_number().map(JsonNumber::as_f64)
+    }
+
+    /// A non-negative integer an f64 holds exactly: `Number.isSafeInteger`
+    /// and at least zero.
+    pub fn as_index(&self) -> Option<u64> {
+        const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+        let number = self.as_f64()?;
+        (number.fract() == 0.0 && (0.0..=MAX_SAFE_INTEGER).contains(&number)).then_some(number as u64)
     }
 
     /// The text when none of it is spilled.
@@ -163,9 +177,81 @@ impl Json {
         }
     }
 
+    /// Whether JavaScript takes the value for true.
+    pub fn is_truthy(&self) -> bool {
+        match self {
+            Self::Null => false,
+            Self::Bool(value) => *value,
+            Self::Number(number) => {
+                let number = number.as_f64();
+                number != 0.0 && !number.is_nan()
+            }
+            Self::Text(text) => !text.is_empty(),
+            Self::Array(_) | Self::Object(_) => true,
+        }
+    }
+
     /// The member `key` of an object.
     pub fn get(&self, key: &str) -> Option<&Json> {
         self.as_object()?.get(key)
+    }
+}
+
+/// `{ "key": value, ... }` with values of any type `Json` converts from.
+/// `"key"?: option` leaves the key out when the option is `None`, and
+/// `..object` adds the entries of a [`JsonObject`] as an object spread does.
+#[macro_export]
+macro_rules! json_object {
+    (@entries $out:ident) => {};
+    (@entries $out:ident $key:literal : $value:expr $(, $($rest:tt)*)?) => {
+        $out.insert(::std::string::String::from($key), $crate::Json::from($value));
+        $($crate::json_object!(@entries $out $($rest)*);)?
+    };
+    (@entries $out:ident $key:literal ?: $value:expr $(, $($rest:tt)*)?) => {
+        if let ::std::option::Option::Some(value) = $value {
+            $out.insert(::std::string::String::from($key), $crate::Json::from(value));
+        }
+        $($crate::json_object!(@entries $out $($rest)*);)?
+    };
+    (@entries $out:ident .. $spread:expr $(, $($rest:tt)*)?) => {
+        $crate::ObjectExt::spread(&mut $out, $spread);
+        $($crate::json_object!(@entries $out $($rest)*);)?
+    };
+    ($($entries:tt)*) => {{
+        #[allow(unused_mut)]
+        let mut out = $crate::JsonObject::new();
+        $crate::json_object!(@entries out $($entries)*);
+        out
+    }};
+}
+
+/// [`json_object!`] as a [`Json`].
+#[macro_export]
+macro_rules! json {
+    ({ $($entries:tt)* }) => { $crate::Json::from($crate::json_object!($($entries)*)) };
+    ([ $($item:expr),* $(,)? ]) => { $crate::Json::array(::std::vec![$($crate::Json::from($item)),*]) };
+}
+
+pub trait ObjectExt {
+    fn set(&mut self, key: &str, value: impl Into<Json>);
+    /// `Object.assign(self, entries)`.
+    fn spread(&mut self, entries: &JsonObject);
+}
+
+impl ObjectExt for JsonObject {
+    fn set(&mut self, key: &str, value: impl Into<Json>) {
+        match self.get_mut(key) {
+            Some(slot) => *slot = value.into(),
+            None => {
+                self.insert(key.to_owned(), value.into());
+            }
+        }
+    }
+
+    fn spread(&mut self, entries: &JsonObject) {
+        for (key, value) in entries {
+            self.set(key, value.clone());
+        }
     }
 }
 
@@ -190,6 +276,31 @@ impl From<i64> for Json {
         } else {
             JsonNumber::Raw(value.to_string().into())
         })
+    }
+}
+
+/// Token counts and positions, which an f64 holds.
+impl From<u64> for Json {
+    fn from(value: u64) -> Self {
+        i64::try_from(value).map_or_else(|_| Self::from(value as f64), Self::from)
+    }
+}
+
+impl From<JsonNumber> for Json {
+    fn from(value: JsonNumber) -> Self {
+        Self::Number(value)
+    }
+}
+
+impl From<Arc<str>> for Json {
+    fn from(value: Arc<str>) -> Self {
+        Self::text(value)
+    }
+}
+
+impl From<&Json> for Json {
+    fn from(value: &Json) -> Self {
+        value.clone()
     }
 }
 

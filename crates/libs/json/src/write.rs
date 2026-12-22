@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use crate::lazy_text::Text;
 use crate::parse::plain_run;
+use crate::string::as_lone_surrogate;
 use crate::value::Json;
 
 /// A spilled text reached a place that needs its content.
@@ -61,6 +62,7 @@ pub fn write_string(text: &str, out: &mut String) {
         let (plain, special) = rest.split_at(plain_run(rest.as_bytes()));
         out.push_str(plain);
         let Some(&byte) = special.as_bytes().first() else { break };
+        let mut length = 1;
         match byte {
             b'"' => out.push_str("\\\""),
             b'\\' => out.push_str("\\\\"),
@@ -69,9 +71,17 @@ pub fn write_string(text: &str, out: &mut String) {
             0x0a => out.push_str("\\n"),
             0x0c => out.push_str("\\f"),
             0x0d => out.push_str("\\r"),
-            _ => write!(out, "\\u{byte:04x}").expect("writing to a String cannot fail"),
+            0..0x20 => write!(out, "\\u{byte:04x}").expect("writing to a String cannot fail"),
+            _ => {
+                let character = special.chars().next().expect("a byte is left");
+                length = character.len_utf8();
+                match as_lone_surrogate(character) {
+                    Some(unit) => write!(out, "\\u{unit:04x}").expect("writing to a String cannot fail"),
+                    None => out.push(character),
+                }
+            }
         }
-        rest = &special[1..];
+        rest = &special[length..];
     }
     out.push('"');
 }
@@ -88,4 +98,5 @@ pub fn escaped_byte_length(text: &str) -> usize {
                 _ => 0,
             })
             .sum::<usize>()
+        + 2 * text.chars().filter(|c| as_lone_surrogate(*c).is_some()).count()
 }

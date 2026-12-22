@@ -3,7 +3,7 @@
 
 use floway_json::{ExternalBlobRef, Json};
 use floway_poly_hash::{PolyHashDigest, PolyHashError, PolyHashKey, PolyHasher};
-use floway_protocols::openai_responses::hash_framing::{HashByteSink, write_value};
+use floway_protocols::openai_responses::hash_framing::{HashByteSink, HashStream, StreamHasher, write_value};
 
 use crate::server_secret::{ServerSecretDomain, derive_server_secret_subkey};
 
@@ -31,15 +31,15 @@ pub enum ContentHashError {
 /// `IncrementalHashStream`.
 pub struct ContentHashStream<'k>(PolyHasher<'k>);
 
-impl ContentHashStream<'_> {
-    /// Appends what `checkpoint` was taken over.
-    pub fn write_checkpoint(&mut self, checkpoint: &PolyHashDigest) -> Result<(), ContentHashError> {
+impl HashStream for ContentHashStream<'_> {
+    type Checkpoint = PolyHashDigest;
+
+    fn write_checkpoint(&mut self, checkpoint: &PolyHashDigest) -> Result<(), ContentHashError> {
         self.0.update_digest(checkpoint)?;
         Ok(())
     }
 
-    /// The state so far, to resume from or splice into another stream.
-    pub fn checkpoint(&mut self) -> PolyHashDigest {
+    fn checkpoint(&mut self) -> PolyHashDigest {
         self.0.digest()
     }
 }
@@ -61,26 +61,30 @@ impl HashByteSink for ContentHashStream<'_> {
     }
 }
 
+impl StreamHasher for OpenAIResponsesHasher {
+    type Checkpoint = PolyHashDigest;
+    type Error = ContentHashError;
+    type Stream<'h> = ContentHashStream<'h>;
+
+    fn stream(&self) -> ContentHashStream<'_> {
+        ContentHashStream(self.key.hasher())
+    }
+
+    fn resume(&self, checkpoint: &PolyHashDigest) -> Result<ContentHashStream<'_>, ContentHashError> {
+        Ok(ContentHashStream(self.key.hasher_from(checkpoint.clone())?))
+    }
+
+    fn finalize(&self, checkpoint: &PolyHashDigest) -> Result<String, ContentHashError> {
+        Ok(format!("{HASH_OUTPUT_PREFIX}{}", self.key.finalize_hex(checkpoint)?))
+    }
+}
+
 impl OpenAIResponsesHasher {
     pub fn new(server_secret: &str) -> anyhow::Result<Self> {
         let subkey = derive_server_secret_subkey(server_secret, ServerSecretDomain::ResponsesContent)?;
         Ok(Self {
             key: PolyHashKey::derive(subkey, RESPONSES_POLY_HASH_DOMAIN)?,
         })
-    }
-
-    pub fn stream(&self) -> ContentHashStream<'_> {
-        ContentHashStream(self.key.hasher())
-    }
-
-    /// A stream that continues where `checkpoint` was taken.
-    pub fn resume(&self, checkpoint: PolyHashDigest) -> Result<ContentHashStream<'_>, ContentHashError> {
-        Ok(ContentHashStream(self.key.hasher_from(checkpoint)?))
-    }
-
-    /// The hash of everything `checkpoint` was taken over.
-    pub fn finalize(&self, checkpoint: &PolyHashDigest) -> Result<String, ContentHashError> {
-        Ok(format!("{HASH_OUTPUT_PREFIX}{}", self.key.finalize_hex(checkpoint)?))
     }
 
     pub fn hash_value(&self, value: &Json) -> Result<String, ContentHashError> {

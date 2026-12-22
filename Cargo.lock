@@ -804,6 +804,7 @@ version = "0.1.0"
 dependencies = [
  "floway-platform",
  "indexmap",
+ "memchr",
  "ryu-js",
  "serde",
  "serde_json",
@@ -853,7 +854,11 @@ dependencies = [
 name = "floway-protocols"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "floway-json",
+ "indexmap",
+ "memchr",
+ "thiserror",
 ]
 
 [[package]]
@@ -894,6 +899,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+]
+
+[[package]]
+name = "floway-translate"
+version = "0.1.0"
+dependencies = [
+ "floway-json",
+ "floway-platform",
+ "floway-protocols",
+ "indexmap",
+ "sha2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

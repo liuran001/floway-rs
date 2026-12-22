@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::string::lone_surrogate;
 use crate::value::{Json, JsonNumber, JsonObject};
 
 /// Containers may nest this deep. V8 has no fixed limit; no API nests its
@@ -202,6 +203,12 @@ impl Parser<'_> {
                     let escaped = self.escape()?;
                     self.unescaped.push(escaped);
                 }
+                Some(LAST_PLANE) => {
+                    self.unescaped.push_str(plain);
+                    let character = self.text[self.at..].chars().next().expect("a byte is left");
+                    self.at += character.len_utf8();
+                    self.unescaped.push(character);
+                }
                 Some(_) => return Err(self.error("Bad control character in string literal")),
                 None => return Err(self.error("Unterminated string")),
             }
@@ -234,20 +241,24 @@ impl Parser<'_> {
         if let 0xd800..=0xdbff = first
             && self.bytes[self.at..].starts_with(b"\\u")
         {
+            let after_first = self.at;
             self.at += 2;
             let second = self.hex4()?;
-            if let 0xdc00..=0xdfff = second {
-                let code = 0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00);
-                return Ok(char::from_u32(code).expect("a surrogate pair is a character"));
+            if let Some(Ok(pair)) = char::decode_utf16([first, second]).next() {
+                return Ok(pair);
             }
+            self.at = after_first;
         }
-        char::from_u32(first).ok_or_else(|| self.error("Unpaired surrogate escape"))
+        Ok(char::from_u32(first.into()).unwrap_or_else(|| lone_surrogate(first)))
     }
 
-    fn hex4(&mut self) -> Result<u32, ParseError> {
+    fn hex4(&mut self) -> Result<u16, ParseError> {
         let mut code = 0;
         for _ in 0..4 {
-            let digit = self.peek().and_then(|byte| char::from(byte).to_digit(16));
+            let digit = self
+                .peek()
+                .and_then(|byte| char::from(byte).to_digit(16))
+                .and_then(|digit| u16::try_from(digit).ok());
             let Some(digit) = digit else {
                 return Err(self.error("Bad Unicode escape"));
             };
@@ -258,10 +269,14 @@ impl Parser<'_> {
     }
 }
 
+/// The byte that starts U+100000 and up.
+const LAST_PLANE: u8 = 0xf4;
+
 /// The length of the prefix a string holds verbatim: up to a quote, a
-/// backslash or a control character.
+/// backslash or a control character. Also stops before characters of the last
+/// plane, where lone surrogates are.
 pub(crate) fn plain_run(bytes: &[u8]) -> usize {
-    let special = |b: u8| (b < 0x20) | (b == b'"') | (b == b'\\');
+    let special = |b: u8| (b < 0x20) | (b == b'"') | (b == b'\\') | (b == LAST_PLANE);
     // Whole chunks first: the inner loop has no early exit, so it vectorizes.
     let (chunks, _) = bytes.as_chunks::<32>();
     let clean = chunks

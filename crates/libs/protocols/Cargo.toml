@@ -6,7 +6,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytes.workspace = true
 floway-json.workspace = true
+indexmap.workspace = true
+memchr.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
