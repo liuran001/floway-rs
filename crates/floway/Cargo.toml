@@ -19,6 +19,7 @@ floway-gateway-repo.workspace = true
 floway-gateway-runtime.workspace = true
 floway-platform.workspace = true
 http.workspace = true
+mimalloc.workspace = true
 tokio.workspace = true
 tower.workspace = true
 tracing.workspace = true

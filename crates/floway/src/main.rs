@@ -8,6 +8,12 @@ mod static_web;
 
 use clap::{Parser, Subcommand};
 
+/// The musl allocator the release binaries would otherwise use serializes
+/// every thread on one lock and takes half again as long on one thread
+/// (`bench/results/2026-12-22-p3`).
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(name = "floway", version, about = "Floway LLM gateway")]
 struct Cli {
