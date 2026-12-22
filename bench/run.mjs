@@ -32,14 +32,18 @@ const { values: a } = parseArgs({
     'rust-bin': { type: 'string', default: join(repoRoot, 'target/release/floway.exe') },
     'rust-args': { type: 'string', default: 'serve' },
     profiles: { type: 'string' },
+    // Fraction of each profile's requests to send.
+    scale: { type: 'string', default: '1' },
   },
 });
 
 const PROFILES = [
+  { name: 'one-client', model: 'bench-20x0', concurrency: 1, requests: 300, stream: true },
   { name: 'short-nonstream', model: 'bench-20x0', concurrency: 32, requests: 3000, stream: false },
   { name: 'short-stream', model: 'bench-20x0', concurrency: 32, requests: 3000, stream: true },
   { name: 'long-streams-500', model: 'bench-50x40', concurrency: 500, requests: 2000, stream: true },
-].filter(p => !a.profiles || a.profiles.split(',').includes(p.name));
+].filter(p => !a.profiles || a.profiles.split(',').includes(p.name))
+  .map(p => ({ ...p, requests: Math.round(p.requests * Number(a.scale)) }));
 
 const config = {
   nodeExe: process.execPath,

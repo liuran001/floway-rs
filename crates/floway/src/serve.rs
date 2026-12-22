@@ -3,26 +3,40 @@
 //! serve until SIGINT or SIGTERM.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context as _, bail};
 use axum::Router;
-
-use floway_gateway_repo::{MigrationSource, SqlDatabase, apply_migrations};
+use axum::extract::{ConnectInfo, Request};
+use axum::serve::{Listener as _, ListenerExt as _};
+use floway_gateway_app::{Gateway, GatewayOptions};
+use floway_gateway_repo::{MigrationSource, Repo, SqlDatabase, SystemRepoEnv, apply_migrations};
+use floway_platform::FileStore;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::service::TowerToHyperService;
+use tokio::net::TcpListener;
+use tower::ServiceExt as _;
 
 use crate::config::Config;
 use crate::static_web::{AssetSource, with_static_web};
 
+/// `server.headersTimeout` of Node. Here it also ends connections that wait
+/// for their next request.
+/// <https://nodejs.org/api/http.html#serverheaderstimeout>
+const HEADERS_TIMEOUT: Duration = Duration::from_secs(60);
+
 struct Platform {
     db: SqlDatabase,
+    files: FileStore,
 }
 
 /// `bootstrapNodePlatform`: the files store creates its root, then the
 /// database opens inside the (now existing) data directory.
 fn bootstrap(config: &Config) -> anyhow::Result<Platform> {
-    std::fs::create_dir_all(&config.files_dir)
-        .with_context(|| format!("create files dir {}", config.files_dir.display()))?;
+    let files =
+        FileStore::open(&config.files_dir).with_context(|| format!("open files dir {}", config.files_dir.display()))?;
     let db = SqlDatabase::open(&config.db_path)?;
-    Ok(Platform { db })
+    Ok(Platform { db, files })
 }
 
 async fn migrate(config: &Config, db: &SqlDatabase) -> anyhow::Result<()> {
@@ -53,13 +67,18 @@ pub async fn serve(config: Config) -> anyhow::Result<i32> {
 
     // Passwordless admin auth is a dev-only shortcut; a production instance
     // without ADMIN_KEY must fail at boot, not at the first admin request.
-    if config.production && !config.has_admin_key {
+    if config.production && config.admin_key.is_none() {
         bail!("NODE_ENV=production requires ADMIN_KEY. Passwordless admin login is only allowed on dev instances.");
     }
 
     migrate(&config, &platform.db).await?;
 
-    let gateway: Router = floway_gateway_control_plane::public_routes();
+    let gateway = Gateway::new(GatewayOptions {
+        repo: Repo::new(platform.db, platform.files, Arc::new(SystemRepoEnv)),
+        admin_key: config.admin_key,
+        production: config.production,
+        runtime_location: config.runtime_location,
+    });
     let assets = match &config.web_dist_dir {
         Some(dir) => AssetSource::Directory(Arc::new(dir.clone())),
         None => {
@@ -69,24 +88,50 @@ pub async fn serve(config: Config) -> anyhow::Result<i32> {
             AssetSource::Embedded
         }
     };
-    let app = with_static_web(gateway, assets);
+    let app = with_static_web(gateway.router(), assets);
 
-    let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port))
+    let listener = TcpListener::bind((config.host.as_str(), config.port))
         .await
         .with_context(|| format!("listen on {}:{}", config.host, config.port))?;
     let port = listener.local_addr()?.port();
     println!("Floway listening on http://localhost:{port}");
 
+    gateway.maintenance().start();
+
     // The Node target exits as soon as a signal arrives, without draining
     // in-flight requests: a drain would wait on hour-long streams. SQLite's
     // rollback journal keeps an interrupted write consistent.
     tokio::select! {
-        result = axum::serve(listener, app) => {
-            result.context("HTTP server failed")?;
-            drop(platform);
-            Ok(0)
-        }
+        never = accept(listener, app) => match never {},
         code = shutdown_signal() => Ok(code),
+    }
+}
+
+/// Serves each connection in a task of its own.
+async fn accept(listener: TcpListener, app: Router) -> std::convert::Infallible {
+    let mut listener = listener.tap_io(|stream| {
+        // Node's servers do this: an event of a stream must not wait for more.
+        if let Err(error) = stream.set_nodelay(true) {
+            tracing::debug!("set TCP_NODELAY: {error}");
+        }
+    });
+    let mut http = hyper::server::conn::http1::Builder::new();
+    http.timer(TokioTimer::new()).header_read_timeout(HEADERS_TIMEOUT);
+    loop {
+        let (stream, remote) = listener.accept().await;
+        let app = app
+            .clone()
+            .map_request(move |request: hyper::Request<hyper::body::Incoming>| {
+                let mut request: Request = request.map(axum::body::Body::new);
+                request.extensions_mut().insert(ConnectInfo(remote));
+                request
+            });
+        let connection = http.serve_connection(TokioIo::new(stream), TowerToHyperService::new(app));
+        tokio::spawn(async move {
+            if let Err(error) = connection.with_upgrades().await {
+                tracing::debug!(%remote, "connection failed: {error}");
+            }
+        });
     }
 }
 

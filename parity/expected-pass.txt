@@ -1,3 +1,14 @@
 # Scenarios the Rust binary must match. `node parity/run.mjs check --gate`
 # fails when any of these differs from its golden; add a scenario here in the
 # same change that makes it pass.
+cross-protocol/anthropic-messages
+cross-protocol/anthropic-count-tokens
+cross-protocol/openai-responses
+cross-protocol/gemini
+openai-chat/models
+openai-chat/non-stream
+openai-chat/stream
+openai-chat/auth-errors
+routing/unmatched
+upstream-errors/chat
+upstream-errors/translated

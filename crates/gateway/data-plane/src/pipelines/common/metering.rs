@@ -150,7 +150,7 @@ fn record(services: &Services, entries: Vec<UsageEntry>, sample: Option<Sample>)
             }
             failed.map_or(Ok(()), Err)
         };
-        repo.call(write).await
+        repo.record(write).await
     });
     Ok(())
 }

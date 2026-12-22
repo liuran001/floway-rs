@@ -14,6 +14,7 @@ pub mod monitoring;
 pub mod openai_responses;
 pub mod performance;
 pub mod proxies;
+mod queue;
 pub mod request_logs;
 pub mod scheduled_maintenance;
 pub mod server_secret;

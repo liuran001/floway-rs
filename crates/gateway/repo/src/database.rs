@@ -3,9 +3,10 @@
 //! target can take turns on the same database file.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use anyhow::{Context as _, anyhow};
+use anyhow::Context as _;
+use parking_lot::FairMutex;
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 
@@ -13,7 +14,9 @@ use rusqlite::config::DbConfig;
 /// runs on the blocking pool so SQLite never stalls the async executor.
 #[derive(Clone, Debug)]
 pub struct SqlDatabase {
-    conn: Arc<Mutex<Connection>>,
+    /// Fair, or the thread that serves [`crate::Repo::call`] would take it
+    /// again and again from under those who wait.
+    conn: Arc<FairMutex<Connection>>,
 }
 
 impl SqlDatabase {
@@ -23,7 +26,7 @@ impl SqlDatabase {
         let conn = Connection::open(path).with_context(|| format!("open SQLite database {}", path.display()))?;
         configure(&conn)?;
         Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
+            conn: Arc::new(FairMutex::new(conn)),
         })
     }
 
@@ -32,7 +35,7 @@ impl SqlDatabase {
         let conn = Connection::open_in_memory().context("open in-memory SQLite database")?;
         configure(&conn)?;
         Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
+            conn: Arc::new(FairMutex::new(conn)),
         })
     }
 
@@ -42,7 +45,6 @@ impl SqlDatabase {
         Arc::try_unwrap(self.conn)
             .expect("no other handle to the SQLite connection")
             .into_inner()
-            .expect("SQLite connection mutex poisoned")
     }
 
     /// Runs `f` with exclusive access to the connection on the blocking pool.
@@ -60,11 +62,13 @@ impl SqlDatabase {
     /// Runs `f` with exclusive access to the connection on this thread, which
     /// must not be an async one.
     pub fn call_blocking<T>(&self, f: impl FnOnce(&mut Connection) -> anyhow::Result<T>) -> anyhow::Result<T> {
-        let mut guard = self
-            .conn
-            .lock()
-            .map_err(|_| anyhow!("SQLite connection mutex poisoned"))?;
-        f(&mut guard)
+        self.with_connection(f)
+    }
+
+    /// What panicked while it held the connection has rolled back, see
+    /// [`crate::Ctx::atomic`].
+    pub(crate) fn with_connection<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> T {
+        f(&mut self.conn.lock())
     }
 }
 

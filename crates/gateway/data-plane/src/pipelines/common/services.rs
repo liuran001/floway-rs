@@ -155,7 +155,7 @@ impl ResponsesSessionStore for KeySessions {
             expires_at: record.expires_at,
         };
         Box::pin(async move {
-            repo.call(move |repo| repo.upstream_responses_state().upsert(&record))
+            repo.record(move |repo| repo.upstream_responses_state().upsert(&record))
                 .await
         })
     }
@@ -166,9 +166,9 @@ impl ResponsesSessionStore for KeySessions {
         Box::pin(async move {
             let delete = move |repo: floway_gateway_repo::Ctx<'_>| {
                 let state = repo.upstream_responses_state();
-                state.delete_ancestors(&upstream, &key, &prefix)
+                state.delete_ancestors(&upstream, &key, &prefix).map(drop)
             };
-            repo.call(delete).await.map(drop)
+            repo.record(delete).await
         })
     }
 }

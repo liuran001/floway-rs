@@ -6,14 +6,25 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum.workspace = true
+floway-gateway-catalog.workspace = true
+floway-gateway-control-plane.workspace = true
+floway-gateway-data-plane.workspace = true
+floway-gateway-dial.workspace = true
+floway-gateway-dump.workspace = true
+floway-gateway-repo.workspace = true
+floway-gateway-runtime.workspace = true
+floway-gateway-scheduled.workspace = true
+floway-http.workspace = true
 floway-upstream-azure.workspace = true
 floway-upstream-custom.workspace = true
 floway-upstream-runtime.workspace = true
+tower.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
 bytes.workspace = true
-floway-http.workspace = true
+floway-platform.workspace = true
 futures-util.workspace = true
 floway-upstream-shared.workspace = true
 http.workspace = true

@@ -603,7 +603,7 @@ impl DumpAccumulator {
                 has_dump: ending.has_dump,
             }
         };
-        self.repo.call(move |repo| repo.request_logs().insert(&record)).await
+        self.repo.record(move |repo| repo.request_logs().insert(&record)).await
     }
 }
 

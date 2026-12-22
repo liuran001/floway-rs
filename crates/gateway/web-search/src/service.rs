@@ -133,7 +133,7 @@ impl Drop for PendingUsage {
 /// A failure is logged and never hides what the backend found.
 async fn record_usage(repo: Repo, mut record: WebSearchUsageRecord) {
     record.hour = iso_string(repo.now_ms())[..13].to_owned();
-    if let Err(error) = repo.call(move |repo| repo.web_search_usage().record(&record)).await {
+    if let Err(error) = repo.record(move |repo| repo.web_search_usage().record(&record)).await {
         tracing::error!("Web search usage record error: {error:?}");
     }
 }

@@ -53,8 +53,8 @@ hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.4"
-hyper = { version = "1.13.1", features = ["client", "http1"] }
-hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
+hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "service", "tokio"] }
 icu_collator = "2.4.1"
 icu_locale = "2.4.1"
 indexmap = "2.15.0"
@@ -63,6 +63,7 @@ mimalloc = "0.1.52"
 md-5 = "0.11.0"
 num-bigint = "0.5.1"
 num-integer = "0.1.47"
+parking_lot = "0.12"
 pin-project-lite = "0.2.19"
 rand = "0.10.5"
 regress = "0.12.0"

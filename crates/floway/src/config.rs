@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::bail;
 use floway_platform::Env;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     /// `FLOWAY_FILES_DIR`, default `./data/files`.
     pub files_dir: PathBuf,
@@ -22,14 +22,10 @@ pub struct Config {
     pub port: u16,
     /// `NODE_ENV == "production"`.
     pub production: bool,
-    /// `ADMIN_KEY` is set to a non-empty value.
-    pub has_admin_key: bool,
+    /// `ADMIN_KEY`; an empty value counts as missing.
+    pub admin_key: Option<String>,
     /// `RUNTIME_LOCATION`, upper-cased, default `LOCAL`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "consumed once scheduled maintenance is ported")
-    )]
-    pub scheduled_runtime_location: String,
+    pub runtime_location: String,
 }
 
 impl Config {
@@ -44,8 +40,8 @@ impl Config {
             host: env.optional("HOST", "127.0.0.1")?,
             port: parse_port(&port_raw)?,
             production: env.get("NODE_ENV")?.as_deref() == Some("production"),
-            has_admin_key: env.get("ADMIN_KEY")?.is_some_and(|key| !key.is_empty()),
-            scheduled_runtime_location: if location.is_empty() {
+            admin_key: env.get("ADMIN_KEY")?.filter(|key| !key.is_empty()),
+            runtime_location: if location.is_empty() {
                 "LOCAL".to_owned()
             } else {
                 location
@@ -80,8 +76,8 @@ mod tests {
         assert_eq!(config.host, "127.0.0.1");
         assert_eq!(config.port, 8788);
         assert!(!config.production);
-        assert!(!config.has_admin_key);
-        assert_eq!(config.scheduled_runtime_location, "LOCAL");
+        assert!(config.admin_key.is_none());
+        assert_eq!(config.runtime_location, "LOCAL");
         assert!(config.migrations_dir.is_none());
     }
 
@@ -96,8 +92,8 @@ mod tests {
         .unwrap();
         assert_eq!(config.port, 9000);
         assert!(config.production);
-        assert!(!config.has_admin_key, "an empty ADMIN_KEY counts as missing");
-        assert_eq!(config.scheduled_runtime_location, "HKG");
+        assert!(config.admin_key.is_none(), "an empty ADMIN_KEY counts as missing");
+        assert_eq!(config.runtime_location, "HKG");
     }
 
     #[test]

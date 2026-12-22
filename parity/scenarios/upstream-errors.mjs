@@ -59,6 +59,9 @@ export default [
     name: 'upstream-errors/chat',
     upstream,
     seed,
+    // How a runtime describes a failure of its own: stacks, the names and
+    // texts of its JSON parser's errors, and how long that makes the answer.
+    volatile: ['**.error.provider_specific_fields', 'db.request_logs.4.admin_meta_json'],
     steps: [chat('err-429'), chat('err-500-text'), chat('err-400-json'), chat('err-429', true), chat('err-mid-stream', true)],
   },
   {

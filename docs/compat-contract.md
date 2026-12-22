@@ -77,7 +77,7 @@ environment must drop them, and the binary refuses to start while
 |---|---|---|
 | Gateway paths | `GATEWAY_PATH_PREFIXES` / `GATEWAY_EXACT_PATHS` route to the gateway (404s included); other GET/HEAD requests are dashboard assets or the SPA fallback. | `gateway_paths::tests`, `static_web::tests` |
 | Dashboard assets | `/assets/*` immutable for a year, everything else `no-cache`; br/gzip negotiation per `negotiateContentEncoding`; `_headers`/`_redirects` never served; `/LICENSE` served. | `static_web::tests` |
-| Data-plane routes | Every path of `PUBLIC_DATA_PLANE_ROUTES` with the same protocol behavior, upstream status/header passthrough and error envelopes. | _pending_ (parity harness) |
+| Data-plane routes | Every path of `PUBLIC_DATA_PLANE_ROUTES` with the same protocol behavior, upstream status/header passthrough and error envelopes. | parity harness (`parity/expected-pass.txt`), `crates/gateway/data-plane/tests/replay.rs` |
 | Control-plane routes | Same paths, methods, request validation and JSON response shapes the dashboard consumes. | _pending_ (parity harness) |
 | `GET /api/health` | `{"status":"ok","service":"floway"}`. | `control-plane` tests |
 | `GET /favicon.ico` | Empty 204. | `control-plane` tests |
@@ -164,3 +164,5 @@ environment must drop them, and the binary refuses to start while
 | AVIF and SVG images for the model | Recompressed as WebP. | Handled as an image that cannot be read, as a damaged one is. | Image search results are rarely either; decoders for them are large. |
 | Wording of a refused inline image | What V8 says about base64, what sharp says about the picture. | What this binary's decoders say, after the same `Failed to decode input image:`. | Status, code and parameter are the same. |
 | Gemini event without `modelVersion` or `responseId` in a later turn of a hosted tool | Sent on without them until the turn states its own. | Filled in from the turn before. | A client sees one response, which has one model. |
+| Commits of what requests leave behind | Usage, performance and the request log take four or five transactions per request. | They are written together, with those of other requests that finish at the same time (`Repo::record`). | The rows are the same. After a crash the last requests are missing as a whole instead of in part. |
+| Idle client connections | Closed after 5 seconds without a request (`keepAliveTimeout`); request heads may take 60 seconds. | One limit of 60 seconds for both. | A proxy in front meets fewer connections that close as it reuses them. |

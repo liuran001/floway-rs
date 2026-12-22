@@ -18,6 +18,7 @@ floway-pricing.workspace = true
 floway-protocols.workspace = true
 floway-upstream-shared.workspace = true
 hkdf.workspace = true
+parking_lot.workspace = true
 rand.workspace = true
 sha2.workspace = true
 thiserror.workspace = true

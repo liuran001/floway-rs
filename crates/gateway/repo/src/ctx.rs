@@ -28,6 +28,7 @@ use crate::openai_responses::{
 };
 use crate::performance::Performance;
 use crate::proxies::{Proxies, ProxyBackoffs};
+use crate::queue::Queue;
 use crate::request_logs::{RequestLogStatsCache, RequestLogs};
 use crate::scheduled_maintenance::ScheduledMaintenance;
 use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
@@ -76,6 +77,7 @@ pub struct Repo {
     env: Arc<dyn RepoEnv>,
     files: FileStore,
     state: Arc<RepoState>,
+    queue: Arc<Queue>,
 }
 
 impl Repo {
@@ -85,20 +87,12 @@ impl Repo {
             env,
             files,
             state: Arc::default(),
+            queue: Arc::default(),
         }
     }
 
     pub fn database(&self) -> &SqlDatabase {
         &self.db
-    }
-
-    /// Runs `f` with the connection on the blocking pool.
-    pub async fn call<T, F>(&self, f: F) -> anyhow::Result<T>
-    where
-        T: Send + 'static,
-        F: FnOnce(Ctx<'_>) -> anyhow::Result<T> + Send + 'static,
-    {
-        self.blocking(move |repo| repo.call_blocking(f)).await
     }
 
     /// Runs `f` on the blocking pool, for work that mixes statements with files
@@ -116,8 +110,16 @@ impl Repo {
 
     /// [`Repo::call`] on this thread, which must not be an async one.
     pub fn call_blocking<T>(&self, f: impl FnOnce(Ctx<'_>) -> anyhow::Result<T>) -> anyhow::Result<T> {
+        self.with_connection(f)
+    }
+
+    pub(crate) fn with_connection<T>(&self, f: impl FnOnce(Ctx<'_>) -> T) -> T {
         self.db
-            .call_blocking(|conn| f(Ctx::new(conn, self.env.as_ref(), self.state.as_ref())))
+            .with_connection(|conn| f(Ctx::new(conn, self.env.as_ref(), self.state.as_ref())))
+    }
+
+    pub(crate) fn queue(&self) -> &Queue {
+        &self.queue
     }
 
     pub(crate) fn env(&self) -> &dyn RepoEnv {
@@ -333,26 +335,42 @@ impl<'c> Ctx<'c> {
     }
 
     /// `runStatements` / `db.batch`: every statement `f` runs commits or
-    /// rolls back together. Inside an open transaction `f` joins it.
+    /// rolls back together, also inside an open transaction.
     pub fn atomic<T>(&self, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
-        if !self.conn.is_autocommit() {
-            return f();
-        }
-        self.conn.execute_batch("BEGIN")?;
-        match f() {
-            Ok(value) => {
-                self.conn.execute_batch("COMMIT")?;
-                Ok(value)
-            }
-            Err(error) => {
-                // SQLite rolls back by itself on some error classes, and the
-                // explicit ROLLBACK then fails with "no transaction is
-                // active"; the original error is the one to report.
-                // https://www.sqlite.org/lang_transaction.html
-                let _ = self.conn.execute_batch("ROLLBACK");
-                Err(error)
-            }
-        }
+        let (begin, commit, rollback) = if self.conn.is_autocommit() {
+            ("BEGIN", "COMMIT", "ROLLBACK")
+        } else {
+            (
+                "SAVEPOINT atomic",
+                "RELEASE atomic",
+                "ROLLBACK TO atomic; RELEASE atomic",
+            )
+        };
+        self.conn.execute_batch(begin)?;
+        let undo = Undo {
+            conn: self.conn,
+            rollback,
+        };
+        let value = f()?;
+        self.conn.execute_batch(commit)?;
+        std::mem::forget(undo);
+        Ok(value)
+    }
+}
+
+/// Rolls back unless forgotten, so also when the work panics.
+struct Undo<'c> {
+    conn: &'c Connection,
+    rollback: &'static str,
+}
+
+impl Drop for Undo<'_> {
+    fn drop(&mut self) {
+        // SQLite rolls back by itself on some error classes, and the explicit
+        // ROLLBACK then fails with "no transaction is active"; the original
+        // error is the one to report.
+        // https://www.sqlite.org/lang_transaction.html
+        let _ = self.conn.execute_batch(self.rollback);
     }
 }
 
