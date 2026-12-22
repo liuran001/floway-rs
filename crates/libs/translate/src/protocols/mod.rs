@@ -1,6 +1,7 @@
 //! Each protocol as the client's (`source`) and as the upstream's (`target`).
 
 mod anthropic_messages;
+mod gemini_generate_content;
 mod openai_chat_completions;
 mod openai_responses;
 
@@ -80,7 +81,7 @@ pub(crate) fn source(protocol: Protocol) -> &'static dyn SourceProtocol {
         Protocol::AnthropicMessages => &anthropic_messages::Source,
         Protocol::OpenAiChatCompletions => &openai_chat_completions::Source,
         Protocol::OpenAiResponses => &openai_responses::Source,
-        _ => todo!(),
+        Protocol::GeminiGenerateContent => &gemini_generate_content::Source,
     }
 }
 
@@ -89,6 +90,6 @@ pub(crate) fn target(protocol: Protocol) -> &'static dyn TargetProtocol {
         Protocol::AnthropicMessages => &anthropic_messages::Target,
         Protocol::OpenAiChatCompletions => &openai_chat_completions::Target,
         Protocol::OpenAiResponses => &openai_responses::Target,
-        _ => todo!(),
+        Protocol::GeminiGenerateContent => &gemini_generate_content::Target,
     }
 }

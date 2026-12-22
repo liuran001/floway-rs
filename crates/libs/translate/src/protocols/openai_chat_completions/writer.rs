@@ -16,7 +16,7 @@ use crate::ir::output::{
 };
 use crate::round_trip::{EmittedField, FieldKind, Fields, FragmentId, TextPlacements, at, digest_of};
 use crate::shared::coordinates::{Mapping, TextCoordinates};
-use crate::shared::{inline, uuid};
+use crate::shared::{inline, uuid_text};
 use crate::{EventWriter, WriteContext};
 
 /// Text and what it is made of.
@@ -99,18 +99,6 @@ fn usage(output: &Output) -> Option<Json> {
             ("text_tokens", UsageField::OutputText),
         ]),
     }))
-}
-
-/// An id like OpenAI's, of a random UUID.
-fn random_id(bytes: [u8; 16]) -> String {
-    let mut id = "chatcmpl-".to_owned();
-    for (index, byte) in uuid(bytes).iter().enumerate() {
-        if matches!(index, 4 | 6 | 8 | 10) {
-            id.push('-');
-        }
-        id.push_str(&format!("{byte:02x}"));
-    }
-    id
 }
 
 /// One token's log probability, with only the fields the protocol has.
@@ -427,7 +415,7 @@ impl Writer {
         }
         self.id = match id {
             Some(id) if !id.is_empty() => id.into(),
-            _ => random_id(context.ambient.random()).into(),
+            _ => format!("chatcmpl-{}", uuid_text(context.ambient.random())).into(),
         };
         self.created = created.cloned().unwrap_or_else(|| (context.ambient.now)().into());
         self.started = true;

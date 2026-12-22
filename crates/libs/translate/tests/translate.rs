@@ -311,7 +311,7 @@ fn translates_errors() {
 
 fn minimal_payload(source: Protocol) -> Json {
     let payload = match source {
-        Protocol::GeminiGenerateContent => r#"{"stream":true,"payload":{"contents":[]}}"#,
+        Protocol::GeminiGenerateContent => r#"{"contents":[]}"#,
         Protocol::OpenAiResponses => r#"{"stream":true,"input":[]}"#,
         Protocol::AnthropicMessages | Protocol::OpenAiChatCompletions => r#"{"stream":true,"messages":[]}"#,
     };
@@ -357,4 +357,20 @@ fn null_fields_of_chat_deltas_state_nothing() {
     });
     assert_eq!(nulls.get("error"), None);
     assert_eq!(spelled(&nulls), spelled(&absent));
+}
+
+/// The TypeScript implementation fails on arguments of null, which say as much
+/// as none.
+#[test]
+fn null_arguments_of_gemini_calls_are_none() {
+    let directory = tempfile::tempdir().unwrap();
+    let files = FileStore::open(directory.path()).unwrap();
+    let case = json!({ "source": "openaiChatCompletions", "target": "geminiGenerateContent" });
+    let pair = Pair::new(&case, &files);
+    let translation = pair.translate(&minimal_payload(pair.source)).unwrap();
+    let event = r#"{"modelVersion":"m","responseId":"r","candidates":[{"finishReason":"STOP",
+        "content":{"parts":[{"functionCall":{"name":"f","args":null}}]}}]}"#;
+    let response = spelled(&respond(&translation, &[parse(event).unwrap()]));
+    assert!(!response.contains("\"error\""), "{response}");
+    assert!(response.contains(r#""arguments":"{}""#), "{response}");
 }

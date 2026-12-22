@@ -10,7 +10,7 @@ pub(crate) mod schema_envelope;
 use std::sync::Arc;
 
 use floway_json::string::{code_units, lone_surrogate};
-use floway_json::{Json, JsonObject, Text, parse};
+use floway_json::{Json, JsonObject, Text, encode_hex, parse};
 use floway_protocols::common::TokenCountError;
 
 use crate::error::TranslateError;
@@ -20,7 +20,12 @@ pub(crate) fn utf16_prefix(text: &str, length: usize) -> String {
     if text.len() <= length {
         return text.to_owned();
     }
-    char::decode_utf16(code_units(text).take(length))
+    utf16_slice(text, 0, length)
+}
+
+/// `text.slice(start, end)`.
+pub(crate) fn utf16_slice(text: &str, start: usize, end: usize) -> String {
+    char::decode_utf16(code_units(text).take(end).skip(start))
         .map(|unit| unit.unwrap_or_else(|error| lone_surrogate(error.unpaired_surrogate())))
         .collect()
 }
@@ -52,6 +57,13 @@ pub(crate) fn uuid(mut bytes: [u8; 16]) -> [u8; 16] {
     bytes[6] = bytes[6] & 0x0f | 0x40;
     bytes[8] = bytes[8] & 0x3f | 0x80;
     bytes
+}
+
+/// `crypto.randomUUID`, of random bytes.
+pub(crate) fn uuid_text(bytes: [u8; 16]) -> String {
+    let digits = encode_hex(&uuid(bytes));
+    let groups = [0..8, 8..12, 12..16, 16..20, 20..32];
+    groups.map(|group| &digits[group]).join("-")
 }
 
 /// `value` unless it is null.
