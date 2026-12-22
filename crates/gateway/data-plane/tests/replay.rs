@@ -5,11 +5,13 @@
 mod support;
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, LazyLock};
 
 use axum::body::Body;
 use floway_gateway_data_plane::pipelines::chat::affinity::{AffinityCodec, Carried};
+use floway_gateway_data_plane::pipelines::chat::sidecar::{SidecarDomain, Sidecars, to_json};
+use floway_translate::SidecarCodec;
 use futures_util::StreamExt;
 use rusqlite::types::ValueRef;
 use serde::Deserialize;
@@ -79,6 +81,9 @@ const KEPT: [(&str, &str); 2] = [
 fn id_length(text: &[u8]) -> Option<usize> {
     if text.starts_with(b"msg_") || text.starts_with(b"req_") {
         return id_length_of(&text[4..], 24).map(|length| length + 4);
+    }
+    if text.starts_with(b"cc_replay_") {
+        return id_length_of(&text[10..], 24).map(|length| length + 10);
     }
     // The hosted tools of Gemini.
     if [b"gs_", b"gi_", b"uc_"].iter().any(|prefix| text.starts_with(*prefix)) {
@@ -171,10 +176,25 @@ const CARRIERS: [&str; 10] = [
     "openai-responses.program.fingerprint",
 ];
 
+/// The same for the calls of hosted tools.
+static SIDECARS: LazyLock<Vec<Arc<dyn SidecarCodec>>> = LazyLock::new(|| {
+    let secrets = (0..7).map(|key| format!("a{key}").repeat(32));
+    let codec = |secret: String| {
+        let sidecars = Sidecars::new(&secret).unwrap();
+        sidecars.codec(SidecarDomain::OpenAIResponsesHostedToolCall)
+    };
+    secrets.map(codec).collect()
+});
+
+const HOSTED_CALL: &str = "call of a hosted tool: ";
+
 /// What a sidecar holds, without the digests at its start and end: they cover
 /// the ids that Floway makes. The vectors of `floway-translate` have them.
 fn without_digests(sidecar: &str) -> Option<String> {
     let bytes = floway_json::base_encoding::decode_forgiving_base64(sidecar).ok()?;
+    if let Some(call) = SIDECARS.iter().find_map(|codec| codec.decode(sidecar).unwrap()) {
+        return Some(HOSTED_CALL.to_owned() + &settled(&to_json(call).unwrap().stringify().unwrap()));
+    }
     let name = b"sourceTurnDigest";
     let at = bytes.windows(name.len()).position(|part| part == name)?;
     Some(String::from_utf8_lossy(bytes.get(32..at)?).into_owned())
@@ -222,6 +242,10 @@ fn carrier(text: &[u8]) -> Option<(usize, String)> {
 /// How long is what a parser of JSON said at the start of `text`, which has
 /// other words in each implementation.
 fn syntax_error(text: &[u8]) -> Option<usize> {
+    if text.starts_with(b"output IR write targets ") {
+        let end = text.windows(5).position(|part| part == b"ended").map(|at| at + 5);
+        return end.or_else(|| Some(text.iter().position(|byte| *byte == b']')? + 1));
+    }
     if !["Unexpected ", "Expected ", "Unterminated ", "Bad "]
         .iter()
         .any(|word| text.starts_with(word.as_bytes()))
@@ -317,7 +341,7 @@ const TIMES: [&str; 8] = [
 
 /// What a call stack in the response makes longer, and what depends on how far
 /// Floway had read when it failed.
-const VARYING: [&str; 17] = [
+const VARYING: [&str; 18] = [
     "responseBytes",
     "payloadBytes",
     "inputTokens",
@@ -335,9 +359,19 @@ const VARYING: [&str; 17] = [
     "ttft_ms",
     "ttftMs",
     "model",
+    "upstream_id",
 ];
 
-fn settled_value(value: &mut Value, has_stack: bool) {
+/// The CBOR of a random id is longer when it happens to be base64.
+const SIZES: [&str; 3] = ["requestBytes", "responseBytes", "payloadBytes"];
+
+#[derive(Clone, Copy)]
+struct Varies {
+    has_stack: bool,
+    has_hosted_call: bool,
+}
+
+fn settled_value(value: &mut Value, varies: Varies) {
     match value {
         Value::String(text) => {
             // A body that a client or an upstream was sent.
@@ -355,7 +389,7 @@ fn settled_value(value: &mut Value, has_stack: bool) {
             };
             *text = settled(message);
         }
-        Value::Array(items) => items.iter_mut().for_each(|item| settled_value(item, has_stack)),
+        Value::Array(items) => items.iter_mut().for_each(|item| settled_value(item, varies)),
         Value::Object(entries) => {
             let is_internal = entries.get("type").and_then(Value::as_str) == Some("internal_error");
             if is_internal || entries.contains_key("stack") || entries.contains_key("stackEntries") {
@@ -367,17 +401,20 @@ fn settled_value(value: &mut Value, has_stack: bool) {
                 *id = "#".to_owned();
             }
             // How far ahead of a failure the upstream was read.
-            if has_stack && entries.contains_key("complete") {
+            if varies.has_stack && entries.contains_key("complete") {
                 for name in ["body", "complete", "error"] {
                     entries.remove(name);
                 }
             }
             for (name, value) in entries {
-                let varies = |names: &[&str]| names.contains(&name.as_str());
-                if value.is_number() && varies(&TIMES) || has_stack && varies(&VARYING) {
+                let is_of = |names: &[&str]| names.contains(&name.as_str());
+                if value.is_number() && is_of(&TIMES)
+                    || varies.has_stack && is_of(&VARYING)
+                    || varies.has_hosted_call && is_of(&SIZES)
+                {
                     *value = json!("some");
                 }
-                settled_value(value, has_stack);
+                settled_value(value, varies);
             }
         }
         _ => {}
@@ -393,16 +430,16 @@ fn opened(envelope: Value) -> Value {
     serde_json::from_slice(&text).unwrap()
 }
 
-fn settled_json(text: &str, has_stack: bool) -> Value {
+fn settled_json(text: &str, varies: Varies) -> Value {
     let mut value = opened(serde_json::from_str(text).unwrap());
-    settled_value(&mut value, has_stack);
+    settled_value(&mut value, varies);
     value
 }
 
-fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
-    if has_stack {
-        let varies = ["usage", "performance", "search_usage"];
-        rows.retain(|table, _| !varies.iter().any(|name| table.starts_with(name)));
+fn settled_rows(mut rows: Recorded, varies: Varies) -> Value {
+    if varies.has_stack {
+        let of_failures = ["usage", "performance", "search_usage"];
+        rows.retain(|table, _| !of_failures.iter().any(|name| table.starts_with(name)));
     }
     for row in rows.values_mut().flatten() {
         for (name, value) in row.iter_mut() {
@@ -410,7 +447,7 @@ fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
             if let Some(text) = value.as_str()
                 && is_json(text)
             {
-                *value = settled_json(text, has_stack);
+                *value = settled_json(text, varies);
             }
         }
     }
@@ -437,7 +474,7 @@ fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
         rows.sort_by_key(|row| Value::Object(row.clone()).to_string());
     }
     let mut value = json!(rows);
-    settled_value(&mut value, has_stack);
+    settled_value(&mut value, varies);
     value
 }
 
@@ -597,6 +634,10 @@ async fn replay(vectors: &str) {
         if has_stack {
             outside_sent.retain(|sent| outside.contains(sent));
         }
+        let varies = Varies {
+            has_stack,
+            has_hosted_call: label.contains(HOSTED_CALL) || text(&expected).contains(HOSTED_CALL),
+        };
         let same = [
             compare("status", &json!(status), &json!(theirs.status), &label),
             compare("headers", &json!(headers), &json!(theirs.headers), &label),
@@ -615,14 +656,14 @@ async fn replay(vectors: &str) {
             compare("sent to the web", &json!(outside), &json!(outside_sent), &label),
             compare(
                 "rows",
-                &settled_rows(recorded(&server, &mut seen).await, has_stack),
-                &settled_rows(case.recorded, has_stack),
+                &settled_rows(recorded(&server, &mut seen).await, varies),
+                &settled_rows(case.recorded, varies),
                 &label,
             ),
             compare(
                 "dump",
-                &json!(wire.map(|it| settled_json(&it, has_stack))),
-                &json!(case.wire.map(|it| settled_json(&it, has_stack))),
+                &json!(wire.map(|it| settled_json(&it, varies))),
+                &json!(case.wire.map(|it| settled_json(&it, varies))),
                 &label,
             ),
         ];

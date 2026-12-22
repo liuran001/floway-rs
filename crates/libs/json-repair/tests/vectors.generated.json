@@ -1,0 +1,2630 @@
+[
+ [
+  "{name: 'John', age: 3, }",
+  "{\"name\": \"John\", \"age\": 3 }"
+ ],
+ [
+  "```json\n{\"a\": 1}\n```",
+  "\n{\"a\": 1}\n"
+ ],
+ [
+  "[1,2,3,...]",
+  "[1,2,3]"
+ ],
+ [
+  "{\"a\":2,...}",
+  "{\"a\":2}"
+ ],
+ [
+  "[...,7,8,9]",
+  "[7,8,9]"
+ ],
+ [
+  "callback({\"a\": NumberLong(\"2\")});",
+  "{\"a\": \"2\"}"
+ ],
+ [
+  "{\"a\":\"b,c,\"d\":\"e\"}",
+  "{\"a\":\"b,c\",\"d\":\"e\"}"
+ ],
+ [
+  "[\"hello, \"world\"]",
+  "[\"hello\", \"world\"]"
+ ],
+ [
+  "{\"a\": \"The TV is 72\"\"}",
+  "{\"a\": \"The TV is 72\\\"\"}"
+ ],
+ [
+  "\"hello\" + \" world\"",
+  "\"hello world\""
+ ],
+ [
+  "[\"a\" + \"b\" + 'c', \"x\" + 3]",
+  "[\"abc\", \"x\",3]"
+ ],
+ [
+  "{\"a\":1}\n{\"b\":2}\n",
+  "[\n{\"a\":1},\n{\"b\":2}\n\n]"
+ ],
+ [
+  "1,2,3",
+  "[\n1,2,3\n]"
+ ],
+ [
+  "{\"url\": https://example.com/a?b=c, \"c\": 1}",
+  "{\"url\": \"https://example.com/a?b=c\", \"c\": 1}"
+ ],
+ [
+  "[\"https://example.com/a, \"b\"]",
+  "[\"https://example.com/a\", \"b\"]"
+ ],
+ [
+  "{&quot;a&quot;: &quot;x &amp; y&quot;}",
+  "{\"a\": \"x & y\"}"
+ ],
+ [
+  "{\"a\": &#34;b&#x22;}",
+  "{\"a\": \"b\"}"
+ ],
+ [
+  "{\\\"a\\\": \\\"b\\\"}",
+  "{\"a\": \"b\"}"
+ ],
+ [
+  "/* c */ {\"a\": /b\\/c/} // end",
+  " {\"a\": \"/b\\\\/c/\"} "
+ ],
+ [
+  "{\"a\": 00123, \"b\": -.5, \"c\": 2., \"d\": 1e, \"e\": -, \"f\": 1a}",
+  "{\"a\": \"00123\", \"b\": -0.5, \"c\": 2.0, \"d\": 1e0, \"e\": -0, \"f\": \"1a\"}"
+ ],
+ [
+  "[True, False, None, undefined]",
+  "[true, false, null, null]"
+ ],
+ [
+  "{\"a\": \"b\\u26",
+  "{\"a\": \"b\"}"
+ ],
+ [
+  "{\"a\": \"\\u12xy\"}",
+  null
+ ],
+ [
+  "{\"a\": \"one\\\ntwo\", \"b\": \"\\q\"}",
+  "{\"a\": \"one\\ntwo\", \"b\": \"q\"}"
+ ],
+ [
+  "{“a”: ‘b’, `c`: ´d´}",
+  "{\"a\": \"b\", \"c\": \"d\"}"
+ ],
+ [
+  "{\"a\" \"b\"}",
+  "{\"a\": \"b\"}"
+ ],
+ [
+  "{\"a\" 1 \"b\" 2}",
+  "{\"a\": 1, \"b\": 2}"
+ ],
+ [
+  "{\"a\":}",
+  "{\"a\":null}"
+ ],
+ [
+  "{\"a\"",
+  "{\"a\":null}"
+ ],
+ [
+  "{",
+  "{}"
+ ],
+ [
+  "[",
+  "[]"
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  " ",
+  null
+ ],
+ [
+  "}",
+  null
+ ],
+ [
+  "]",
+  null
+ ],
+ [
+  ",",
+  null
+ ],
+ [
+  "{\"a\":[1,2",
+  "{\"a\":[1,2]}"
+ ],
+ [
+  "{\"a\":[{\"b\":1}, {\"c\"",
+  "{\"a\":[{\"b\":1}, {\"c\":null}]}"
+ ],
+ [
+  "{\"q\":[\"a [b\"]}",
+  "{\"q\":[\"a\", [\"b\"]]}"
+ ],
+ [
+  "{\"q\":\"use {\"}",
+  null
+ ],
+ [
+  "{\"a\": \"x\ty\nz\"}",
+  "{\"a\": \"x\\ty\\nz\"}"
+ ],
+ [
+  "{\"a\": \"x\u0001\"}",
+  null
+ ],
+ [
+  "[1 2 3]",
+  "[1, 2, 3]"
+ ],
+ [
+  "['it's']",
+  "[\"it\\\"s\"]"
+ ],
+ [
+  "{\"q\": \"say \"hi\" now\"}",
+  "{\"q\": \"say \\\"hi\\\" now\"}"
+ ],
+ [
+  "{\"a\":1}}",
+  "{\"a\":1}"
+ ],
+ [
+  "[1]]]",
+  "[1]"
+ ],
+ [
+  "{,\"a\":1}",
+  "{\"a\":1}"
+ ],
+ [
+  "[,1]",
+  "[1]"
+ ],
+ [
+  "[1,,2]",
+  "[\n[1],2\n]"
+ ],
+ [
+  "{\"a\":1,,\"b\":2}",
+  null
+ ],
+ [
+  " { \"a\"﻿:1}",
+  " { \"a\" :1}"
+ ],
+ [
+  "+",
+  null
+ ],
+ [
+  "\"a\" +",
+  "\"a\""
+ ],
+ [
+  "\"a\" + 1",
+  null
+ ],
+ [
+  "{\"a\": \"b\" \"c\": \"d\"}",
+  "{\"a\": \"b\", \"c\": \"d\"}"
+ ],
+ [
+  "null null",
+  null
+ ],
+ [
+  "{\"a\": abc def, \"b\": x:y}",
+  "{\"a\": \"abc def\", \"b\": \"x:y\"}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"nulldomains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"nulldomains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{\"q\":[\"a [b\"]}",
+  "{\"q\":[\"a\", [\"b\"]]}"
+ ],
+ [
+  "\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n     -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  null
+ ],
+ [
+  "{\"a\");\"b\" \"c\": \"d\"}",
+  null
+ ],
+ [
+  "[\"a,```b\",\"c:```d\",{\"e```f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气```😀```“quoted”\"]",
+  "[\"a,```b\",\"c:```d\",{\"e```f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气```😀```“quoted”\"]"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1),\n          [\n            2,\n            [\n  ```            3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\")\",\n          [\n            2,\n            [\n  \"\",\"            3\"\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://exampcom\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://exampcom\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{na+ 'John', age: 3, }",
+  null
+ ],
+ [
+  "{\"url\": https:xale.com/a?",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id/\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id/\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "{\"f",
+  "{\"f\":null}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nest",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nest\":null}"
+ ],
+ [
+  "{https://ahttps://:/*0012+3,/*https://bhttps://:/*-.5,/*https://chttps://:/*2.,/*https://dhttps://:/*1e,/*https://ehttps://:/*-,/*https://fhttps://:/*1a}",
+  "{\"https\":null}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"http/example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turnf(0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"http/example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turnf(0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "a\":1}",
+  null
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.co",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.co\"]}]}"
+ ],
+ [
+  "{\"a\": \"b\\u26",
+  "{\"a\": \"b\"}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "{\"a\": #34;b}#x22}",
+  null
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (lan",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (lan\"}]}"
+ ],
+ [
+  "+",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"search_quere",
+  "{\"search_quere\":null}"
+ ],
+ [
+  "f([1,]",
+  "[1]"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\n\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\n\":\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "}",
+  null
+ ],
+ [
+  "{\"q\":[\"a [b\"]}",
+  "{\"q\":[\"a\", [\"b\"]]}"
+ ],
+ [
+  "{\"find\":[{\"r",
+  "{\"find\":[{\"r\":null}]}"
+ ],
+ [
+  "[\"a , b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},&amp;[[],",
+  "[\"a , b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},\"&amp;\",[[]]]"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"dmains\":[\"example.cm\",\"docs.rs\"]}],\"resphttps://e_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"dmains\":[\"example.cm\",\"docs.rs\"]}],\"resphttps://e_length\":\"short\"}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://e//ple.com\")\"patternTrue\"it's {here}\"}])\"a\":[true)false)null)-15000000000)0.25)\"\"]}",
+  null
+ ],
+ [
+  "{\"\"a\":[1,2",
+  "{\"\\\"a\":[1,2]}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"resonse_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"resonse_length\":\"short\"}"
+ ],
+ [
+  "{\\\t\"a\\\":...\\\"b\\\"}",
+  null
+ ],
+ [
+  "{\"sear)h_query\"\\u00e9[{\"q\"\\u00e9\"rust (language) \\\"async\\\"\",\"recency\"\\u00e97,\"domains\"\\u00e9[\"example.com\",\"docs.rs\"]}],\"response_length\"\\u00e9\"short\"}",
+  null
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{&quot;a&quot;: &quot;x &amp; y&quot;",
+  "{\"a\": \"x & y\"}"
+ ],
+ [
+  "{\n  \"search_query\":f(\n    {\n      \"q\": \"rust (language) \\\"async\\\"\"7\n      \"recency\": 77\n      \"domains\": [\n        \"example.com\"7\n        \"docs.rs\"\n      ]\n    }\n  ]7\n  \"response_length\": \"short\"\n}",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattn\":\"it's {here}\"\u0002}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  null
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  ");{\n\"a\"",
+  null
+ ],
+ [
+  "[1 0 30]",
+  "[1, 0, 30]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"ca“ts\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"ca“ts\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  ":  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  null
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rus+language) \\\"async\\\"\",\n      \"recency\":'7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n    ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rus+language) \\\"async\\\"\",\n      \"recency\":\"7\",\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n    ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "0&#39;",
+  "\"0&#39;\""
+ ],
+ [
+  "[\"a,\nb\",\"c:\nd\",{\"e\nf\":\"g",
+  "[\"a,\\nb\",\"c:\\nd\",{\"e\\nf\":\"g\"}]"
+ ],
+ [
+  "{//}a}: abc def, }b}: x:}y}",
+  "{}"
+ ],
+ [
+  "{",
+  "{}"
+ ],
+ [
+  "\"a\" + ",
+  "\"a\""
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\"\u0002\"pattern\":\"it's {here}\"}]\u0002\"a\":[true\u0002f)se\u0002null\u0002-15000000000\u00020.25\u0002\"\"]}",
+  null
+ ],
+ [
+  "[&#39;1*/",
+  "[\"1*\",\"/\"]"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "[\"a,(b\",\"c\\(d\",{\"e(f\"\\\"g\\nh\\\\i/j\"},[[],{}],\"天气(😀(“quoted”\"]",
+  null
+ ],
+ [
+  "{\n””\"search_query\":”[\n””””{\n””””””\"q\":”\"rust”(language)”\\\"async\\\"\"e\n””””””\"recency\":”7e\n””””””\"domains\":”[\n””””””””\"example.com\"e\n””””””””\"docs.rs\"\n””””””]\n””””}\n””https://e\n””\"response_length\":”\"short\"\n}",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\"/*\n      \"recency\": 7/*\n      \"domains\": [\n        \"example.co",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\"}]}"
+ ],
+ [
+  "null null",
+  null
+ ],
+ [
+  "{\n  \"open\"/ [\n    {\n      \"ref_id\"/ \"https///example.com/a?=c&d=[e]\"\n    },\n    {\n      \"ref_id\"/ \"turn0se",
+  null
+ ],
+ [
+  "[",
+  "[]"
+ ],
+ [
+  " { ```a\"﻿:",
+  " { \"\":\"a\\\"﻿:\"}"
+ ],
+ [
+  "{\"find\"}[{\"ref_id\"}\"https}//example.com\",\"pattern\"}\"it's {here}\"}],\"a\"}[true,false,null,-15000000000,0.25,\"\"]}",
+  null
+ ],
+ [
+  "{\"q\u0002\":[\"aa [b\" ",
+  null
+ ],
+ [
+  "{\"1 \"b\" 2",
+  "{\"1 \\\"b\": 2}"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    fase,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    \"fase\",\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{\"",
+  "{\"\":null}"
+ ],
+ [
+  "{\n  /search_query/: [\n    {\n      /q/: /rust (language) \\/async\\//,\n      /recency/: 7,\n      /domains/: [\n        /example.com/,\n        /docs.rs/\n      ]\n    }\n  ],\n  /response_length/: /short/\n}",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"a\": ",
+  "{\"a\": null}"
+ ],
+ [
+  "{\"[nd\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's { here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"[nd\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's { here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"image_query\":[{\"q\"”:\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\"😀:[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "{\"image_query\":https://[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "{}image_query}:[{}q}:}cats}}],}nested}:{}a}:{}b}:{}c}:[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{“\"search_query\":[{\"q\":\"rust (language) \\",
+  "{\"\\\"search_query\":[{\"q\":\"rust (language)\"}]} "
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "{\n  aope\nna: [\n    {\n      aref_ida: ahttps://example.com/a?b=c&d=[e]a\n    },\n",
+  null
+ ],
+ [
+  "]",
+  null
+ ],
+ [
+  "{\"a\": \"\\u12xy\"}",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\":\"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\":\"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "[\n//“a,/b“,\n//“c:/d“,\n//{\n////“e/f“:/“g\\nh\\\\i/j“\n//},\n//[\n////[],\n////{}\n//],\n//“天气/😀/“quoted”“\n]",
+  "[\n\n\n\n\n\n\n\n\n\n\n]"
+ ],
+ [
+  "{\n  \"image_quer y\"” [\n    {\n      \"q\"” \"cats\"\n    }\n  ],\n  \"neste",
+  null
+ ],
+ [
+  "{\n  \"image_query\"``` [\n    {\n      \"q\"``` \"cats\"\n    }\n  ],\n  \"nested\"``` {\n    \"a\"``` {\n      \"b\"``` {\n        \"c\"``` [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }  }\n  }\n}",
+  null
+ ],
+ [
+  "{\"a\":2'.}",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (langua",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (langua\"}]}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\"&amp;\"recency\":7&amp;\"domains\":[\"example.com\"&amp;\"docs.r/*]}]&amp;\"response_length\":\"short\"}",
+  null
+ ],
+ [
+  "{\"a\": \"x\u0001\"}",
+  null
+ ],
+ [
+  "{\n  &#39;image_query&#39;: [\n    {\n      &#39;q&#39;: &#39;cats&#39;\n    }\n  ],\n  &#39;nested&#39;: {\n    &#39;a&#39;: {\n      &#39;b&#39;: {\n        &#39;c&#39;: [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"h",
+  "{\"find\":[{\"ref_id\":\"h\"}]}"
+ ],
+ [
+  "`jsn\n{\"aundefined: 1}\n```",
+  null
+ ],
+ [
+  "{\n  `find`: [\n    {\n      `ref_id`: `https://example.com`,\n      `pattern`: `it's {here}`\n    }\n  ],\n  `a`: [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    ``\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it\\\"s {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{\"search_quer",
+  "{\"search_quer\":null}"
+ ],
+ [
+  "[\"a, b\"0,\"c",
+  "[\"a, b\",0,\"c\"]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "\"a\"undefin’ +",
+  null
+ ],
+ [
+  "{: \"x\u0001+\"}",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "/* c */ {\"a/b\\/c/} // end",
+  " {\"a/b\\/c/} // end\":null}"
+ ],
+ [
+  "{\n  \"open\":    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0arch1\",\n      \"lineno\":+2\n    }\n  ]\n}",
+  null
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_gth\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_gth\":\"short\"}"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n     \\u00e9attern\": \"]it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n   false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted\"]"
+ ],
+ [
+  "{\n  \"```earch_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"```earch_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -”15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    \"-\",\"15000000000,\\n    0.25\",\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":ats\"}],\"neste",
+  "{\"image_query\":[{\"q\":\"ats\"}],\"neste\":null}"
+ ],
+ [
+  "[1,2,...]",
+  "[1,2]"
+ ],
+ [
+  "{\n  \\u00e9search_query\\u00e9: [\n    {\n      \\u00e9q\\u00e9: \\u00e9rust (language) \\\\u00e9async\\\\u00e9\\u00e9//\n      \\u00e9recency\\u00e9: 7//\n      \\u00e9domains\\u00e9: [\n        \\u00e9example.com\\u00e9//\n        \\u00e9docs.rs\\u00e9\n      ]\n    }\n  ]//\n  \\u00e9response_length\\u00e9: \\u00e9short\\u00e9\n}",
+  null
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天//气 😀 “quoted”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天//气 😀 “quoted”\"\n]"
+ ],
+ [
+  "{+search_query+:[{+q+:+rust (language) \\+asyn,c\\++,+recency+:7,+domains+:[+example.com+,+docs.rs+]}],+response_length+:+shor",
+  null
+ ],
+ [
+  "{\n  ”search_query”: [\n    {\n      ”q”: ”rust (lan/guage) \\”async\\””,\n      ”recency”: 7,\n      ”domains”: [\n        ”example.com”,\n        ”docs.rs”\n      ]\n    }\n  ],\n  ”response_length”: ”short”\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (lan/guage) ”async”\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (anguage) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"sh“rt\"}",
+  "{\"search_query\":[{\"q\":\"rust (anguage) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"sh“rt\"}"
+ ],
+ [
+  " ",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b)\"c\":[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n/    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  null
+ ],
+ [
+  "+",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n }\n  ],\n  \"nested\": {\n    \"a\": {",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n }\n  ],\n  \"nested\": {\n    \"a\": {}}}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{7a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"7a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  ",",
+  null
+ ],
+ [
+  "{\"]find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it'sTrue{here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"]find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it'sTrue{here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{.find.:[{.ref_id.:.https://example.com.].patte\":.it's {here}.}]].a.:[true]false]null]-15000000000]0.25]..]}",
+  "{\".find.\":[{\".ref_id.\":\".https:\"}]}"
+ ],
+ [
+  "{\"a\"",
+  "{\"a\":null}"
+ ],
+ [
+  "null nu",
+  null
+ ],
+ [
+  "{]open]:[{]ref",
+  null
+ ],
+ [
+  "{\n  \"open\"+[\n    {😀    \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  null
+ ],
+ [
+  "undefined,",
+  "null"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":’https://example.com\",\\attern\":\"it's’{here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q&#39;\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "{\n77\"find\":7[\n7777{\n777777\"ref_id\":7\"https://example.com\",\n777777\"pattern\":7\"it's7{here}\"\n7777}\n77],\n77\"a\":7[\n7777true,\n7777false,\n7777null,\n7777-15000000000,\n77770.25,7777\"\"\n77]\n}",
+  null
+ ],
+ [
+  "]1]\\",
+  null
+ ],
+ [
+  "\"a\" + 1",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"a\": \"\\u12xy\"}",
+  null
+ ],
+ [
+  "{\"a\": \"b\\u26",
+  "{\"a\": \"b\"}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.s\"]}],\"response_leng",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.s\"]}],\"response_leng\":null}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "\"a...+ 1",
+  "\"a...+ 1\""
+ ],
+ [
+  "```json\n{\"a\": 1}\n```",
+  "\n{\"a\": 1}\n"
+ ],
+ [
+  "{\nimage_q",
+  "{\n\"image_q\":null}"
+ ],
+ [
+  "{\"image_que“ry\":[{\"q\":\"cats\"’\"nes",
+  "{\"image_que“ry\":[{\"q\":\"cats\",\"\\\"nes\":null}]}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}]]"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{:[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "[\"a, ,\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a,\" ,\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"q\":[\"a \"b\"]}",
+  "{\"q\":[\"a \\\"b\"]}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"r",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"r\":null}]}"
+ ],
+ [
+  "\"a\n\":}",
+  null
+ ],
+ [
+  "{\"search_query\":[{`\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"-s\"}]\u0002\"nested\":{\"a\":{\"b\":{\"c\":[1\u0002[2\u0002[3]]]}}}}",
+  null
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\n  \"fin// [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": t's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    ",
+  null
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n  ” }\n  ],\n  \"response_length\": \"short\"\n}",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[ue,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[\"ue\",false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  " ",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          []]}}}}\n"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"&amp;ef_id\":\"turn0search1\",\"lineno\"2}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"&amp;ef_id\":\"turn0search1\",\"lineno\":2}]}"
+ ],
+ [
+  "['it's']",
+  "[\"it\\\"s\"]"
+ ],
+ [
+  "\"a\" + 1",
+  null
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{\"image_query\":[{\"q\"`:\"cats\"}],\"nested\":{\"a\":{\"b\":{7c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\":\\\"cats\\\"\"}],\"nested\":{\"a\":{\"b\":{\"7c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\"😀 \"turn0serch1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  null
+ ],
+ [
+  "{\"a\"1,,\"b\"\\u00e92}",
+  null
+ ],
+ [
+  "{\n  \"open\": [\n    //      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0searundefinedch1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "[\n{\n  \"open\": []\n    \n    },\n    {\n      \"ref_id\": \"turn0searundefinedch1\",\n      \"lineno\": 12\n    }\n  \n]\n"
+ ],
+ [
+  "{}\"b\\u",
+  null
+ ],
+ [
+  "{\"find\":[{\"re_i*/d\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,nul```l,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"re_i*/d\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,\"nul\",\"\",\"l\",-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://examp😀le.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,\\\"500000",
+  "{\"find\":[{\"ref_id\":\"https://examp😀le.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,\"500000\"]}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[[2,[3]]]}}}}"
+ ],
+ [
+  "{\n  \"find\": [\n",
+  "{\n  \"find\": []}\n"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "{\"o\npen\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"o\\npen\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "[",
+  "[]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "“a\"}",
+  "\"a\""
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\"-:{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "}“",
+  null
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\"::{\"c\":[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "{+find+:[{+ref_id+:+https://example.com+pattern+:+it's",
+  null
+ ],
+ [
+  "[\"a, b\",\"c:  d\",{\"e[:\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c:  d\",{\"e\":[\":\",\"g\\\\nh\\\\\\\\i\",\"/j\\\"},[[],{}],\\\"天气 😀 “quoted”\\\"]\"]}]"
+ ],
+ [
+  "{\"find\":[{\"ref_i:\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_i:\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"a\" ",
+  "{\"a\": null}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "[1,,2]",
+  "[\n[1],2\n]"
+ ],
+ [
+  "{\"open\":[{\"r_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":null\"turn0search1\",\"lineno\":12}]}",
+  null
+ ],
+ [
+  "{https://search_queryhttps://:[{https://qhttps://:https://rust (language) \\https://async\\https://https://,https://recencyhttps://:7,https://domainshttps://:[https://example.comhttps://,https://docs.rshttps://]}],https://response_lengthhttps://:https://shorthttps://}",
+  "{\"https\":null}"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": f(\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  null
+ ],
+ [
+  "{\n  \"ope\"n\": [\n    {\n      \"ref_id\": \"https://example.co",
+  "{\n  \"ope\\\"n\": [\n    {\n      \"ref_id\": \"https://example.co\"}]}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}]...\"天气 \"😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 \\\"😀 “quoted”\"]"
+ ],
+ [
+  "{\"search_quer\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"exampl.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_quer\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"exampl.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{\"a\":2,...“}",
+  null
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"ht",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"ht\"}]}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https(//example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,f`alse,null,-150000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https(//example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,\"f\",\"alse\",null,-150000000,0.25,\"\"]}"
+ ],
+ [
+  "[1]]]",
+  "[1]"
+ ],
+ [
+  "[\"a\\\" b\"\\\"\"c: d\"\\\"{\"e f\":\"g\\nh\\\\i/j\"}\\\"[[]\\\"{}]\\\"\"天气 😀 “quoted”\"]",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[\n2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[\n2,[3]]]}}}}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it'snull{here}\"}]\u0002\":[true,false,null,-1",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it'snull{here}\"}],\"\\u0002\":[true,false,null,-1]}"
+ ],
+ [
+  "['i\ts']",
+  "[\"i\\ts\"]"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n  }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n       \t     ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n  }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n       \t     ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\"image_query\":[q\":\"cats\"}]*/,\"nested\":{\"a\":{\"b\":{\"c\":[1,[2*/3]]]}}}}",
+  null
+ ],
+ [
+  "[\"",
+  "[\"\"]"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nest\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nest\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "}",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\"",
+  "{\"image_query\":[{\"q\":null}]}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattrn\":\"it'shttps://{here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattrn\":\"it'shttps://{here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\n  \"open\":\u0002 [\n    {\n      \"ref_id\": \"http",
+  null
+ ],
+ [
+  "{\"q\":\"use {\"}",
+  null
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domai\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domai\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "[True, False, None unde/*fined]",
+  "[true, false, null, \"unde\"]"
+ ],
+ [
+  "['s']",
+  "[\"s\"]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":1//}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":1}]}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"e]mple.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"e]mple.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\"&a39;\n      \"pattern\": \"it's {here}\"\n    }\n  ]&#39;\n  \"a\": [\n    true&#39;\n    false&#39;\n    null&#39;\n    -15000000000&#39;\n    0.25&#39;\n    \"\"\n  ]\n}",
+  null
+ ],
+ [
+  "{\"fin\u0002",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[]]]"
+ ],
+ [
+  "{/*open/*:[{/*ref_id/*:/*https://example.com/a?b=c&d=[e]/*},{/*ref_id/*:/*turn0search1/*,/*lineno/*:12}]}",
+  "{}"
+ ],
+ [
+  "{\"a\":2,...}",
+  "{\"a\":2}"
+ ],
+ [
+  "{\"search_quundefinedy\":[{\"q\");:\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":",
+  null
+ ],
+ [
+  "{\"image_query\"[{\"q\":\"cats//\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats//\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "]",
+  null
+ ],
+ [
+  "['it''.",
+  "[\"it\",\".\"]"
+ ],
+ [
+  "{\"a\": 00123, \"b\":\\.5, ",
+  null
+ ],
+ [
+  "{&quot;a&quot;: &quote;x amp; y&quo//t;}",
+  "{\"a\": \"&quote;x amp; y&quo\"}"
+ ],
+ [
+  "\"hello\" + \" world\"",
+  "\"hello world\""
+ ],
+ [
+  "{\"a\": \"The T\\V i`s 72\"\"}",
+  "{\"a\": \"The TV i`s 72\\\"\"}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response(ength\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response(ength\": \"short\"\n}"
+ ],
+ [
+  "{\"open\":[{\"refnulld\":\"https://example.com/a?b=c&=[e]\"},{\"ref_id\":\"t",
+  "{\"open\":[{\"refnulld\":\"https://example.com/a?b=c&=[e]\"},{\"ref_id\":\"t\"}]}"
+ ],
+ [
+  "[1,(2]",
+  "[1,\"(2\"]"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "callback({\"a\"undefined",
+  "{\"a\\\"undefined\":null}"
+ ],
+ [
+  "{\"image_query\":[}{\"q \":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "[\"",
+  "[\"\"]"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\"find\":True{\"r",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n'  ]);\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1);\na          [\n            2);\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  null
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b==[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b==[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"",
+  "{\"\":null}"
+ ],
+ [
+  "[\n  \"a\\\" b\"\\\"\n  \"c: d\"\\\"\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  }\\\"\n  [\n    []\\\"\n    {}\n  ]\\\"\n  \"天气 😀 “quote\"d”\"\n]",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nest//ed\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nest//ed\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1null      \"lineno\": 12\n    }\n  ]\n}",
+  null
+ ],
+ [
+  "[1,",
+  "[1]"
+ ],
+ [
+  "..., b\",\"c: d\",{\"e f\"0:\"g\\nh\\\\i/j\"},[[],{}],\"天气https:// 😀 “quoted”\"]",
+  null
+ ],
+ [
+  "\"a\" +",
+  "\"a\""
+ ],
+ [
+  "[\"a{ b\"{\"c: d\"{{\"e f\":\"g\\nh\\\\i/j\"}{[[]{{}]{\"天气 😀 “quoted”\"]",
+  null
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"f_id\": \"https://example.com\",\n     \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"f_id\": \"https://example.com\",\n     \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{\"a\":1}\n{\"b\":2}\n",
+  "[\n{\"a\":1},\n{\"b\":2}\n\n]"
+ ],
+ [
+  "[\n  \"a, b\",\n  \" d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quot",
+  "[\n  \"a, b\",\n  \" d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quot\"]"
+ ],
+ [
+  "{\"a\":&amp;023,&amp;\"b\":&amp;-.5,&amp;\"c\":&amp;2.,&amp;\"d\":&amp;1e,&amp;\"Truee\":&amp;-,&amp;\"f\":&amp;1a}",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n            3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n            3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\n  0open0: [\n    {\n      0ref_id0: 0undefinedtps://exampl",
+  "{\n  \"0open0\": [\n    {\n      \"0ref_id0\": \"0undefinedtps:\"}]}"
+ ],
+ [
+  "[\"a, b\",\"ca d\",{\"e f\"a\"g\\nh\\\\i/j\"},[[,{}],\"天气 😀 “quoted”\"]",
+  null
+ ],
+ [
+  "{https://qhttps://:[https://a`'https://]}",
+  "{\"https\":null}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “(oted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “(oted”\"]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{:[\"a [b\"]}",
+  null
+ ],
+ [
+  "{&amp;a&amp;: &amp;b\\u26",
+  "{\"&amp;a&amp;\": \"&amp;b\\\\u26\"}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"q\":[\"a [b\"]}",
+  "{\"q\":[\"a\", [\"b\"]]}"
+ ],
+ [
+  "[\"https://examplem/a, \"b\"]",
+  "[\"https://examplem/a\", \"b\"]"
+ ],
+ [
+  "😀,);",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 \u0002 \n“quote",
+  null
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref\":null}]}"
+ ],
+ [
+  "\"+\" +",
+  "\"+\""
+ ],
+ [
+  ".\n.....",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }}"
+ ],
+ [
+  "[1”]]]",
+  "[\"1\",\"\"]"
+ ],
+ [
+  "{\"a\"'1}\n{\\u00e9\"'2}\n",
+  null
+ ],
+ [
+  "{\n  \"find\": [\n ,{\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n",
+  "{\n  \"find\": [\n {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": []}\n"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  ".",
+  "0.0"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"e[true,false,null,-15000000000,0.25,\"\"]}",
+  null
+ ],
+ [
+  "/* c */ {\"a\": /b\\/c/} // end",
+  " {\"a\": \"/b\\\\/c/\"} "
+ ],
+ [
+  "[\"a, b\",\"c} d\",{\"ee f\"}\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  null
+ ],
+ [
+  "[\n  \"a\\u00e9 b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\n/*h\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  "[\n  \"a\\u00e9 b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\n/*h\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]"
+ ],
+ [
+  "{\n  \"f```ind",
+  "{\n  \"f```ind\":null}"
+ ],
+ [
+  "{https://image_queryhttps://:[{https://qhttps://:https://catshttps://}],https://nestedhttps://:{https://ahttps://:{https://bhttps://:{https://chttps://:[1,[2,[3]]]}}}}",
+  "{\"https\":null}"
+ ],
+ [
+  "{\n  \\\"find\\\"",
+  "{\n  \"find\":null}"
+ ],
+ [
+  "[",
+  "[]"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"ru\\ (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"ru (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n    ",
+  "{\n  \"open\": [\n    {}]}\n    "
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\"0\"c\":[1,[2",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":\"0\",\"c\":[1,[2]]}}}"
+ ],
+ [
+  "[{]",
+  "[{}]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "[\"a, b\",\"c: d'\",{\"e f\":\"g\\nh\\\\`i/j\"},[[],{}],\"天气 😀 “qud”\"]",
+  "[\"a, b\",\"c: d'\",{\"e f\":\"g\\nh\\\\`i/j\"},[[],{}],\"天气 😀 “qud”\"]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://ex&quot;ample.com/a",
+  "{\"open\":[{\"ref_id\":\"https://ex&quot;ample.com/a\"}]}"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]"
+ ],
+ [
+  "{\"a",
+  "{\"a\":null}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domain\": [\n        \"examplecom\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domain\": [\n        \"examplecom\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "['it's']",
+  "[\"it\\\"s\"]"
+ ],
+ [
+  "{\"a\":f([1,2",
+  "{\"a\":[1,2]}"
+ ],
+ [
+  "]",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\"\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ef_id\":\"tur",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ef_id\":\"tur\"}]}"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\":      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n   ]          3\n            ]\n          ]\n        ]\n      }\n    \n  }\n}",
+  null
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n {\n   ] f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  null
+ ],
+ [
+  "\"a\" +",
+  "\"a\""
+ ],
+ [
+  "{\"a\":\"b,c,\"d\".:\"e\"}",
+  null
+ ],
+ [
+  "[,1]",
+  "[1]"
+ ],
+ [
+  "[\n \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天\\u00e9气 😀 “quoted”\"\n]",
+  "[\n \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天\\u00e9气 😀 “quoted”\"\n]"
+ ],
+ [
+  "\"a\",+",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://examTrueple.com\",\"pattern\":\"it",
+  "{\"find\":[{\"ref_id\":\"https://examTrueple.com\",\"pattern\":\"it\"}]}"
+ ],
+ [
+  "\"a\" + 1",
+  null
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c ",
+  "[\n  \"a, b\",\n  \"c \"]"
+ ],
+ [
+  "{\"q\": \"say \"hi\" now\"}",
+  "{\"q\": \"say \\\"hi\\\" now\"}"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n      +       3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"(https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno*/\":12}]}",
+  "{\"open\":[{\"ref_id\":\"(https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno*/\":12}]}"
+ ],
+ [
+  "{\"a\": ...abc def, \"b\": \ty}",
+  "{\"a\": \"...abc def\", \"b\": \t\"y\"}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "[...,7,8,9]",
+  "[7,8,9]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "{“a”: ‘b’, `c`: ´d´}",
+  "{\"a\": \"b\", \"c\": \"d\"}"
+ ],
+ [
+  "{\n  \"open [\n  '\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "[\n{\n  \"open [\\n  '\\n      \\\"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  \n]\n"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    }\"\n    {\n      \"ref_id\": \"turn0search1\"\"\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\"\",\n    {\n      \"ref_id\": \"turn0search1\",\"\\n      \\\"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust}(language)}\\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust}(language)}\\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "//",
+  null
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]"
+ ],
+ [
+  "[1",
+  "[1]"
+ ],
+ [
+  "{\n  \"open\"&#39; [\n    {\n      \"ref_id\"&#39; \"https&#39;//example.com/a?b=c&d=//[e]\"\n    },\n    {\n      \"ref_id\"&#39; \"turn0search1\",\n      \"l*/ineno\"&#39; 12\n    }\n  ]\n}",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "[...,7,8,9]",
+  "[7,8,9]"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[...[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "[ea, be,ec: de,{ee fe:eg\\nh\\\\i/j",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\":\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\":\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"a\"b,c,\"",
+  "{\"a\\\"b,c,\":null}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"h",
+  "{\"open\":[{\"ref_id\":\"h\"}]}"
+ ],
+ [
+  "[\n  \"a",
+  "[\n  \"a\"]"
+ ],
+ [
+  "{/open/:[{/ref_id/:/https://example.com/a?b=c&d=[e]/},{/ref_id/:/turn0sea 1/,/lineno/:12}]}",
+  null
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n     \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n     \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"url\": hps://examplecom/a?b=c, \"c\": 1}",
+  "{\"url\": \"hps:\"}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{`\":1}}",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://",
+  "{\"find\":[{\"ref_id\":\"https://\"}]}"
+ ],
+ [
+  "{\"search_query\"\u0002[{\"q\"\u0002\"ru(language) \\\"async\\\"\",\"recency\"\u00027,\"domains\"\u0002[\"example.com\",\"docs.rs\"]}],\"response_length\"\u0002\"short\"}",
+  null
+ ],
+ [
+  "\"hello\" \" wor",
+  null
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \"a",
+  "{\"search_query\":[{\"q\":\"rust (language) \",\"a\":null}]}"
+ ],
+ [
+  "{\"open\"+[{\"ref_id\"+\"https+//example.com/a?b=c&d=[e]\"},{\"ref_id\"+\"turn0search1\",\"lineno\"+12}]}",
+  null
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n   https://",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n   \"https://\"]]"
+ ],
+ [
+  "{\"open\":[{\"refd\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0s/*rch1\",\"lineno\":12}]}",
+  "{\"open\":[{\"refd\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0s/*rch1\",\"lineno\":12}]}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "{\"open\":[{\"ref_}id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0srch1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_}id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0srch1\",\"lineno\":12}]}"
+ ],
+ [
+  "[True, False, None, undefined]",
+  "[true, false, null, null]"
+ ],
+ [
+  "[1]]]\n",
+  "[1]\n"
+ ],
+ [
+  "[(",
+  "[\"(\"]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c\"}]}"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c... d\",\n  {\n    \"e f\"... \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {} ],\n😀 \"天气 😀 “quoted”\"\n]",
+  null
+ ],
+ [
+  "{\"a\\u00e9\":2,...}",
+  "{\"a\\u00e9\":2}"
+ ],
+ [
+  "{f(search_queryf(:[{f(qf(:f(rust (language) \\f(async\\f(f(,f(recencyf(:7,f(domainsf(:[f(example.comf(,f(docs.rsf(]}],f(response_lengthf(:f(shortf(}",
+  null
+ ],
+ [
+  "[\n\u0002\u0002\"a,\u0002b\",\n\u0002\u0002\"c:\u0002d\",\n\u0002\u0002{\n\u0002\u0002\u0002\u0002\"e\u0002f\":\u0002\"g\\nh\\\\i/j\"\n\u0002\u0002},\n\u0002\u0002[\n\u0002\u0002\u0002\u0002[],\n\u0002\u0002\u0002\u0002{}\n\u0002\u0002],\n\u0002\u0002\"天&#39;气\u0002😀\u0002“qnulluoted”\"\n]",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/\tj\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/\\tj\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"a\" 1 \"eb\" 2}",
+  "{\"a\": 1, \"eb\": 2}"
+ ],
+ [
+  "{\"i'age_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\"",
+  "{\"i'age_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":null}}}}"
+ ],
+ [
+  "{n",
+  "{\"n\":null}"
+ ],
+ [
+  "{\"a\":[1,2",
+  "{\"a\":[1,2]}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.co\"pattern\":\"it's {here}\"}],\"\":[true,falnull,-15000000000,0.25,\"\"]}",
+  null
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "{\"a\":[{\"b\":1}, {\"ce\"",
+  "{\"a\":[{\"b\":1}, {\"ce\":null}]}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 null“quoted”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 null“quoted”\"\n]"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{&quot;a&quot;: &quot;x &amp; y&quot;}",
+  "{\"a\": \"x & y\"}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language)",
+  "{\"search_query\":[{\"q\":\"rust (language)\"}]}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "\"a+ ",
+  "\"a\""
+ ],
+ [
+  "{\"search_query\":[\"q\":\"rust (language) \\\"asyn\nc\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\"\tttps://exle.com\",\"pattern\":\"it's({here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  null
+ ],
+ [
+  "[\"a, b\",\"c  d\",{\"e f\" \"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c  d\",{\"e f\": \"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "[...`",
+  "[\"\"]"
+ ],
+ [
+  "0",
+  "0"
+ ],
+ [
+  "{“a”: ‘b’, `c`: ´d´}",
+  "{\"a\": \"b\", \"c\": \"d\"}"
+ ],
+ [
+  "{\"image_query\"",
+  "{\"image_query\":null}"
+ ],
+ [
+  "[\n\\u00e9\\u00e9\"a,\\u00e9b\",\n\\u00e9\\u00e9\"c:\\u00e9d\",\n\\u00e9\\u00e9{\n\\u00e9\\u00e9\\u00e9\\u00e9\"e\\u00e9f\":\\u00e9\"g\\nh\\\\i/j\"\n\\u00e9\\u00e9},\n\\u00e9\\u00e9[\n\\u00e9\\u00e9\\u00e9\\u00e9[\",\n\\u00e9\\u00e9\\u00e9\\u00e9{}\n\\u00e9\\u00e9],\n\\u00e90e9\"天气\\u00e9😀\\u00e9“quoted”\"\n]",
+  null
+ ],
+ [
+  "{\topen\t:[{\tref_id\t:\thttps://example.com/a?b=c&d=[e]\t},{\tref_id\t:\tturn0s/*earch1\t,\tlineno\t:12}]}",
+  "[\n{\t\"open\"\t:[{\t\"ref_id\"\t:\t\"https://example.com/a?b=c&d=\"},[\"e\"]]\t},{\t\"ref_id\"\t:\t\"turn0s\"}\n]"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n     } \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n   :        3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  null
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\n  [image_query[: [\n    {\n      [q[: [cats[\n    }\n  ],\n  [nested[: {\n    [a[: {\n      [b[: {\n        [c[: [\n          1,\n          [\n            2,\n          [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  null
+ ],
+ [
+  "/* c */ {\"a\": /b\\/c/} // end",
+  " {\"a\": \"/b\\\\/c/\"} "
+ ],
+ [
+  "{\n--/*image_query/*//-[\n----{\n------/*q/*//-/*cats/*\n----}\n--],\n--/*nested/*//-{\n----/*a/*//-{\n------/*b/*//-{\n--------/*c/*//-[\n----------1,\n----------[\n------------2,\n------------[\n--------------3\n------------]\n----------]\n--------]\n------}\n----}\n--}\n}",
+  null
+ ],
+ [
+  "\\,",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\"😀\"recency\":7😀\"domains\":[\"example.com\"😀\"docs.rs\"]}]😀\"response_length\":\"short\"}",
+  null
+ ],
+ [
+  "{\"a\"\":undefined \"x\u0001\"}",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"}undefined{\"ref_id\":\"tu&amp;n0search1\"undefined\"lineno\"12}]}",
+  null
+ ],
+ [
+  "{\n\\\\\"open\":\\[\n\\\\\\\\{\n\\\\\\\\\\\\\"ref_id\":\\\"https://example.com/a?b=c&d=[e]\"\n\\\\\\\\},\n\\\\\\\\{\n\\\\\\\\\\\\\"ref_id\":\\\"turn0search1\",\n\\\\\\\\\\\\\"lineno\":\\12\n\\\\\\\\}\n\\\\]\n}",
+  null
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],    {}\n  ],\n  \"天气 😀 “quot”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],    {}\n  ],\n  \"天气 😀 “quot”\"\n]"
+ ],
+ [
+  "//search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "[1",
+  "[1]"
+ ],
+ [
+  "{{q{: {eay {hi{ now{}",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\"]\"pattern\":\"it's {here}\"}]]\"a\":[true]false]null]-15",
+  null
+ ],
+ [
+  "[\"a, b\",\"cufineda: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"cufineda: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\"}]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,\"000000000\",0.25,\"\"]}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}”],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{},\"]\",\"天气 😀 “quoted”\"]]"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{,\"a\"",
+  "{\"a\":null}"
+ ],
+ [
+  "[\"a, b\"undefined”\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\\\"undefined”\\\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "\"a True)",
+  "\"a True)\""
+ ],
+ [
+  "{\n  \"image_query\") [\n    {\n      \"`q\") \"cats\"\n    }\n  ],\n  \"nested\") {\n    \"a\") {\n      \"b\") {\n        \"c\") [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\nf(    \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n        } [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  null
+ ],
+ [
+  "{",
+  "{}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n    \\  \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    }`\n    {\n      \"ref_id\": \"turn0search1\"`\n      \"lineno\": 12\n    }\n  ]\n}",
+  null
+ ],
+ [
+  "[\"ahttps:// b\"https://\"c: d\"https://{\"e f\":\"g\\nh\\\\i/j\"}https://[[]https://{}]https://\"天气 😀 “quoted”\"]",
+  "[\"ahttps:\"]"
+ ],
+ [
+  "[\" + \"b\" + 'c', \"x\" +3]",
+  "[\"bc\", \"x\",3]"
+ ],
+ [
+  "[\n))\"a“)b\"“\n))\"c:)d\"“\n)){\n))))\"e)f\":)\"g\\nh\\\\i/j\"\n))}“\n))[\n))))[]“\n)))){}\n))]“\n))\"天气)😀quoted”\"\n]",
+  null
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "[\n&quot;&quot;ea,&quot;be,\n&quot;&quot;ec:&quot;de,\n&quot;&quot;{\n&quot;&quot;&quot;&quot;ee&quot;fe:&quot;eg\\nh\\\\i/je\n&quot;&quot;},\n&quot;&quot;[\n&quot;&quot;&quot;&quot;[],\n&quot;&quot;&quot;&quot;{}\n&quot;&quot;],\n&quot;&quot;e天气&quot;😀&quot;“quoted”e\n]",
+  null
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (l",
+  "{\"search_query\":[{\"q\":\"rust (l\"}]}"
+ ],
+ [
+  "[\"a, b\"",
+  "[\"a, b\"]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://examplom\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://examplom\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    }null    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": \n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },null,    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": \n    null}\n  ]\n}"
+ ],
+ [
+  "{\\\"a\\\": \\\"b\\\"}",
+  "{\"a\": \"b\"}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n    \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n    \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\ta\": \"\\u1",
+  "{\t\"a\": \"\"}"
+ ],
+ [
+  "{\" a\": \"b\" \"",
+  "{\" a\": \"b\\\" \"}"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\"a\":}",
+  "{\"a\":null}"
+ ],
+ [
+  "{\",",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"...e f\"g\\nh\\\\i/j\"},[[],{}\\u00e9\"天气 😀 “quoted”\"]",
+  null
+ ],
+ [
+  "{name: 'John', age: 3, }",
+  "{\"name\": \"John\", \"age\": 3 }"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": (nh\\\\i/j\"\n  },\n  [\n  ],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  null
+ ],
+ [
+  "[1,2",
+  "[1,2]"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}]\"\"nested\":{\"a\":{\"b\":{\"c\":[1\"[2\"[3]]]}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"\\\"nested\":{\"a\":{\"b\":{\"c\":[\"1\",[\"2\",[3]]]}}}}"
+ ],
+ [
+  "{\\\"a\\\":\\\"\"b\\\"}",
+  "{\"a\":\"\\\"b\"}"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  }\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 oted”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 oted”\"\n]"
+ ],
+ [
+  "[1]]]f(",
+  null
+ ],
+ [
+  "{\n  \"find\": [\n   7 {\n  0    \"re",
+  "{\n  \"find\": [\n   7, {\n  \"0\":    \"re\"}]}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://nullexample.com\"/*\"pattern\":\"it's {here}\"}]/*\"a\":[true/*false/*null/*-15000000000/*0.25/*\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://nullexample.com\"}]}"
+ ],
+ [
+  "{\"a\":[{\"b\":1}, {\"c\"",
+  "{\"a\":[{\"b\":1}, {\"c\":null}]}"
+ ],
+ [
+  "search_query\":[{\"q\\\":\"rust (langu",
+  null
+ ],
+ [
+  "[\n  “a, b“,\n  “c: d“,\n  {\n    “e f“: “g\\nh\\\\i/j“\n  },\n  [\n    [],\n    {}\n  ],\n  “天气 😀 “quoted”“\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 \\\"quoted\\\"\"\n]"
+ ],
+ [
+  ");,",
+  "\");\""
+ ],
+ [
+  "[1,,2]",
+  "[\n[1],2\n]"
+ ],
+ [
+  "\"hello\" + \" world\"",
+  "\"hello world\""
+ ],
+ [
+  "{,find,:[{,ref_id,:,https://example.com,,,pattern,:,it's {here},}],,a,:[true,false,null,-15000000000,0.25,,,]}",
+  null
+ ],
+ [
+  "c/lback",
+  null
+ ],
+ [
+  "{`a`: &#34;+&#x22;}",
+  "{\"a\": \"+\"}"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\"\u0002\"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -150000000,\n    0.25,\n    \"\"\n  ]\n}",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\Truei/j\"",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\Truei/j\"}]"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n           2,\n     null       [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n           2,\n     null,       [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\"seundefinedarch_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":0xample.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  null
+ ],
+ [
+  "[\"hell```... \"world\"]",
+  "[\"hell```... \\\"world\"]"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n         ,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n         \n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nest-: {\n    \"a\": {\n     ` \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n  e           3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nest-:\": {\n    \"a\": {\n     \" \\\"b\\\":\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n  \"e           3\"\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "['in\u0002ullt's']",
+  null
+ ],
+ [
+  "{\n\u0002\u0002\"open\":\u0002[\n\u0002\u0002\u0002\u0002{\n\u0002\u0002\u0002\u0002\u0002\u0002\"ref_id\":\u0002\"https://example.com/a?b=c&d=[e]\"\n\u0002*/\u0002\u0002\u0002},\n\u0002\u0002\u0002\u0002{\n\u0002\u0002\u0002\u0002\u0002\u0002\"ref_id\":\u0002\"turn0search1\",\n\u0002\u0002\u0002\u0002\u0002\u0002\"lineno\":\u000212\n\u0002\u0002\u0002\u0002}\n\u0002\u0002]\n}",
+  null
+ ],
+ [
+  "{\"\": &#34`b&#x2/*;}",
+  "{\"\": \"&#34\",\"b&#x2\":null}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"]https://example.com/a?b=c&d=[e]\"},{\"ref_inulld\":\"turn0search1\",\"line+\":12}]}",
+  "{\"open\":[{\"ref_id\":\"]https://example.com/a?b=c&d=[e]\"},{\"ref_inulld\":\"turn0search1\",\"line+\":12}]}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n ",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\"}]}\n "
+ ],
+ [
+  "[f(&amp;,1]",
+  "[\"&amp;\",1]"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{`find`:[{`ref_id`:`https://example.com`,`pattern”`it's :here}`}],`a`:[true,false,null,-15000000000,0.25,``]}",
+  null
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "{\"image_qnulluery\":[{\"q\":\"cats\"}],\"nested\":{\"a&#39;\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_qnulluery\":[{\"q\":\"cats\"}],\"nested\":{\"a&#39;\\\"b\":{\"c\":[1,[2,[3]]]}}}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"ht ://example.com/a?b=c&d=[e]\"\n    }a\n    {\n      \"ref_id\": \"turn0search1\"a\n      \"lineno\": 12\n    }\n  ]\n}",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n                         3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n                         3\n            ]\n          ]}}}}\n        \n      \n    \n  \n"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7     \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,     \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\"😀\"pattern\":\"it's {here}\"}]😀\"a\":[true😀f\nalse😀ull😀-15000000000😀0.25😀\"\"]}",
+  null
+ ],
+ [
+  "[\n))\"a,)b\",\n))\"c:)d\",\n)){\n))))\"e)f\":)\"g\th\\\\i/j\"\n))},\n))[\n))))[],\n)))){}\n)",
+  null
+ ],
+ [
+  "{\n  \"find\": [\n '{\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n   //}\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n \"\",{\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"}\n   \n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (languagnull) \\\"async\\\"\"😀\"recency\":7😀\"domains\":[\"example.com\"😀\"docs.rs\"]}]😀\"response_length\":\"short\"}",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-150(0000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-150,\"(0000\",0.25,\"\"]}"
+ ],
+ [
+  "{\n  \"fin\\\" [",
+  "{\n  \"fin\\\"\": []}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\"https://ex&#39;pl",
+  "{\"find\":[{\"ref_id\\\"https://ex&#39;pl\":null}]}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n         2,\nTrue            [\n...              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n         2,\ntrue,            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{",
+  "{}"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"'https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"'https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "[1,2,3,\u0002]",
+  "[1,2,3,\"\\u0002\"]"
+ ],
+ [
+  "{\"a",
+  "{\"a\":null}"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example./a?b=c&d=[e]\"\n    },\n    {      \"r",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example./a?b=c&d=[e]\"\n    },\n    {      \"r\":null}]}"
+ ],
+ [
+  "[1,2,3,...]&am\\p;0",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    ```\": {\n      \"b\": {7      \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  null
+ ],
+ [
+  "{\":}",
+  null
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"ind\":[{`\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,fals",
+  "{\"ind\":[{\"\\\"ref_id\\\":\\\"https://example.com\\\",\\\"pattern\\\":\\\"it\\\"s {here}\\\"}],\\\"a\\\":[true,fals\":null}]}"
+ ],
+ [
+  "{\n  */find*/: [\n    {\n      */ref_id*/: */https://example.com*/,\n      */pattern*/: */it's {here}*/\n    }\n  ],\n  */a*/: [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    */*/\n  ]\n}",
+  null
+ ],
+ [
+  "&amp;{,\"a\"a1}",
+  null
+ ],
+ [
+  "[\"a, b\",\"c` d\",{\"e f\"`\"g\\nh\\\\i/j\"},[[],{}],\"天气 ",
+  "[\"a, b\",\"c` d\",{\"e f\":\"\\\"g\\nh\\\\i/j\\\"},[[],{}],\\\"天气\"}] "
+ ],
+ [
+  "\"+",
+  "\"\""
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quot&#39;\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quot&#39;\"]"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"a\":1}\n{\"b\":2}\n",
+  "[\n{\"a\":1},\n{\"b\":2}\n\n]"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust,(language),\\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"sho*/rt\"}",
+  "{\"search_query\":[{\"q\":\"rust,(language),\\\"async\\\"\",\"recency\":7,\"domains\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"sho*/rt\"}"
+ ],
+ [
+  "&",
+  "\"&\""
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n    0.25,\n    \"\"\n  ]\n}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"sh/ort\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"sh/ort\"\n}"
+ ],
+ [
+  "1,:3",
+  null
+ ],
+ [
+  "\"a, b\",\"c“ d\",{\"e f\"“\"g\\nh\\\\i/j\"},[[],{}],\"天气 “quoted”\"]",
+  "[\n\"a, b\",\"c“ d\",{\"e f\":\"\\\"g\\nh\\\\i/j\"},[[],{}],\"天气 “quoted”\"\n]"
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{True\"a\": abc def,",
+  null
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}",
+  "{\n  \"image_query\": [\n    {\n      \"q\": \"cats\"\n    }\n  ],\n  \"nested\": {\n    \"a\": {\n      \"b\": {\n        \"c\": [\n          1,\n          [\n            2,\n            [\n              3\n            ]\n          ]\n        ]\n      }\n    }\n  }\n}"
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},:ef_id\":\"turn0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},\":ef_id\",\":\",\"turn0search1\",\"lineno\",\":12\"]}"
+ ],
+ [
+  "[\"a: b\":\"c: d\":{\"e f\":\"g\\nh\\\\i/j\"}:[[]:",
+  "[\"a: b\",\":\",\"c: d\",\":\",{\"e f\":\"g\\nh\\\\i/j\"},\":\",[[],\":\"]]"
+ ],
+ [
+  "[\"a, “b\",\"c: d,{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, “b\",\"c: d\",{\"e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{-a-:-b,c,-d-:-e-}",
+  null
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"emple.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"emple.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "/* c */ {\"a\": /b\\/c/} // end",
+  " {\"a\": \"/b\\\\/c/\"} "
+ ],
+ [
+  "{\"imag_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}} }}",
+  "{\"imag_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}} }}"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气.😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气.😀 “quoted”\"]"
+ ],
+ [
+  "{\"a\": \"one\\\ntwo\", \"b\": \"\\q\"}",
+  "{\"a\": \"one\\ntwo\", \"b\": \"q\"}"
+ ],
+ [
+  "nullmage_query\":[{\"q\":\"cats\"}],\"nested\u0002:{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  null
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"{\"ref_id\":\"turnnull0search1\",\"lineno\":12}]}",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turnnull0search1\",\"lineno\":12}]}"
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":\"g\\&#39;\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"e f\":\"g&#39;i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domain0s\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domain0s\":[\"example.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"😀e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  "[\"a, b\",\"c: d\",{\"😀e f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]"
+ ],
+ [
+  "{.:2....",
+  "{\".\":\"2....\"}"
+ ],
+ [
+  "/* c */ {aaa: /b\\/c/} // e ",
+  " {\"aaa\": \"/b\\\\/c/\"} "
+ ],
+ [
+  "[...7,8,9]",
+  "[7,8,9]"
+ ],
+ [
+  "[\"a, b\"",
+  "[\"a, b\"]"
+ ],
+ [
+  "['😀it'')",
+  "[\"😀it\\\"\",\")\"]"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c&#39; d\",\n  (    \"e f\"&#39; \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  null
+ ],
+ [
+  "{\"a\": \"x\ty\nz\"",
+  "{\"a\": \"x\\ty\\nz\"}"
+ ],
+ [
+  "[True, False None, undefined]",
+  "[true, false, null, null]"
+ ],
+ [
+  "{https://: ‘b’, `: ´d´}",
+  "{\"https\":null}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}",
+  "{\n  \"search_query\": [\n    {\n      \"q\": \"rust (language) \\\"async\\\"\",\n      \"recency\": 7,\n      \"domains\": [\n        \"example.com\",\n        \"docs.rs\"\n      ]\n    }\n  ],\n  \"response_length\": \"short\"\n}"
+ ],
+ [
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"exmple.com\",\"docs.rs\"]}],\"response_length\":\"short\"}",
+  "{\"search_query\":[{\"q\":\"rust (language) \\\"async\\\"\",\"recency\":7,\"domains\":[\"exmple.com\",\"docs.rs\"]}],\"response_length\":\"short\"}"
+ ],
+ [
+  "{\n  \"find\": [\n    f({\n      \"ref_id\": \"https://example.com\",\n      ",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\"}]}\n      "
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\"&quot;\"pattern\":\"it's {here}\"}]&quot;\"a\":[true&quot;false&quot;null&quot;-150000\n00",
+  null
+ ],
+ [
+  "{\"im*/age_query\":",
+  "{\"im*/age_query\":null}"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  "[\n  \"a, b\",\n  \"c: d\",\n  {\n    \"e f\": \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]"
+ ],
+ [
+  "{\"image_quey\"[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}",
+  "{\"image_quey\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\"image_query\":[{\"q\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[1,[2,[3]&#39;]]}}}}",
+  null
+ ],
+ [
+  "[elloundefined \"wo/*rld\"]",
+  "[\"elloundefined\", \"wo/*rld\"]"
+ ],
+ [
+  "['it's",
+  "[\"it\\\"s\"]"
+ ],
+ [
+  "{\"q\"https://[\"a [b]}",
+  null
+ ],
+ [
+  "[\"a, b\",\"c: d\",{\"e f\":{\"g\\nh\\\\i/j\"},[[],{}],\"天气 😀 “quoted”\"]",
+  null
+ ],
+ [
+  "/* c */ {\"a\": /b\\/c/} //} end",
+  " {\"a\": \"/b\\\\/c/\"} "
+ ],
+ [
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}",
+  "{\n  \"open\": [\n    {\n      \"ref_id\": \"https://example.com/a?b=c&d=[e]\"\n    },\n    {\n      \"ref_id\": \"turn0search1\",\n      \"lineno\": 12\n    }\n  ]\n}"
+ ],
+ [
+  "{\"aa\":",
+  "{\"aa\":null}"
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "{\"search_query\" [{\"q\" \"rust (language) \\\"async\\\"\",\"recency\" 7,\"domains\" [\"example.com\",\"docs.rs\"]}],\"response_length\" \"short\"}",
+  "{\"search_query\": [{\"q\": \"rust (language) \\\"async\\\"\",\"recency\": 7,\"domains\": [\"example.com\",\"docs.rs\"]}],\"response_length\": \"short\"}"
+ ],
+ [
+  "",
+  null
+ ],
+ [
+  "{\"a&t;.}",
+  null
+ ],
+ [
+  "+",
+  null
+ ],
+ [
+  "[😀\"a,ab\",\"c:ad\",{+f\":\"g\\nh\\\\i/j\"},[[],{}],\"天气a😀a“quoted”\"]",
+  null
+ ],
+ [
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[ 1,[2,[3]]]}}}}",
+  "{\"image_query\":[{\"q\":\"cats\"}],\"nested\":{\"a\":{\"b\":{\"c\":[ 1,[2,[3]]]}}}}"
+ ],
+ [
+  "{\"find\":[\"ref_id\":\"https://example.com\",\"patter\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  null
+ ],
+ [
+  "{\"a\".1 \"b);}",
+  null
+ ],
+ [
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000,\n   /*0.25,\n    \"\"\n  ]\n}",
+  "{\n  \"find\": [\n    {\n      \"ref_id\": \"https://example.com\",\n      \"pattern\": \"it's {here}\"\n    }\n  ],\n  \"a\": [\n    true,\n    false,\n    null,\n    -15000000000]}\n   "
+ ],
+ [
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\",",
+  "{\"open\":[{\"ref_id\":\"https://example.com/a?b=c&d=[e]\"},{\"ref_id\":\"turn0search1\"}]}"
+ ],
+ [
+  "[,1]",
+  "[1]"
+ ],
+ [
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}",
+  "{\"find\":[{\"ref_id\":\"https://example.com\",\"pattern\":\"it's {here}\"}],\"a\":[true,false,null,-15000000000,0.25,\"\"]}"
+ ],
+ [
+  "[\n  \"a, b\",\n  \"d\",\n   {\n    \"e f\"- \"g\\nh\\\\i/j\"\n  },\n  [\n    [],\n    {}\n  ],\n  \"天气 😀 “quoted”\"\n]",
+  null
+ ],
+ [
+  "{\"",
+  "{\"\":null}"
+ ],
+ [
+  "{\"a\"`(abc(def,(\"b\"`(x`y}",
+  "{\"a\":\"(abc(def,(\\\"b\\\"\",\"(x\":\"y\"}"
+ ]
+]

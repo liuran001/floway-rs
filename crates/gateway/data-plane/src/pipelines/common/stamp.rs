@@ -9,6 +9,22 @@ pub fn hex_id(prefix: &str) -> String {
     format!("{prefix}{}", encode_hex(&rand::random::<[u8; 16]>()))
 }
 
+/// A random UUID, as `crypto.randomUUID()` makes it.
+pub fn uuid() -> String {
+    let mut bytes = rand::random::<[u8; 16]>();
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    let digits = encode_hex(&bytes);
+    let parts = [
+        &digits[..8],
+        &digits[8..12],
+        &digits[12..16],
+        &digits[16..20],
+        &digits[20..],
+    ];
+    parts.join("-")
+}
+
 /// `{ ...value, id }`.
 pub fn with_id(mut value: Json, id: &str) -> Json {
     if let Some(object) = value.as_object_mut() {

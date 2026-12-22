@@ -24,6 +24,7 @@ floway-platform = { path = "crates/libs/platform" }
 floway-http = { path = "crates/libs/http" }
 floway-images = { path = "crates/libs/images" }
 floway-json = { path = "crates/libs/json" }
+floway-json-repair = { path = "crates/libs/json-repair" }
 floway-poly-hash = { path = "crates/libs/poly-hash" }
 floway-pricing = { path = "crates/libs/pricing" }
 floway-protocols = { path = "crates/libs/protocols" }

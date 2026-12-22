@@ -154,5 +154,9 @@ environment must drop them, and the binary refuses to start while
 | `response.created` without `output` from a Responses upstream | Fails with an internal error (500). | Read as an empty output. | The events that follow state the items. |
 | Whole numbers spelled `2.0` in a Codex search request | Refused ("expected number, received object"), or ignored in a `recency`. | Read as the number. | The same JSON number. |
 | Codex search passed on to an upstream | Known fields first, in the order of the schema. | The order of the client. | Same JSON object. |
+| Arguments of a call to a tool that Floway runs in Responses | Repaired even when they are valid JSON, which can change them: `{"q":["a [b"]}` becomes `{"q":["a",["b"]]}`. | Parsed, and repaired only if that fails. | Searches for text with an unclosed bracket were refused as malformed. |
+| Numbers in search commands passed on to an upstream | JavaScript doubles: `1.0` as `1`, large ones rounded. | As the model spelled them. | Same JSON value, without the loss. |
+| `search_context_size: null` of a web search tool in Responses | Fails with an internal error (500). | Taken as not stated. | The published schema allows null. |
+| `allowed_tools` choice without `tools` in Responses, with a tool that Floway runs | Fails with an internal error (500). | Forwarded, for the upstream to refuse. | The client learns what is wrong. |
 | Recompressed images | sharp (libvips) makes the WebP. | libwebp of the same quality after a Lanczos resize, so other bytes with the same dimensions. Cached images of the Node target stay valid. | The model sees the same picture. |
 | AVIF and SVG images for the model | Recompressed as WebP. | Handled as an image that cannot be read, as a damaged one is. | Image search results are rarely either; decoders for them are large. |

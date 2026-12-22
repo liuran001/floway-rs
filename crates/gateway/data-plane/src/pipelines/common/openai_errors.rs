@@ -17,18 +17,23 @@ pub fn invalid_request(message: &str, extra: OpenAIErrorExtra) -> Json {
     openai_error_body(message, "invalid_request_error", extra)
 }
 
+/// `internalDebugErrorFields`.
+pub fn debug_fields(debug: DebugError) -> Json {
+    json!({
+        "name": debug.name,
+        "stack": debug.stack,
+        "cause"?: debug.cause,
+    })
+}
+
 /// `openaiInternalErrorPayload`.
 pub fn openai_internal_error(error: &Error) -> Json {
     let debug = DebugError::new(error);
     json!({
         "error": json!({
             "type": "internal_error",
-            "message": debug.message,
-            "provider_specific_fields": json!({
-                "name": debug.name,
-                "stack": debug.stack,
-                "cause"?: debug.cause,
-            }),
+            "message": debug.message.clone(),
+            "provider_specific_fields": debug_fields(debug),
         }),
     })
 }

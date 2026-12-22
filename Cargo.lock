@@ -880,6 +880,7 @@ dependencies = [
  "floway-http",
  "floway-images",
  "floway-json",
+ "floway-json-repair",
  "floway-platform",
  "floway-pricing",
  "floway-protocols",
@@ -1098,6 +1099,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "floway-json-repair"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

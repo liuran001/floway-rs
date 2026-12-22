@@ -6,6 +6,7 @@ import { chat } from '../translate/chat.mts';
 import { ARGUMENTS as OBJECT_ARGUMENTS, gemini } from '../translate/gemini.mts';
 import { ARGUMENTS, PIXEL, type ProtocolCases, type Tool, realize } from '../translate/random.mts';
 import { responses } from '../translate/responses.mts';
+import { commands } from './search.mts';
 import { answerEvents, answerJson, chance, many, oneOf, OPENAI_ERRORS, pick, prose, refusal, some, sse, type Answer, type Received, type Suite } from './harness.mts';
 
 type Any = any;
@@ -226,7 +227,38 @@ const collaborating = (payload: Any): Any => {
   return made;
 };
 /** What Floway runs itself, which Rust does not yet. */
-const isHosted = ({ type }: Any) => /^(web_search|image_generation)/.test(type ?? '');
+const isHosted = ({ type }: Any) => /^image_generation/.test(type ?? '');
+const SEARCH_TYPES = ['web_search', 'web_search', 'web_search_2025_08_26', 'web_search_preview', 'web_search_preview_2025_03_11'];
+const responsesSearchTool = () => ({
+  type: oneOf(SEARCH_TYPES), ...some({
+    // TypeScript fails on a size of null.
+    search_context_size: [40, () => chance(97) ? oneOf(['low', 'medium', 'high']) : oneOf<unknown>(['huge', 5])],
+    filters: [35, () => chance(95) ? some({ allowed_domains: [60, () => oneOf<unknown>([['a.example'], ['a.example', 'b.example'], [], null])], blocked_domains: [30, () => ['b.example']] }) : oneOf<unknown>([null, 'x', [], { allowed_domains: 'a.example' }, { blocked_domains: many(101, () => 'a.example') }, { allowed_domains: ['https://a.example'] }, { allowed_domains: ['a.example', 5] }, { blocked_domains: [null] }, { blocked_domains: ['a.example/x'] }, { allowed_domains: [' '] }])],
+    user_location: [35, () => chance(90) ? { type: 'approximate', ...some({ city: [60, () => 'Paris'], region: [40, () => oneOf(['Paris', 'IDF', null])], country: [60, () => 'FR'], timezone: [40, () => 'Europe/Paris'] }) } : null],
+    external_web_access: [15, () => chance(50)], search_content_types: [10, () => ['text', 'image']], return_token_budget: [10, () => 'high'],
+  }),
+});
+/** What a client says that a search was, without what Floway sealed. */
+const oldSearch = () => ({
+  type: 'web_search_call', id: `ws_old_${pick(3)}`, status: 'completed', ...some({
+    action: [90, () => oneOf<unknown>([{ type: 'search', query: 'old' }, { type: 'search', query: 'a | b', queries: ['a', 'b'] }, { type: 'open_page', url: 'https://a.example/p' }, { type: 'open_page' }, { type: 'find_in_page', url: 'https://a.example/p', pattern: 'fox' }])],
+  }),
+});
+/** Has the request use OpenAI's own search. */
+const searching = (payload: Any) => {
+  if (chance(45)) return;
+  payload.tools = [...payload.tools ?? []];
+  const place = () => pick(payload.tools.length + 1);
+  if (chance(85)) payload.tools.splice(place(), 0, responsesSearchTool());
+  if (chance(8)) payload.tools.splice(place(), 0, responsesSearchTool());
+  if (chance(8)) payload.tools.splice(place(), 0, { type: 'function', name: oneOf(['web_search', 'web_search_2']), parameters: {} });
+  if (chance(8)) payload.input.splice(pick(payload.input.length + 1), 0, { type: 'additional_tools', role: 'developer', tools: [responsesSearchTool(), { type: 'function', name: 'later', parameters: {} }] });
+  if (chance(12)) payload.input.splice(pick(payload.input.length + 1), 0, oldSearch());
+  const selector = () => oneOf<unknown>([{ type: oneOf(SEARCH_TYPES) }, { type: oneOf(SEARCH_TYPES) }, { type: 'function', name: 'web_search' }, { type: 'function', name: 'later' }]);
+  if (chance(30)) payload.tool_choice = oneOf<() => unknown>([selector, () => ({ type: 'allowed_tools', mode: oneOf(['auto', 'required']), tools: many(1 + pick(3), selector) }), () => 'required'])();
+  if (chance(25)) payload.include = ['web_search_call.results', 'web_search_call.action.sources', 'reasoning.encrypted_content'].filter(() => chance(60));
+  if (chance(25)) payload.max_tool_calls = pick(4);
+};
 PROTOCOLS.openaiResponses = {
   cases: {
     ...responses,
@@ -240,6 +272,7 @@ PROTOCOLS.openaiResponses = {
       if (isHosted(payload.tool_choice ?? {})) delete payload.tool_choice;
       if (chance(12)) payload.reasoning = { ...payload.reasoning, effort: 'disabled' };
       if (chance(5)) payload.include = ['reasoning.encrypted_content'];
+      searching(payload);
       return payload;
     },
     tools: target => (target.tools ?? []).flatMap((tool: Any): Tool[] => {
@@ -320,6 +353,7 @@ const OPTIONS = {
   openaiResponsesAgentMessages: [40, () => 'shim'],
   openaiResponsesStandaloneToolOutput: [40, () => 'shim'],
   openaiResponsesNullUnresolvedFunctionCallNamespace: [40, () => true],
+  openaiResponsesWebSearch: [60, () => 'shim'],
   openaiResponsesStore: [20, () => 'force-false'],
   openaiResponsesPersistentEffort: [50, () => oneOf<unknown>([{ preset: 'off' }, { preset: 'default' }, { preset: 'highest' }, { value: ' low ' }, { value: '' }])],
   geminiGenerateContentWebSearch: [60, () => 'shim'],
@@ -345,6 +379,12 @@ const GOOGLE_QUERIES = [
 ];
 const GOOGLE_TOOLS = ['Search the web for relevant information when', 'Searches for images based on a list', 'Extract all content from the given list of URLs'];
 const imageUrl = () => oneOf(['https://img.example/1', 'https://img.example/2', 'http://img.example/3#x', 'https://u:p@img.example/', 'ftp://img.example/', 'https://img.example/4']);
+const HOSTED_SEARCH = 'Accesses OpenAI web search through text and image search';
+/** What models write for it, not always right. */
+const searchCall = () => {
+  const text = JSON.stringify(commands());
+  return chance(85) ? text : oneOf([text.slice(0, -1), text.slice(0, -2), text.replaceAll('"', "'"), `\`\`\`json\n${text}\n\`\`\``, '', 'no idea', '[]', `${text},`]);
+};
 /** What the web has at `url`. */
 export const outside = (url: string, body: Any): Answer => {
   if (url.startsWith('https://img.example/') || url.startsWith('http://img.example/')) {
@@ -404,6 +444,7 @@ export const generation = (name: string): Suite => {
       isFirst = false;
       return [
         ...first || chance(5) ? [`UPDATE search_config SET ${first || chance(80) ? SEARCH_CONFIGS[0] : oneOf(SEARCH_CONFIGS)}`] : [],
+        ...name === 'openaiResponses' && chance(12) ? [`UPDATE search_config SET ${chance(40) ? 'passthrough_openai_search = 0' : `passthrough_openai_search = 1, alpha_search_upstream_id = '${oneOf(['u1', 'u2', 'gone'])}', alpha_search_model = '${oneOf(['to-openaiResponses', 'to-openaiResponses', 'to-openaiResponses', 'to-anthropicMessages', 'gone'])}'`}`] : [],
         ...name !== 'openaiChatCompletions' && (chance(name === 'openaiResponses' ? 6 : 20) || first && name === 'openaiResponses') ? [settings(name === 'openaiResponses' ? "'global', 'global'" : "'user', '2'")] : [],
       ];
     },
@@ -437,6 +478,10 @@ export const generation = (name: string): Suite => {
         if (!found.has(key)) found.set(key, outside(sent.url, body));
         return found.get(key)!;
       }
+      if (sent.url.endsWith('/alpha/search')) {
+        if (!found.has(sent.body)) found.set(sent.body, chance(20) ? refusal([...OPENAI_ERRORS, { error: { message: 'not here', name: 'UnsupportedLocalWebSearchFeatureError' } }]) : answerJson(chance(12) ? oneOf(['', '7', '{"output":5}', 'text']) : { encrypted_output: null, output: chance(90) ? prose() : '' }));
+        return found.get(sent.body)!;
+      }
       const target = Object.values(PROTOCOLS).find(({ serves }) => serves(sent.url));
       if (target === undefined) throw new Error(`no protocol serves ${sent.url}`);
       if (chance(14)) return refusal(chance(50) ? OPENAI_ERRORS : target.cases.errors);
@@ -445,15 +490,16 @@ export const generation = (name: string): Suite => {
       if (count !== undefined) return answerJson(count());
       const isSearching = sent.body.includes('returns up-to-date information from web sources');
       const queries = isSearching ? many(60, () => oneOf(QUERIES)) : [];
-      ARGUMENTS.push(...queries);
+      const asks = sent.body.includes(HOSTED_SEARCH) ? many(40, searchCall) : [];
+      ARGUMENTS.push(...queries, ...asks);
       const calls = GOOGLE_TOOLS.some(tool => sent.body.includes(tool)) ? many(40, () => oneOf(GOOGLE_QUERIES)) : [];
       ARGUMENTS.push(...calls.map(call => JSON.stringify(call)));
       OBJECT_ARGUMENTS.push(...calls);
       const tools = target.cases.tools(body);
-      const isOwn = ({ name }: Any) => name === 'web_search' || /^google_(search|image_search|browse)/.test(name);
-      const searches = (isSearching || calls.length > 0) && chance(75) ? tools.filter(isOwn) : tools;
+      const isOwn = ({ name }: Any) => /^web_search(_\d)?$/.test(name) || /^google_(search|image_search|browse)/.test(name);
+      const searches = (isSearching || calls.length + asks.length > 0) && chance(75) ? tools.filter(isOwn) : tools;
       const frames = target.cases.stream(body, searches, name);
-      ARGUMENTS.length -= queries.length + calls.length;
+      ARGUMENTS.length -= queries.length + asks.length + calls.length;
       OBJECT_ARGUMENTS.length -= calls.length;
       const events: Any[] = frames.filter(frame => frame.type === 'event').map(frame => frame.event);
       target.season(events);
