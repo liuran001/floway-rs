@@ -9,6 +9,7 @@ use floway_json::{Json, JsonObject, ObjectExt, json, json_object};
 use floway_protocols::openai_chat_completions::{is_error_event, terminal_finish_reason};
 use floway_upstream_runtime::StreamFailure;
 use floway_upstream_shared::model::OpaqueBlobCompatibilityIdentity;
+use indexmap::IndexMap;
 
 use crate::pipelines::chat::affinity::{AffinityCodec, AffinityIdentity, Carried, Projection, Ranking};
 use crate::pipelines::common::{Services, Transform};
@@ -183,7 +184,8 @@ struct Choice {
 pub struct Stamp {
     services: Services,
     identity: AffinityIdentity,
-    choices: BTreeMap<Option<u64>, Choice>,
+    /// In the order in which they first came.
+    choices: IndexMap<Option<u64>, Choice>,
     last_event: Option<Json>,
     failed: bool,
 }
@@ -206,7 +208,7 @@ impl Stamp {
         Self {
             services: services.clone(),
             identity: AffinityIdentity::of(candidate),
-            choices: BTreeMap::new(),
+            choices: IndexMap::new(),
             last_event: None,
             failed: false,
         }

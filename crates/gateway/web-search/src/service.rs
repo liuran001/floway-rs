@@ -7,8 +7,8 @@ use std::sync::Arc;
 use floway_gateway_contracts::usage_metrics::{WebSearchUsageAction, WebSearchUsageRecord};
 use floway_gateway_repo::Repo;
 use floway_gateway_repo::settings::WebSearchConfig;
-use floway_gateway_repo::time::iso_string;
 use floway_http::Fetcher;
+use floway_json::date::iso_string;
 use tokio::sync::OnceCell;
 
 use crate::backend::{ConfiguredBackend, WebSearchBackend};

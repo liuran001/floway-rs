@@ -3,6 +3,7 @@
 //! hex encodings.
 
 pub mod base_encoding;
+pub mod date;
 pub mod lazy_text;
 pub mod number;
 pub mod object;

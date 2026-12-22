@@ -71,7 +71,7 @@ pub type Handler<Op> = Arc<
 pub trait ProtocolOp: Sized + 'static {
     /// As error messages name it.
     const NAME: &'static str;
-    type Request: Clone + Send + 'static;
+    type Request: Clone + Send + Sync + 'static;
     type Response: Send + 'static;
 
     fn handler(pipelines: &UpstreamPipelines) -> Option<&Handler<Self>>;

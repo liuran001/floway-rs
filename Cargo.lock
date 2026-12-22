@@ -857,6 +857,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-gateway-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "floway-http",
+ "floway-upstream-azure",
+ "floway-upstream-custom",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "http",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "floway-gateway-catalog"
 version = "0.1.0"
 dependencies = [
@@ -937,6 +955,8 @@ dependencies = [
  "floway-protocols",
  "floway-proxy",
  "floway-translate",
+ "floway-upstream-azure",
+ "floway-upstream-custom",
  "floway-upstream-runtime",
  "floway-upstream-shared",
  "futures-util",
@@ -1266,6 +1286,34 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+]
+
+[[package]]
+name = "floway-upstream-azure"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-http",
+ "floway-json",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "floway-upstream-custom"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-http",
+ "floway-json",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

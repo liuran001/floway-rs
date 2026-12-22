@@ -32,10 +32,10 @@ use crate::request_logs::{RequestLogStatsCache, RequestLogs};
 use crate::scheduled_maintenance::ScheduledMaintenance;
 use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
 use crate::spilled_files::SpilledFiles;
-use crate::time::iso_string;
 use crate::upstreams::{UpstreamMetrics, UpstreamModels, Upstreams};
 use crate::usage::{Usage, WebSearchUsage};
 use crate::users::{Groups, Users};
+use floway_json::date::iso_string;
 
 /// The clock and the random source the repository reads. Production uses
 /// [`SystemRepoEnv`]; tests substitute deterministic ones.

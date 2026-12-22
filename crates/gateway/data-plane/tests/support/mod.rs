@@ -3,8 +3,8 @@
 
 #![allow(dead_code, reason = "no test uses all of it")]
 
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -17,14 +17,14 @@ use floway_gateway_repo::{MigrationSource, Repo, RepoEnv, SqlDatabase, apply_mig
 use floway_gateway_runtime::Auth;
 use floway_http::{
     BoxFuture, FetchRequest, Fetcher, HttpError, HttpHeaders, HttpRequest, HttpResponse, RequestBody, ResponseBody,
-    WebSocketConnection, read_replayable_body,
+    WebSocketConnection, WsUpgradeOptions, read_replayable_body, ws_connect_on_stream,
 };
 use floway_images::{ImageDimensions, ImageProcessor};
 use floway_json::{Json, JsonObject, ObjectExt};
 use floway_platform::FileStore;
 use floway_protocols::common::HttpRequestBody;
 use floway_protocols::openai_responses::to_compact_payload;
-use floway_proxy::{ProxyRequestTarget, WebSocketRequest};
+use floway_proxy::{ProxyRequestTarget, SystemEntropy, WebSocketRequest};
 use floway_upstream_runtime::OutboundHttpRequest;
 use floway_upstream_runtime::graceful_interrupt::{InterruptAnswer, InterruptRequest};
 use floway_upstream_runtime::ops::{
@@ -45,6 +45,10 @@ use hyper_util::service::TowerToHyperService;
 use serde::Deserialize;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::protocol::Role;
+
+mod socket;
+
+use socket::UpstreamSocket;
 
 /// A clock that tests set, and ids that are never the same.
 #[derive(Default)]
@@ -83,9 +87,19 @@ pub struct Answer {
     pub headers: Vec<(String, String)>,
     pub chunks: Option<Vec<String>>,
     pub fails: Option<String>,
+    /// What answers a message on a WebSocket.
+    pub frames: Option<Vec<String>>,
+    /// The connection is closed after that.
+    pub closes: Option<Closes>,
     /// Seconds to wait for the head, and for each chunk.
     #[serde(skip)]
     pub waits: (u64, u64),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Closes {
+    pub code: u16,
+    pub reason: String,
 }
 
 pub fn unbase64(text: &str) -> Vec<u8> {
@@ -100,6 +114,38 @@ pub struct Script {
     /// What the web answers. Requests to it may come in any order.
     pub outside: Mutex<Vec<(Sent, Answer)>>,
     pub sent_outside: Mutex<Vec<Sent>>,
+    /// How many WebSockets of upstreams are open.
+    pub sockets: AtomicUsize,
+}
+
+/// As iterating over `Headers` lists them.
+fn header_lines(headers: &[(String, String)]) -> Vec<(String, String)> {
+    let mut lines = BTreeMap::<String, String>::new();
+    for (name, value) in headers {
+        let line = lines.entry(name.to_ascii_lowercase());
+        let line = line.and_modify(|known| *known += &format!(", {value}"));
+        line.or_insert_with(|| value.clone());
+    }
+    lines.into_iter().collect()
+}
+
+impl Script {
+    /// The next answer to such a request, which is noted.
+    fn answer(&self, sent: Sent) -> Answer {
+        let answer = {
+            // Hosted tools call upstreams side by side, in an order of their own.
+            let mut answers = self.answers.lock().unwrap();
+            let is_alike = |known: &Sent| known.url == sent.url && known.method == sent.method;
+            let same = answers
+                .iter()
+                .position(|(known, _)| is_alike(known) && known.body == sent.body);
+            // Bodies may hold identifiers made here.
+            let at = same.or_else(|| answers.iter().position(|(known, _)| is_alike(known)));
+            answers.remove(at.unwrap_or_default())
+        };
+        self.sent.lock().unwrap().push(sent);
+        answer.expect("an answer to every request").1
+    }
 }
 
 /// Whether the request goes to the web, not to an upstream.
@@ -177,7 +223,9 @@ impl ImageProcessor for MockImages {
     }
 }
 
-impl Transport for Script {
+struct Upstreams(Arc<Script>);
+
+impl Transport for Upstreams {
     fn direct_fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
         Box::pin(async move {
             let body = match request.body {
@@ -185,43 +233,23 @@ impl Transport for Script {
                 Some(RequestBody::Bytes(bytes)) => bytes,
                 Some(RequestBody::Replayable(body)) => read_replayable_body(&*body).await?,
             };
-            let lines = request
-                .headers
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_str()));
-            let mut headers = HttpHeaders::from_iter(lines).to_wire();
-            for (name, _) in &mut headers {
-                name.make_ascii_lowercase();
-            }
-            headers.sort();
             let sent = Sent {
                 url: request.url,
                 method: request.method,
-                headers,
+                headers: header_lines(&request.headers),
                 // As TS decodes what it records.
                 body: String::from_utf8_lossy(&body).into_owned(),
             };
             if is_outside(&sent.url) {
                 let answer = {
-                    let mut outside = self.outside.lock().unwrap();
+                    let mut outside = self.0.outside.lock().unwrap();
                     let found = outside.iter().position(|(known, _)| *known == sent);
                     found.map(|at| outside.remove(at).1)
                 };
-                self.sent_outside.lock().unwrap().push(sent);
+                self.0.sent_outside.lock().unwrap().push(sent);
                 return answer.unwrap_or_else(missing).respond().await;
             }
-            let answer = {
-                // Hosted tools call upstreams side by side, in an order of their own.
-                let mut answers = self.answers.lock().unwrap();
-                let same = answers
-                    .iter()
-                    .position(|(known, _)| known.url == sent.url && known.body == sent.body);
-                // Bodies may hold identifiers made here.
-                let at = same.or_else(|| answers.iter().position(|(known, _)| known.url == sent.url));
-                answers.remove(at.unwrap_or_default())
-            };
-            self.sent.lock().unwrap().push(sent);
-            answer.expect("an answer to every request").1.respond().await
+            self.0.answer(sent).respond().await
         })
     }
 
@@ -245,10 +273,30 @@ impl Transport for Script {
     fn web_socket<'a>(
         &'a self,
         _: Option<&'a ProxyEntry>,
-        _: &'a ProxyRequestTarget,
-        _: &'a WebSocketRequest,
+        target: &'a ProxyRequestTarget,
+        request: &'a WebSocketRequest,
     ) -> BoxFuture<'a, Result<WebSocketConnection, HttpError>> {
-        unreachable!()
+        Box::pin(async move {
+            assert!(target.tls && target.port == 443);
+            let url = format!("https://{}{}", target.host, request.path);
+            let answer = self.0.answer(Sent {
+                url: url.clone(),
+                method: "UPGRADE".into(),
+                headers: header_lines(&request.headers),
+                body: String::new(),
+            });
+            if let Some(message) = answer.fails {
+                return Err(failure(message));
+            }
+            let options = WsUpgradeOptions {
+                host: target.host.clone(),
+                path: request.path.clone(),
+                headers: request.headers.clone(),
+                subprotocols: Vec::new(),
+            };
+            let socket = UpstreamSocket::new(self.0.clone(), url, answer);
+            ws_connect_on_stream(Box::new(socket), &options, None, Arc::new(SystemEntropy)).await
+        })
     }
 }
 
@@ -536,7 +584,7 @@ impl Upstream for MockUpstream {
 }
 
 /// Only what `is_outside` is there outside.
-struct Outside(Arc<Script>);
+struct Outside(Upstreams);
 
 impl Fetcher for Outside {
     fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
@@ -559,9 +607,26 @@ pub struct Server {
     _files: tempfile::TempDir,
 }
 
+/// Those of the vendor packages.
+pub fn vendors() -> Vec<Arc<dyn Upstream>> {
+    vec![
+        Arc::new(floway_upstream_azure::AzureUpstream::default()),
+        Arc::new(floway_upstream_custom::CustomUpstream::default()),
+    ]
+}
+
 impl Server {
     /// With what `setup` writes into the database.
     pub async fn new(setup: String) -> Self {
+        let upstream = |kind, pipelines| Arc::new(MockUpstream { kind, pipelines }) as Arc<dyn Upstream>;
+        let upstreams = vec![
+            upstream("custom", mock_pipelines()),
+            upstream("copilot", UpstreamPipelines::default()),
+        ];
+        Self::with(upstreams, setup).await
+    }
+
+    pub async fn with(upstreams: Vec<Arc<dyn Upstream>>, setup: String) -> Self {
         let db = SqlDatabase::open_in_memory().unwrap();
         let migrated = db.call(move |conn| {
             apply_migrations(conn, &MigrationSource::Embedded)?;
@@ -575,22 +640,18 @@ impl Server {
             store: DumpStore::new(repo.clone()),
             broker: DumpBroker::default(),
         };
-        let upstream = |kind, pipelines| Arc::new(MockUpstream { kind, pipelines }) as Arc<dyn Upstream>;
         let app = data_plane_routes(Arc::new(Environment {
             repo: repo.clone(),
             files: Arc::new(repo.files().clone()),
             auth: Auth::new(repo.clone(), None, false),
-            upstreams: UpstreamRegistry::new(vec![
-                upstream("custom", mock_pipelines()),
-                upstream("copilot", UpstreamPipelines::default()),
-            ]),
+            upstreams: UpstreamRegistry::new(upstreams),
             dial: DialEnvironment {
                 repo: repo.clone(),
-                transport: script.clone(),
+                transport: Arc::new(Upstreams(script.clone())),
                 runtime_location: Some("LOCAL".into()),
             },
-            external: Arc::new(Outside(script.clone())),
-            external_resources: Arc::new(Outside(script.clone())),
+            external: Arc::new(Outside(Upstreams(script.clone()))),
+            external_resources: Arc::new(Outside(Upstreams(script.clone()))),
             images: Arc::new(MockImages),
             dumps: dumps.clone(),
             codex_catalogs: CodexCatalogs::default(),
@@ -643,7 +704,8 @@ impl Server {
     /// The same while so many connections are open.
     pub async fn settle_but(&self, connections: usize) {
         let metrics = tokio::runtime::Handle::current().metrics();
-        while metrics.num_alive_tasks() > connections {
+        // Each WebSocket of an upstream has a task that reads it.
+        while metrics.num_alive_tasks() > connections + self.script.sockets.load(Ordering::Relaxed) {
             tokio::time::sleep(std::time::Duration::from_micros(200)).await;
         }
     }

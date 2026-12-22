@@ -163,3 +163,4 @@ environment must drop them, and the binary refuses to start while
 | Recompressed images | sharp (libvips) makes the WebP. | libwebp of the same quality after a Lanczos resize, so other bytes with the same dimensions. Cached images of the Node target stay valid. | The model sees the same picture. |
 | AVIF and SVG images for the model | Recompressed as WebP. | Handled as an image that cannot be read, as a damaged one is. | Image search results are rarely either; decoders for them are large. |
 | Wording of a refused inline image | What V8 says about base64, what sharp says about the picture. | What this binary's decoders say, after the same `Failed to decode input image:`. | Status, code and parameter are the same. |
+| Gemini event without `modelVersion` or `responseId` in a later turn of a hosted tool | Sent on without them until the turn states its own. | Filled in from the turn before. | A client sees one response, which has one model. |

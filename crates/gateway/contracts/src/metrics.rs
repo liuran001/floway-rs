@@ -96,16 +96,5 @@ pub fn parse_metrics_hour(hour: &str) -> Result<i64, MetricsHourError> {
     if !(1..=days_in_month).contains(&day) || hour_of_day > 23 {
         return Err(MetricsHourError::Invalid);
     }
-    Ok((days_from_civil(year, month, day) * 24 + hour_of_day) * METRICS_HOUR_MS)
-}
-
-/// Howard Hinnant's `days_from_civil`: (y, m, d) to days since 1970-01-01.
-/// <https://howardhinnant.github.io/date_algorithms.html#days_from_civil>
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = year - i64::from(month <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    Ok((floway_json::date::days_from_civil(year, month, day) * 24 + hour_of_day) * METRICS_HOUR_MS)
 }

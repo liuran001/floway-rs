@@ -18,7 +18,7 @@ use futures_util::{SinkExt, StreamExt};
 use rusqlite::types::ValueRef;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use support::{Answer, Connection, Sent, Server, is_outside, unbase64};
+use support::{Answer, Connection, Sent, Server, is_outside, unbase64, vendors};
 use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Deserialize)]
@@ -26,6 +26,9 @@ struct Vectors {
     /// Long texts of answers are shown by their digests.
     #[serde(default)]
     digests: bool,
+    /// Whether vendor packages serve the upstreams.
+    #[serde(default)]
+    vendors: bool,
     setup: Vec<String>,
     cases: Vec<Case>,
 }
@@ -632,7 +635,11 @@ fn compare(what: &str, ours: &Value, theirs: &Value, label: &str) -> bool {
     }
     let show = |value: &Value| match value {
         Value::String(text) => text.clone(),
-        value => serde_json::to_string_pretty(value).unwrap(),
+        value => {
+            let mut value = value.clone();
+            value.sort_all_objects();
+            serde_json::to_string_pretty(&value).unwrap()
+        }
     };
     let (ours, theirs) = (show(ours), show(theirs));
     println!("\n=== {label}: {what}");
@@ -645,6 +652,10 @@ fn compare(what: &str, ours: &Value, theirs: &Value, label: &str) -> bool {
     let from = parts.unwrap_or(ours.len().min(theirs.len()));
     println!("from line {from}");
     for line in ours.iter().skip(from.saturating_sub(12)).take(24) {
+        println!("  | {line}");
+    }
+    println!("instead of");
+    for line in theirs.iter().skip(from.saturating_sub(2)).take(8) {
         println!("  | {line}");
     }
     for line in theirs.iter().filter(|line| !ours.contains(line)).take(12) {
@@ -764,7 +775,11 @@ async fn say(
 async fn replay(vectors: &str) {
     let mut connections = BTreeMap::new();
     let vectors: Vectors = serde_json::from_str(vectors).unwrap();
-    let server = Server::new(vectors.setup.join(";\n")).await;
+    let setup = vectors.setup.join(";\n");
+    let server = match vectors.vendors {
+        true => Server::with(vendors(), setup).await,
+        false => Server::new(setup).await,
+    };
     let (mut failures, mut seen, mut ours) = (0, [0; KEPT.len()], BTreeMap::new());
     for (at, case) in vectors.cases.into_iter().enumerate() {
         server.env.now.store(case.at, Ordering::Relaxed);
@@ -948,6 +963,26 @@ async fn reranks_are_served_alike() {
 #[tokio::test]
 async fn decisions_are_served_alike() {
     replay(include_str!("decision.generated.json")).await;
+}
+
+#[tokio::test]
+async fn custom_upstreams_serve_alike() {
+    replay(include_str!("custom.generated.json")).await;
+}
+
+#[tokio::test]
+async fn custom_upstreams_serve_web_sockets_alike() {
+    replay(include_str!("custom-websocket.generated.json")).await;
+}
+
+#[tokio::test]
+async fn azure_upstreams_serve_alike() {
+    replay(include_str!("azure.generated.json")).await;
+}
+
+#[tokio::test]
+async fn azure_upstreams_serve_web_sockets_alike() {
+    replay(include_str!("azure-websocket.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

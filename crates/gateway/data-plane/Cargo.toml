@@ -48,6 +48,8 @@ url.workspace = true
 [dev-dependencies]
 brotli.workspace = true
 floway-proxy.workspace = true
+floway-upstream-azure.workspace = true
+floway-upstream-custom.workspace = true
 hyper = { workspace = true, features = ["server"] }
 hyper-util = { workspace = true, features = ["service"] }
 rusqlite.workspace = true

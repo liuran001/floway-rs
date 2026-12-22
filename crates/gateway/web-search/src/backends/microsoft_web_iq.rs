@@ -1,8 +1,8 @@
 //! Microsoft Web IQ. Port of
 //! `gateway/web-search/src/backends/microsoft-web-iq.ts`.
 
-use floway_gateway_repo::time::iso_string;
 use floway_http::HttpResponse;
+use floway_json::date::iso_string;
 use floway_json::string::trim;
 use floway_json::{Json, js_number_string, json};
 use futures_util::future::join_all;

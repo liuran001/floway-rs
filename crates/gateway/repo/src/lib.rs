@@ -19,7 +19,6 @@ pub mod scheduled_maintenance;
 pub mod server_secret;
 pub mod settings;
 pub mod spilled_files;
-pub mod time;
 pub mod upstreams;
 pub mod usage;
 pub mod users;

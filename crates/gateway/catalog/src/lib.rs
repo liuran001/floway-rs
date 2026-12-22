@@ -15,8 +15,8 @@ mod runtime_repo;
 use floway_gateway_contracts::public_models::{PublicModel, PublicModelsResponse};
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::model_aliases::ModelAliasRecord;
-use floway_gateway_repo::time::iso_string;
 use floway_gateway_repo::users::User;
+use floway_json::date::iso_string;
 
 pub use addressable::{AddressableIdEntry, AddressableSurfaces, listed_real_models, load_addressable_surfaces};
 pub use alias::{AliasListing, merge_aliases_into_models};

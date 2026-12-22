@@ -52,8 +52,13 @@ Object.defineProperty(globalThis, 'crypto', {
 
 /** One request of an upstream, as it is sent. */
 export interface Sent { url: string; method: string; headers: [string, string][]; body: string }
-/** `chunks` in base64. The connection fails after them, or instead of them. */
-export interface Answer { status?: number; headers?: [string, string][]; chunks?: string[]; fails?: string }
+/**
+ * `chunks` in base64. The connection fails after them, or instead of them. A
+ * request to open a WebSocket has the method `UPGRADE`, and a message on it
+ * `MESSAGE`; what answers one are `frames`, after which the connection may be
+ * closed.
+ */
+export interface Answer { status?: number; headers?: [string, string][]; chunks?: string[]; fails?: string; frames?: string[]; closes?: { code: number; reason: string } }
 export interface Model { id: string; kind: string; endpoints: Record<string, object>; [more: string]: unknown }
 /** A response, as its client reads it. */
 export interface Received { status: number; text: string; credentials: [string, string][] }
@@ -74,8 +79,12 @@ export interface Suite {
   upstream?: (id: string) => object;
   /** Aliases besides the usual one. */
   aliases?: () => { name: string; kind: string; [more: string]: unknown }[];
+  /** The headers of an upstream that lets a WebSocket open. */
+  upgraded?: () => [string, string][];
   /** Texts that are long are shown by their digests. */
   digests?: boolean;
+  /** The vendor packages that serve the upstreams, instead of the mocks. */
+  registrations?: unknown[];
   /** Requests are messages on WebSockets. */
   isSocket?: boolean;
 }
@@ -207,7 +216,7 @@ export const createHarness = async (suite: Suite) => {
   // A connection registers itself, and does not end before its client leaves.
   initBackgroundSchedulerResolver(() => suite.isSocket ? () => {} : trackBackground);
   // `copilot` does nothing that a client asks for.
-  installMockUpstreamRegistrations([
+  installMockUpstreamRegistrations(suite.registrations ?? [
     createMockUpstreamRegistration({ kind: 'custom' }), createMockUpstreamRegistration({ kind: 'copilot', pipelines: {} }), createMockUpstreamRegistration({ kind: 'chatgpt', pipelines: {} }),
   ]);
   const app = new Hono().onError((error: Any, c: Any) => internalErrorResponse(error, c));
@@ -258,6 +267,53 @@ export const createHarness = async (suite: Suite) => {
 
   // --- The upstream ---------------------------------------------------------
   let exchanges: { sent: Sent; answer: Answer }[] = [];
+  /** An answer over HTTP as the messages of a WebSocket. */
+  const framed = ({ status = 200, chunks, fails }: Answer): Answer => {
+    const text = Buffer.concat((chunks ?? []).map(chunk => Buffer.from(chunk, 'base64'))).toString();
+    const frames = status === 200 ? text.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6)).filter(line => line !== '[DONE]') : [];
+    if (status !== 200) {
+      let error: Any = text;
+      try { error = JSON.parse(text); } catch { /* It is told as it is. */ }
+      frames.push(JSON.stringify({ type: 'error', status, ...typeof error?.error === 'object' ? error : { error: { message: text } } }));
+    }
+    const { type } = (() => { try { return JSON.parse(frames.at(-1) ?? '{}') ?? {}; } catch { return {}; } })();
+    const isOver = type === 'error' || /^response\.(completed|incomplete|failed)$/.test(type);
+    if (fails === undefined && isOver) return { frames };
+    // Without its end nobody would know that no more is to come.
+    return { frames, closes: fails === undefined ? { code: 1000, reason: '' } : { code: 1012, reason: 'restart' } };
+  };
+  /** An upstream's end of a WebSocket, as Workers have it. */
+  const upgradeFetch = async (input: Any, init: Any = {}): Promise<Any> => {
+    const url = String(input);
+    const refused = oneOf(['{"error":{"message":"rejected"}}', 'no', '']);
+    const answer: Answer = chance(88) ? { status: 101, headers: suite.upgraded?.() ?? [] }
+      : chance(30) ? { fails: 'fetch failed' }
+      : { status: oneOf([400, 401, 426, 429, 503]), headers: [['content-length', String(refused.length)], ['content-type', 'application/json']], chunks: [base64(refused)] };
+    exchanges.push({ sent: { url, method: 'UPGRADE', headers: [...new Headers(init.headers)].filter(([name]) => !['upgrade', 'connection'].includes(name)) as [string, string][], body: '' }, answer });
+    const { status, headers, chunks = [], fails } = answer;
+    if (fails !== undefined) throw new TypeError(fails);
+    if (status !== 101) return new Response(Buffer.from(chunks[0]!, 'base64'), { status, headers });
+    const heard: Record<string, (event: Any) => void> = {};
+    const socket = {
+      readyState: 1,
+      accept: () => {},
+      addEventListener: (name: string, listener: (event: Any) => void) => { heard[name] = listener; },
+      removeEventListener: () => {},
+      close: () => { socket.readyState = 3; },
+      send: (text: string) => {
+        const body = JSON.parse(text);
+        const sent = { url, method: 'MESSAGE', headers: [], body: text } as Sent;
+        const answer = framed(suite.answer({ ...sent, method: 'POST' }, body));
+        exchanges.push({ sent, answer });
+        for (const frame of answer.frames!) heard.message!({ data: frame });
+        if (answer.closes !== undefined) {
+          socket.readyState = 3;
+          heard.close!({ ...answer.closes, wasClean: true });
+        }
+      },
+    };
+    return { status: 101, statusText: 'Switching Protocols', headers: new Headers(headers), webSocket: socket, body: null };
+  };
   const answerFetch = async (input: Any, init: Any = {}) => {
     const bytes = isReplayableBody(init.body) ? await readReplayableBody(init.body) : new Uint8Array(await new Response(init.body).arrayBuffer());
     const sent: Sent = { url: String(input), method: init.method ?? 'GET', headers: [...new Headers(init.headers)] as [string, string][], body: new TextDecoder().decode(bytes) };
@@ -278,7 +334,7 @@ export const createHarness = async (suite: Suite) => {
     });
     return new Response(status === 204 || status === 304 ? null : stream, { status, headers });
   };
-  platform.initFetch(answerFetch, { decoders: nodeHttpContentDecoders });
+  platform.initFetch(answerFetch, { decoders: nodeHttpContentDecoders, webSocketFetch: upgradeFetch });
   // Of web search, which has no proxies.
   globalThis.fetch = answerFetch as typeof fetch;
 
@@ -355,7 +411,7 @@ export const createHarness = async (suite: Suite) => {
       const waited = performance.now() - since;
       // After an error there may be more, or nothing.
       if (waited > 100 && frames.some(frame => JSON.parse(frame).type === 'error')) break;
-      if (waited > 10_000) throw new Error(`no end of the answer to ${body}: ${frames.join('\n')}`);
+      if (waited > 10_000) throw new Error(`no end of the answer to ${body}: ${frames.join('\n')} after ${JSON.stringify(exchanges)}`);
       await new Promise(resolve => setTimeout(resolve, 1));
     }
     return frames.splice(0).map(frame => `data: ${frame}\n\n`).join('');
@@ -375,7 +431,8 @@ export const createHarness = async (suite: Suite) => {
     return { recorded: Object.fromEntries(Object.entries(recorded).filter(([, found]) => found.length > 0)), wire };
   };
   const run = async () => {
-    clock += oneOf([0, 1, 900, 61_000, 3_600_000]);
+    // How long an upstream's WebSockets are let be is not told by this clock everywhere.
+    clock += oneOf(suite.isSocket && suite.registrations !== undefined ? [0, 1, 900] : [0, 1, 900, 61_000, 3_600_000]);
     const before = chance(12) ? [`INSERT OR REPLACE INTO site_settings (id, updated_at, request_log_enabled, request_log_record_ip) VALUES (1, 'x', ${pick(2)}, ${pick(2)})`] : [];
     before.push(...suite.before?.() ?? []);
     for (const sql of before) await db.exec(sql);

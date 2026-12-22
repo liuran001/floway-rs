@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 floway-gateway-access-control = { path = "crates/gateway/access-control" }
 floway-gateway-agent-setup = { path = "crates/gateway/agent-setup" }
+floway-gateway-app = { path = "crates/gateway/app" }
 floway-gateway-catalog = { path = "crates/gateway/catalog" }
 floway-gateway-contracts = { path = "crates/gateway/contracts" }
 floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
@@ -30,6 +31,8 @@ floway-pricing = { path = "crates/libs/pricing" }
 floway-protocols = { path = "crates/libs/protocols" }
 floway-proxy = { path = "crates/libs/proxy" }
 floway-translate = { path = "crates/libs/translate" }
+floway-upstream-azure = { path = "crates/upstreams/azure/runtime" }
+floway-upstream-custom = { path = "crates/upstreams/custom/runtime" }
 floway-upstream-runtime = { path = "crates/upstreams/core/runtime" }
 floway-upstream-shared = { path = "crates/upstreams/core/shared" }
 

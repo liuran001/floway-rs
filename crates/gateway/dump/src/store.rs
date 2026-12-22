@@ -13,7 +13,8 @@ use bytes::Bytes;
 use floway_gateway_contracts::dump::{DumpMetadata, DumpUpstreamRef};
 use floway_gateway_repo::spilled_files::SPILLED_FILE_STAGE_GRACE_MS;
 use floway_gateway_repo::upstreams::{read_hue_column, read_kind_column};
-use floway_gateway_repo::{Ctx, Repo, time};
+use floway_gateway_repo::{Ctx, Repo};
+use floway_json::date;
 use floway_platform::FileStore;
 use futures_util::Stream;
 use rusqlite::types::Value as SqlValue;
@@ -196,7 +197,7 @@ fn put(repo: &Repo, key_id: &str, record: WriteRecord) -> anyhow::Result<()> {
     let id = &metadata.persisted.id;
     let created_at = metadata.persisted.completed_at;
 
-    let hour: String = time::iso_string(created_at)[..13]
+    let hour: String = date::iso_string(created_at)[..13]
         .chars()
         .filter(char::is_ascii_digit)
         .collect();

@@ -51,19 +51,6 @@ fn is_credential_query_param(name: &str) -> bool {
             .any(is_joined)
 }
 
-/// `encodeURIComponent`.
-fn encode_uri_component(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for &byte in text.as_bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
 /// The credentials that went out.
 #[derive(Default)]
 struct Credentials(Vec<String>);
@@ -135,7 +122,7 @@ impl Credentials {
             [
                 credential.clone(),
                 quoted[1..quoted.len() - 1].to_owned(),
-                encode_uri_component(credential),
+                floway_json::string::encode_uri_component(credential),
                 form_urlencoded::byte_serialize(credential.as_bytes()).collect(),
             ]
         });

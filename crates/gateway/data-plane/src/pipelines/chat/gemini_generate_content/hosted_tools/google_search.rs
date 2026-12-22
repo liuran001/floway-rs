@@ -75,92 +75,12 @@ fn excluded_domains(entries: &[Json], field: &str) -> Result<Vec<String>, String
     Ok(domains)
 }
 
-/// Days since the epoch of a date in the proleptic Gregorian calendar.
-/// <https://howardhinnant.github.io/date_algorithms.html#days_from_civil>
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// The next `width` digits of `text`.
-fn digits(text: &mut &str, width: usize) -> Option<i64> {
-    let (number, rest) = text.split_at_checked(width)?;
-    if !number.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    *text = rest;
-    number.parse().ok()
-}
-
-fn skip(text: &mut &str, separators: &[char]) -> Option<()> {
-    *text = text.strip_prefix(separators)?;
-    Some(())
-}
-
-/// `Date.parse` of a time in RFC 3339, or of a date alone, in milliseconds
-/// since the epoch. Without an offset it is in UTC. As in V8, a day that its
-/// month does not have is one of the next.
-fn parse_time(mut text: &str) -> Option<i64> {
-    let text = &mut text;
-    let year = digits(text, 4)?;
-    skip(text, &['-'])?;
-    let month = digits(text, 2)?;
-    skip(text, &['-'])?;
-    let day = digits(text, 2)?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let days = days_from_civil(year, month, day);
-    if text.is_empty() {
-        return Some(days * 86_400_000);
-    }
-    skip(text, &['T', 't', ' '])?;
-    let hour = digits(text, 2)?;
-    skip(text, &[':'])?;
-    let minute = digits(text, 2)?;
-    let (mut second, mut millisecond) = (0, 0);
-    if skip(text, &[':']).is_some() {
-        second = digits(text, 2)?;
-        if skip(text, &['.']).is_some() {
-            let length = text.bytes().take_while(u8::is_ascii_digit).count();
-            let (fraction, rest) = text.split_at(length);
-            *text = rest;
-            millisecond = format!("{:0<3}", fraction.get(..3).unwrap_or(fraction)).parse().ok()?;
-            if length == 0 {
-                return None;
-            }
-        }
-    }
-    let is_midnight = hour == 24 && (minute, second, millisecond) == (0, 0, 0);
-    if !(hour < 24 || is_midnight) || minute > 59 || second > 59 {
-        return None;
-    }
-    let mut offset = 0;
-    if skip(text, &['Z', 'z']).is_none() && !text.is_empty() {
-        let sign = if text.starts_with('-') { -1 } else { 1 };
-        skip(text, &['+', '-'])?;
-        let hours = digits(text, 2)?;
-        let _ = skip(text, &[':']);
-        let minutes = digits(text, 2)?;
-        if hours > 23 || minutes > 59 {
-            return None;
-        }
-        offset = sign * (hours * 60 + minutes);
-    }
-    let minutes = (days * 24 + hour) * 60 + minute - offset;
-    text.is_empty().then_some((minutes * 60 + second) * 1000 + millisecond)
-}
-
 /// `parseRfc3339Ms`.
 fn time(value: Option<&Json>, field: &str) -> Result<Option<i64>, String> {
     let Some(value) = value else { return Ok(None) };
     let text = value.as_str().filter(|text| !string::trim(text).is_empty());
     let text = text.ok_or_else(|| format!("{field} must be a non-empty RFC 3339 timestamp string."))?;
-    match parse_time(text) {
+    match floway_json::date::parse(text) {
         Some(time) => Ok(Some(time)),
         None => Err(format!("{field} is not a valid RFC 3339 timestamp: '{text}'.")),
     }
@@ -577,41 +497,6 @@ mod tests {
     use super::*;
 
     /// Each as Node.js 26 has it where local time is UTC.
-    #[test]
-    fn parses_times() {
-        let known = [
-            ("2024-01-01T00:00:00Z", 1_704_067_200_000),
-            ("2024-01-01", 1_704_067_200_000),
-            ("2024-01-01T10:00", 1_704_103_200_000),
-            ("2024-02-31T00:00:00Z", 1_709_337_600_000),
-            ("2024-01-01T24:00:00Z", 1_704_153_600_000),
-            ("2024-01-01t00:00:00.1234567z", 1_704_067_200_123),
-            ("2024-01-01 00:00:00.5+08:00", 1_704_038_400_500),
-            ("2024-01-01T00:00:00-0130", 1_704_072_600_000),
-            ("1969-12-31T23:59:59.999Z", -1),
-            ("0000-03-01T00:00:00Z", -62_162_035_200_000),
-        ];
-        for (text, time) in known {
-            assert_eq!(parse_time(text), Some(time), "{text}");
-        }
-        for text in [
-            "",
-            "x",
-            "2024-13-01",
-            "2024-01-32",
-            "2024-01-01T10Z",
-            "2024-01-01T1:00:00Z",
-            "2024-01-01T00:00:60Z",
-            "2024-01-01T24:00:01Z",
-            "2024-01-01T00:00:00.Z",
-            "2024-01-01T00:00:00,5Z",
-            "2024-01-01T00:00:00+24:00",
-            "2024-01-01T00:00:00 +08:00",
-            "2024-01-01T00:00:00Zx",
-        ] {
-            assert_eq!(parse_time(text), None, "{text}");
-        }
-    }
 
     #[test]
     fn reads_the_queries_of_a_call() {

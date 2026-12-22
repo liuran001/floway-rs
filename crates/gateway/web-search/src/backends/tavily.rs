@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use floway_gateway_repo::time::iso_string;
+use floway_json::date::iso_string;
 use floway_json::string::trim;
 use floway_json::{Json, JsonObject, ObjectExt as _, json, json_object};
 
