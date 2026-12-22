@@ -1,6 +1,7 @@
 // The four protocols that generate text, each to upstreams of every one. The
 // payloads and streams are those of the translation vectors.
 
+import { dataUrl, encoded, images, output } from './images.mts';
 import { anthropic } from '../translate/anthropic.mts';
 import { chat } from '../translate/chat.mts';
 import { ARGUMENTS as OBJECT_ARGUMENTS, gemini } from '../translate/gemini.mts';
@@ -226,8 +227,6 @@ const collaborating = (payload: Any): Any => {
   for (const item of made.input) if (item.type === 'function_call' && chance(20)) item.encrypted_function_args = chance(80) ? [] : oneOf<unknown>([['message'], null]);
   return made;
 };
-/** What Floway runs itself, which Rust does not yet. */
-const isHosted = ({ type }: Any) => /^image_generation/.test(type ?? '');
 const SEARCH_TYPES = ['web_search', 'web_search', 'web_search_2025_08_26', 'web_search_preview', 'web_search_preview_2025_03_11'];
 const responsesSearchTool = () => ({
   type: oneOf(SEARCH_TYPES), ...some({
@@ -259,20 +258,55 @@ const searching = (payload: Any) => {
   if (chance(25)) payload.include = ['web_search_call.results', 'web_search_call.action.sources', 'reasoning.encrypted_content'].filter(() => chance(60));
   if (chance(25)) payload.max_tool_calls = pick(4);
 };
+const imageTool = () => ({
+  type: 'image_generation', ...some({
+    model: [75, () => oneOf(['gpt-image-2', 'painter', 'painter', 'painter', 'painter-new', ...chance(10) ? ['gone', '', 5, null] : []])], size: [40, () => oneOf(['1024x1024', '1024x1536', 'auto', ...chance(4) ? ['1x1'] : []])],
+    quality: [30, () => oneOf(['low', 'high', 'auto', null, ...chance(4) ? ['best'] : []])], background: [20, () => oneOf(['transparent', 'opaque', ...chance(4) ? ['red', ['auto']] : []])],
+    output_format: [40, () => oneOf(['png', 'jpeg', ...chance(6) ? ['webp'] : []])], moderation: [15, () => oneOf(['auto', 'low', ...chance(4) ? ['none'] : []])],
+    output_compression: [15, () => oneOf<unknown>([0, 80, 100, null, ...chance(8) ? [-1, 101, 0.5, '80'] : []])], partial_images: [60, () => oneOf<unknown>([1, 1, 2, 3, 0, null, ...chance(6) ? [-1, 4, 1.5, '2'] : []])],
+    input_fidelity: [20, () => oneOf(['high', 'low', ...chance(4) ? ['some'] : []])], action: [35, () => oneOf(['auto', 'generate', 'edit', 'edit', ...chance(4) ? ['draw'] : []])],
+    input_image_mask: [15, () => oneOf<() => unknown>([() => ({ image_url: dataUrl() }), () => ({ image_url: encoded() }), () => ({ image_url: imageUrl() }), () => ({ image_url: 'https://img.example/1', ...chance(20) ? { file_id: 'file_1' } : {} }), () => oneOf<unknown>([null, {}, 'x', [], { file_id: 'file_1' }, { image_url: 5 }, { image_url: `data:image/png;base64,${PIXEL}`, file_id: 'file_1' }])])()],
+    odd: [2, () => 1],
+  }),
+});
+/** What a client says that an image was. */
+const oldImage = () => ({
+  type: 'image_generation_call', id: `ig_old_${pick(3)}`, status: 'completed', ...some({
+    result: [90, () => chance(90) ? PIXEL : oneOf<unknown>([dataUrl(), encoded(), null, ''])], revised_prompt: [70, () => chance(95) ? prose() : 'long '.repeat(8000)], action: [50, () => oneOf(['generate', 'edit'])], output_format: [40, () => oneOf(['png', 'jpeg', 'webp'])], size: [30, () => '1024x1024'], quality: [20, () => 'high'],
+  }),
+  ...chance(20) ? { status: 'failed', result: null, ...some({ error: [80, () => some({ message: [70, () => 'no'], type: [60, () => oneOf(['server_error', 'image_generation_error'])], code: [60, () => oneOf(['moderation_blocked', 'server_error', null])] })] }) } : {},
+});
+/** Has the request use OpenAI's own images. */
+const painting = (payload: Any) => {
+  if (chance(45)) return;
+  payload.tools = [...payload.tools ?? []];
+  const place = () => pick(payload.tools.length + 1);
+  const isDeclared = chance(90);
+  if (isDeclared) payload.tools.splice(place(), 0, imageTool());
+  if (chance(5)) payload.tools.splice(place(), 0, imageTool());
+  if (chance(6)) payload.tools.splice(place(), 0, { type: 'function', name: 'image_generation', parameters: {} });
+  if (chance(6)) payload.input.splice(pick(payload.input.length + 1), 0, { type: 'additional_tools', role: 'developer', tools: [imageTool()] });
+  for (const part of payload.input.flatMap((item: Any) => [item.content, item.output]).filter(Array.isArray).flat()) {
+    if (part.type !== 'input_image' || chance(4)) continue;
+    delete part.file_id;
+    part.image_url = chance(70) ? `data:image/png;base64,${PIXEL}` : 'https://img.example/1';
+  }
+  if (chance(25)) payload.input.splice(pick(payload.input.length + 1), 0, oldImage());
+  if (chance(30)) payload.input.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Change this.' }, ...many(1 + pick(2), () => ({ type: 'input_image', image_url: chance(80) ? dataUrl() : imageUrl(), detail: 'auto' }))] });
+  if (isDeclared && chance(25)) payload.tool_choice = oneOf<unknown>([{ type: 'image_generation' }, { type: 'image_generation' }, { type: 'function', name: 'image_generation' }, { type: 'allowed_tools', mode: 'required', tools: [{ type: 'image_generation' }] }, 'required']);
+};
 PROTOCOLS.openaiResponses = {
   cases: {
     ...responses,
     payload: () => {
       let payload = RAW_RESPONSES();
       // How a number is spelled is not kept by what TypeScript stores, and then it fails.
-      payload.input = JSON.parse(realize(payload.input)).filter((item: Any) => !isHosted(item));
+      payload.input = JSON.parse(realize(payload.input));
       if (chance(30)) payload = collaborating(payload);
-      const lists = [payload.tools, ...payload.input.map((item: Any) => item.tools)].filter(Array.isArray);
-      for (const list of lists) list.splice(0, list.length, ...list.filter((tool: Any) => !isHosted(tool)));
-      if (isHosted(payload.tool_choice ?? {})) delete payload.tool_choice;
       if (chance(12)) payload.reasoning = { ...payload.reasoning, effort: 'disabled' };
       if (chance(5)) payload.include = ['reasoning.encrypted_content'];
       searching(payload);
+      painting(payload);
       return payload;
     },
     tools: target => (target.tools ?? []).flatMap((tool: Any): Tool[] => {
@@ -285,11 +319,8 @@ PROTOCOLS.openaiResponses = {
   counts: url => url.endsWith('/compact') ? compacted : undefined,
   done: true,
   season: events => {
-    const hosted = new Set(events.filter(event => isHosted(event.item ?? {})).map(event => event.output_index));
-    events.splice(0, events.length, ...events.filter(event => event.output_index === undefined || !hosted.has(event.output_index)));
-    // Neither does it know a response without output.
+    // TypeScript fails on a response without output.
     for (const { response } of events) if (response !== undefined) response.output ??= [];
-    for (const { response } of events) if (response?.output) response.output = response.output.filter((item: Any) => !isHosted(item));
     // Floway's metering in TS fails on this.
     for (const details of events.map(event => event.response?.usage?.input_tokens_details)) if (details?.cached_tokens === null) delete details.cached_tokens;
     const over = events.find(event => /^response\.(completed|incomplete)$/.test(event.type));
@@ -419,6 +450,10 @@ export const generation = (name: string): Suite => {
     { id: 'to-all', kind: 'generation', endpoints: Object.fromEntries(PORTED.map(protocol => [protocol, {}])) },
     { id: 'to-image', kind: 'generation', endpoints: { [name]: {} }, generation: { modalities: { input: ['text'], output: ['image'] } } },
     { id: 'to-none', kind: 'generation', endpoints: { openaiCompletions: {} } },
+    ...name !== 'openaiResponses' ? [] : [
+      { id: 'gpt-image-2', kind: 'generation', endpoints: { openaiImagesGenerations: {}, openaiImagesEdits: {} } }, { id: 'painter-new', kind: 'generation', endpoints: { openaiImagesGenerations: {} } },
+      { id: 'painter', kind: 'generation', endpoints: { geminiGenerateContent: {} }, ...output('image') },
+    ],
   ];
   const conversations: { next: Any; credentials: [string, string][]; turns: number }[] = [];
   let isFirst = true;
@@ -428,7 +463,7 @@ export const generation = (name: string): Suite => {
   return {
     models,
     vary: () => ({
-      options: options(),
+      options: { ...options(), ...name === 'openaiResponses' && chance(60) ? { openaiResponsesImageGeneration: 'shim' } : {} },
       ...name !== 'openaiResponses' ? {} : some({
         generation: [50, () => ({ reasoning: { effort: { supported: oneOf([['low', 'high'], ['none', 'medium', 'max', 'ultra'], ['low', 'persistent'], []]), default: oneOf(['medium', 'ultra']) } } })],
       }),
@@ -482,6 +517,13 @@ export const generation = (name: string): Suite => {
         if (!found.has(sent.body)) found.set(sent.body, chance(20) ? refusal([...OPENAI_ERRORS, { error: { message: 'not here', name: 'UnsupportedLocalWebSearchFeatureError' } }]) : answerJson(chance(12) ? oneOf(['', '7', '{"output":5}', 'text']) : { encrypted_output: null, output: chance(90) ? prose() : '' }));
         return found.get(sent.body)!;
       }
+      if (/\/images\/(generations|edits)$/.test(sent.url) || (body?.generationConfig?.responseModalities ?? []).includes('IMAGE') && !sent.body.includes('Generate an image from')) {
+        const answer = images.answer(sent, body);
+        if (answer.status !== 429) return answer;
+        // Floway waits before it tries again.
+        const wait = oneOf<[string, string]>([['retry-after-ms', '3'], ['retry-after-ms', '7.5'], ['x-ms-retry-after-ms', '4'], ['retry-after', '0.01']]);
+        return { ...answer, headers: [...(answer.headers ?? []).filter(([name]) => name !== 'retry-after'), wait] };
+      }
       const target = Object.values(PROTOCOLS).find(({ serves }) => serves(sent.url));
       if (target === undefined) throw new Error(`no protocol serves ${sent.url}`);
       if (chance(14)) return refusal(chance(50) ? OPENAI_ERRORS : target.cases.errors);
@@ -490,14 +532,17 @@ export const generation = (name: string): Suite => {
       if (count !== undefined) return answerJson(count());
       const isSearching = sent.body.includes('returns up-to-date information from web sources');
       const queries = isSearching ? many(60, () => oneOf(QUERIES)) : [];
-      const asks = sent.body.includes(HOSTED_SEARCH) ? many(40, searchCall) : [];
+      const asks = [
+        ...sent.body.includes(HOSTED_SEARCH) ? many(40, searchCall) : [],
+        ...sent.body.includes('Generate an image from a text description') ? many(70, () => oneOf(['{"prompt":"a cat"}', '{"prompt":"a cat"}', '{"prompt":"a cat\\n in a hat"}', '{"prompt":""}', '{}', '{"prompt":5}', '{"prompt":"a dog"', ''])) : [],
+      ];
       ARGUMENTS.push(...queries, ...asks);
       const calls = GOOGLE_TOOLS.some(tool => sent.body.includes(tool)) ? many(40, () => oneOf(GOOGLE_QUERIES)) : [];
       ARGUMENTS.push(...calls.map(call => JSON.stringify(call)));
       OBJECT_ARGUMENTS.push(...calls);
       const tools = target.cases.tools(body);
-      const isOwn = ({ name }: Any) => /^web_search(_\d)?$/.test(name) || /^google_(search|image_search|browse)/.test(name);
-      const searches = (isSearching || calls.length + asks.length > 0) && chance(75) ? tools.filter(isOwn) : tools;
+      const isOwn = ({ name }: Any) => /^(web_search|image_generation)(_\d)?$/.test(name) || /^google_(search|image_search|browse)/.test(name);
+      const searches = (isSearching || calls.length + asks.length > 0) && chance(85) ? tools.filter(isOwn) : tools;
       const frames = target.cases.stream(body, searches, name);
       ARGUMENTS.length -= queries.length + asks.length + calls.length;
       OBJECT_ARGUMENTS.length -= calls.length;

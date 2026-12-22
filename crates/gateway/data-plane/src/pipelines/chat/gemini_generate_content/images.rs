@@ -2,7 +2,6 @@
 //! the image half of `route-target.ts` and of
 //! `prepareOpenAIImagesEditsUploadFromInline`.
 
-use bytes::Bytes;
 use floway_gateway_contracts::dump::DumpTargetApi;
 use floway_json::{Json, Text, decode_forgiving_base64, string};
 use floway_protocols::common::{FileContent, Frame, UploadedFile};
@@ -21,7 +20,7 @@ use futures_util::{StreamExt, stream};
 use super::errors;
 use crate::pipelines::chat::Attempt;
 use crate::pipelines::common::gemini_errors::gemini_rpc_error;
-use crate::pipelines::common::image_bytes::{EditFormat, sniff, sniff_base64};
+use crate::pipelines::common::image_bytes::{EditFormat, edit_format};
 use crate::pipelines::common::translation::{Bridge, translate_upstream_error};
 use crate::pipelines::common::{Attempted, Services, TranslationRecord, transform};
 use crate::pipelines::image::{edits_target, generations_target};
@@ -62,33 +61,33 @@ async fn read_text(services: &Services, text: Text) -> Result<std::sync::Arc<str
 /// format that OpenAI edits.
 async fn prepare_upload(services: &Services, image: InlineImage, index: usize) -> Result<UploadedFile, OperationError> {
     let InlineImage { mime_type, data } = image;
-    let file = |format: EditFormat, content| UploadedFile {
+    let strict_length = match &data {
+        Text::Lazy(lazy) => lazy.strict_binary_base64_decoded_byte_length(),
+        Text::Inline(_) => None,
+    };
+    let content = match strict_length {
+        Some(byte_length) => FileContent::LazyBase64 {
+            text: data,
+            byte_length,
+        },
+        None => {
+            let text = read_text(services, data).await?;
+            FileContent::Bytes(decode_forgiving_base64(&text).map_err(undecodable)?.into())
+        }
+    };
+    let format = edit_format(services, &content, &mime_type).await;
+    let (format, content) = match format.map_err(OperationError::Internal)? {
+        Ok(format) => (format, content),
+        Err(bytes) => {
+            let webp = services.environment.images.compress_to_webp(bytes, None).await;
+            (EditFormat::Webp, FileContent::Bytes(webp.map_err(undecodable)?))
+        }
+    };
+    Ok(UploadedFile {
         name: format!("image_{index}.{}", format.extension()),
         media_type: format.mime_type().to_owned(),
         content,
-    };
-    if let Text::Lazy(lazy) = &data
-        && let Some(byte_length) = lazy.strict_binary_base64_decoded_byte_length()
-    {
-        let image = data.clone();
-        let sniffed = services.read_files(move |files| sniff_base64(&image, files)).await;
-        let sniffed = sniffed.map_err(OperationError::Internal)?;
-        if let Some(format) = EditFormat::of_mime_type(sniffed.unwrap_or(&mime_type)) {
-            let content = FileContent::LazyBase64 {
-                text: data,
-                byte_length,
-            };
-            return Ok(file(format, content));
-        }
-    }
-    let text = read_text(services, data).await?;
-    let bytes = Bytes::from(decode_forgiving_base64(&text).map_err(undecodable)?);
-    if let Some(format) = EditFormat::of_mime_type(sniff(&bytes).unwrap_or(&mime_type)) {
-        return Ok(file(format, FileContent::Bytes(bytes)));
-    }
-    let webp = services.environment.images.compress_to_webp(bytes, None).await;
-    let webp = webp.map_err(undecodable)?;
-    Ok(file(EditFormat::Webp, FileContent::Bytes(webp)))
+    })
 }
 
 /// `emptyScalarImageError`.

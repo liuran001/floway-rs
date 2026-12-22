@@ -62,7 +62,7 @@ impl RepoEnv for Env {
 }
 
 /// A request that an upstream was sent. Its headers are in order.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Sent {
     pub url: String,
     pub method: String,
@@ -90,7 +90,7 @@ pub fn unbase64(text: &str) -> Vec<u8> {
 /// Answers in the order of its script.
 #[derive(Default)]
 pub struct Script {
-    pub answers: Mutex<VecDeque<Answer>>,
+    pub answers: Mutex<VecDeque<(Sent, Answer)>>,
     pub sent: Mutex<Vec<Sent>>,
     /// What the web answers. Requests to it may come in any order.
     pub outside: Mutex<Vec<(Sent, Answer)>>,
@@ -159,7 +159,7 @@ impl ImageProcessor for MockImages {
         Box::pin(async move {
             anyhow::ensure!(
                 !input.windows(6).any(|part| part == b"broken"),
-                "unsupported image format"
+                "Input buffer contains unsupported image format"
             );
             let target = target.map_or("orig".into(), |size| format!("{}x{}", size.width, size.height));
             Ok(format!("webp {target} {}", floway_platform::sha256_hex(&input)).into())
@@ -200,9 +200,18 @@ impl Transport for Script {
                 self.sent_outside.lock().unwrap().push(sent);
                 return answer.unwrap_or_else(missing).respond().await;
             }
+            let answer = {
+                // Hosted tools call upstreams side by side, in an order of their own.
+                let mut answers = self.answers.lock().unwrap();
+                let same = answers
+                    .iter()
+                    .position(|(known, _)| known.url == sent.url && known.body == sent.body);
+                // Bodies may hold identifiers made here.
+                let at = same.or_else(|| answers.iter().position(|(known, _)| known.url == sent.url));
+                answers.remove(at.unwrap_or_default())
+            };
             self.sent.lock().unwrap().push(sent);
-            let answer = self.answers.lock().unwrap().pop_front();
-            answer.expect("an answer to every request").respond().await
+            answer.expect("an answer to every request").1.respond().await
         })
     }
 

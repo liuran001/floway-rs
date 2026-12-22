@@ -16,8 +16,8 @@ const FILES = [
 const TYPES = ['image/png', 'image/png', 'image/jpeg', 'IMAGE/PNG; a=b', 'image/gif', 'image/x-png', 'application/octet-stream', 'text/plain', ''];
 /** Sometimes one so large that it is kept outside of the request. */
 const file = () => chance(8) ? FILES[8 + pick(2)]! : FILES[pick(8)]!;
-const encoded = () => chance(95) ? file().toString('base64') : oneOf(['%%%', 'abc', ' aGk= ', '']);
-const dataUrl = () => `${oneOf(['data:', 'data:', 'data:', 'DATA:'])}${oneOf(['image/png', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml', ...chance(10) ? ['text/plain', ''] : []])}${chance(10) ? ';a=b' : ''}${chance(97) ? ';base64' : ''},${encoded()}`;
+export const encoded = () => chance(95) ? file().toString('base64') : oneOf(['%%%', 'abc', ' aGk= ', '']);
+export const dataUrl = () => `${oneOf(['data:', 'data:', 'data:', 'DATA:'])}${oneOf(['image/png', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml', ...chance(10) ? ['text/plain', ''] : []])}${chance(10) ? ';a=b' : ''}${chance(97) ? ';base64' : ''},${encoded()}`;
 const url = () => oneOf(['https://img.example/1', 'https://img.example/2', 'http://img.example/3#x', 'https://u:p@img.example/', 'ftp://img.example/', 'nothing', '']);
 const source = (): unknown => chance(94) ? { ...oneOf([() => ({ image_url: dataUrl() }), () => ({ image_url: dataUrl() }), () => ({ image_url: url() }), () => ({ file_id: 'file-1' })])(), ...chance(8) ? { detail: 'high' } : {} }
   : oneOf<unknown>([null, 'x', [], {}, { image_url: 5 }, { image_url: { url: 'x' } }, { image_url: 'https://img.example/1', file_id: 'file-1' }, { file_id: null }]);
@@ -55,7 +55,7 @@ const answerImages = (type: string, isStreamed: boolean, isAsAsked: boolean): An
   return answerEvents(sse(last === -1 ? events : events.slice(0, last + 1), chance(50)));
 };
 
-const output = (...modalities: string[]) => ({ generation: { modalities: { input: ['text', 'image'], output: modalities } } });
+export const output = (...modalities: string[]) => ({ generation: { modalities: { input: ['text', 'image'], output: modalities } } });
 const model = (id: string, endpoints: string[], more = {}) => ({ id, kind: 'generation', endpoints: Object.fromEntries(endpoints.map(name => [name, {}])), ...more });
 const IMAGE_RATES = { ...RATES, input_image_tokens: '0.00001', output_image_tokens: '0.00004' };
 const BAD = ['', '{', 'null', '[]', '{}', '{"model":7}', '{"model":""}', '"text"'];

@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::body::{Body, BodyDataStream};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
-use support::{Answer, Server};
+use support::{Answer, Sent, Server};
 use tokio::time::Instant;
 
 const SETUP: &str = r#"
@@ -40,7 +40,12 @@ const TEXT: &str = r#"{"id":"c","choices":[{"text":"a","index":0,"finish_reason"
 const USAGE: &str = r#"{"id":"c","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}"#;
 
 async fn ask(server: &Server, answer: Answer) -> axum::response::Response {
-    server.script.answers.lock().unwrap().push_back(answer);
+    server
+        .script
+        .answers
+        .lock()
+        .unwrap()
+        .push_back((Sent::default(), answer));
     let request = http::Request::post("/v1/completions")
         .header("authorization", "Bearer sk")
         .body(Body::from(r#"{"model":"m","prompt":"p","stream":true}"#));

@@ -4,6 +4,7 @@
 //! `remap-persistent-effort` stages.
 
 mod history;
+mod image_generation;
 mod prepare;
 mod turns;
 mod web_search;
@@ -72,7 +73,7 @@ struct Slot {
 
 /// The last thing a call does is to be done.
 enum Progress {
-    #[expect(dead_code, reason = "image generation shows partial images")]
+    /// Something for the client.
     Event(JsonObject),
     Done(Outcome),
 }
@@ -117,10 +118,13 @@ async fn next(attempt: Attempt<'_>, mut request: ResponsesRequest) -> Attempted<
 }
 
 /// The tools of `payload` that the upstream has not.
-async fn tools(attempt: Attempt<'_>, payload: &JsonObject) -> Result<Vec<Box<dyn HostedTool>>, OperationError> {
+async fn tools(attempt: Attempt<'_>, payload: &mut JsonObject) -> Result<Vec<Box<dyn HostedTool>>, OperationError> {
     let mut tools: Vec<Box<dyn HostedTool>> = Vec::new();
     if let Some(search) = web_search::WebSearch::prepare(attempt, payload).await? {
         tools.push(Box::new(search));
+    }
+    if let Some(images) = image_generation::ImageGeneration::prepare(attempt, payload).await? {
+        tools.push(Box::new(images));
     }
     Ok(tools)
 }

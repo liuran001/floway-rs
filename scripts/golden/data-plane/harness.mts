@@ -169,7 +169,7 @@ export const createHarness = async (suite: Suite) => {
   const db = createNodeSqliteDatabase(':memory:') as Any;
   await applyMigrations(db, join(repoRoot, 'floway/gateway/repo/migrations'));
   const dumps = new FileDumpStore(db, files);
-  const repo = new SqlRepo(db, dumps);
+  const repo = new SqlRepo(db, files);
   const broker = { publish: async () => {}, subscribe: () => new ReadableStream() };
 
   // --- What everything takes ------------------------------------------------
@@ -185,7 +185,8 @@ export const createHarness = async (suite: Suite) => {
   initDumpBroker(broker);
   const bindings = {
     repo, fileStore: files, imageProcessor, dumpStore: dumps, dumpBroker: broker,
-    externalResourceFetcher: async (url: URL) => answerFetch(url, { method: 'GET' }),
+    // Nothing else is there outside, as the default fetcher above has it.
+    externalResourceFetcher: async (url: URL) => url.hostname === 'img.example' ? answerFetch(url, { method: 'GET' }) : new Response(null, { status: 404 }),
   };
   initGatewayRuntimeBindingsResolver(() => bindings);
   initBackgroundSchedulerResolver(() => trackBackground);

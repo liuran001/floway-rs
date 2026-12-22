@@ -27,7 +27,8 @@ pub struct ExternalImage {
 #[derive(Debug, Clone)]
 pub enum ExternalImageError {
     InvalidUrl,
-    InvalidRedirect,
+    /// Of a response with this status.
+    InvalidRedirect(u16),
     Http(u16),
     TooLarge(usize),
     EmptyBody,
@@ -63,7 +64,7 @@ fn external(url: Result<Url, url::ParseError>) -> Option<Url> {
 }
 
 async fn fetch(fetcher: Arc<dyn Fetcher>, mut url: Url, max_bytes: usize) -> FetchedImage {
-    for _ in 0..=MAX_REDIRECTS {
+    for redirects in 0.. {
         let request = FetchRequest {
             url: url.as_str().to_owned(),
             method: "GET".to_owned(),
@@ -74,8 +75,9 @@ async fn fetch(fetcher: Arc<dyn Fetcher>, mut url: Url, max_bytes: usize) -> Fet
         let status = response.status;
         let headers = HttpHeaders::from_response(&response.headers);
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            let location = headers.get("location").ok_or(ExternalImageError::InvalidRedirect)?;
-            url = external(url.join(location)).ok_or(ExternalImageError::InvalidRedirect)?;
+            let location = headers.get("location").filter(|_| redirects < MAX_REDIRECTS);
+            let location = location.and_then(|location| external(url.join(location)));
+            url = location.ok_or(ExternalImageError::InvalidRedirect(status))?;
             continue;
         }
         if !(200..300).contains(&status) {
@@ -104,7 +106,7 @@ async fn fetch(fetcher: Arc<dyn Fetcher>, mut url: Url, max_bytes: usize) -> Fet
             data: data.into(),
         });
     }
-    Err(ExternalImageError::InvalidRedirect)
+    unreachable!("a redirect ends the loop")
 }
 
 impl ExternalImageFetcher {

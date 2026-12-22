@@ -42,14 +42,14 @@ enum Step {
 }
 
 /// Which item an event is about, and what it does to it.
-type Describe = fn(&Json) -> Option<(u64, Step)>;
+type Describe = fn(&Json) -> Option<(f64, Step)>;
 
 struct Serial {
     describe: Describe,
     is_error: fn(&Json) -> bool,
     /// Events state their place in the stream.
     has_sequence_numbers: bool,
-    current: Option<u64>,
+    current: Option<f64>,
     waiting: Vec<Json>,
     sequence: u64,
     has_failed: bool,
@@ -149,7 +149,7 @@ pub fn serialize_anthropic_messages(events: EventStream) -> EventStream {
             "content_block_stop" => Step::End,
             _ => return None,
         };
-        Some((event.get("index")?.as_index()?, step))
+        Some((event.get("index")?.as_f64()?, step))
     };
     serialize(events, describe, |event| kind(event) == "error", false)
 }
@@ -162,7 +162,7 @@ pub fn serialize_openai_responses(events: EventStream) -> EventStream {
             "response.output_item.done" => Step::End,
             _ => Step::Delta,
         };
-        Some((event.get("output_index")?.as_index()?, step))
+        Some((event.get("output_index")?.as_f64()?, step))
     };
     let is_error = |event: &Json| matches!(kind(event), "error" | "response.failed");
     serialize(events, describe, is_error, true)

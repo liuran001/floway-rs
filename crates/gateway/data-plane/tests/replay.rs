@@ -393,6 +393,15 @@ fn settled_value(value: &mut Value, varies: Varies) {
                 *text = settled(&String::from_utf8_lossy(&body));
                 return;
             }
+            // The file of an item, which is named after its identifier.
+            if let Some((path, name)) = text.rsplit_once('/')
+                && path.starts_with("responses-items/")
+                && let Some((path, _)) = path.rsplit_once('/')
+            {
+                let name = name.rsplit_once('-').map_or(name, |(content, _)| content);
+                *text = format!("{path}/#/{name}");
+                return;
+            }
             // An error as JavaScript shows it.
             let message = text.split("\n    at ").next().unwrap_or_default();
             let message = match message.split_once(": ") {
@@ -482,12 +491,17 @@ fn settled_rows(mut rows: Recorded, varies: Varies) -> Value {
         }
     }
     let is_kept = |table: &str| KEPT.iter().any(|(kept, _)| *kept == table);
-    for (_, rows) in rows.iter_mut().filter(|(table, _)| !is_kept(table)) {
-        rows.sort_by_key(|row| Value::Object(row.clone()).to_string());
+    let mut settled = serde_json::Map::new();
+    for (table, rows) in rows {
+        let is_kept = is_kept(&table);
+        let mut rows = json!(rows);
+        settled_value(&mut rows, varies);
+        if !is_kept {
+            rows.as_array_mut().unwrap().sort_by_key(Value::to_string);
+        }
+        settled.insert(table, rows);
     }
-    let mut value = json!(rows);
-    settled_value(&mut value, varies);
-    value
+    Value::Object(settled)
 }
 
 fn rows(repo: floway_gateway_repo::Ctx<'_>, sql: &str) -> anyhow::Result<Vec<serde_json::Map<String, Value>>> {
@@ -569,6 +583,12 @@ fn compare(what: &str, ours: &Value, theirs: &Value, label: &str) -> bool {
         return false;
     }
     let (ours, theirs): (Vec<_>, Vec<_>) = (ours.lines().collect(), theirs.lines().collect());
+    let parts = ours.iter().zip(&theirs).position(|(ours, theirs)| ours != theirs);
+    let from = parts.unwrap_or(ours.len().min(theirs.len()));
+    println!("from line {from}");
+    for line in ours.iter().skip(from.saturating_sub(12)).take(24) {
+        println!("  | {line}");
+    }
     for line in theirs.iter().filter(|line| !ours.contains(line)).take(12) {
         println!("- {line}");
     }
@@ -587,10 +607,10 @@ async fn replay(vectors: &str) {
         server.sql(case.before.join(";")).await;
         let turns = case.exchanges.into_iter().map(|turn| (turn.sent, turn.answer));
         let (outside, upstream): (Vec<_>, Vec<_>) = turns.partition(|(sent, _)| is_outside(&sent.url));
-        let (sent, answers): (Vec<_>, Vec<_>) = upstream.into_iter().unzip();
+        let mut sent: Vec<_> = upstream.iter().map(|(sent, _)| settled(&format!("{sent:?}"))).collect();
         let mut outside_sent: Vec<_> = outside.iter().map(|(sent, _)| format!("{sent:?}")).collect();
         outside_sent.sort();
-        *server.script.answers.lock().unwrap() = answers.into();
+        *server.script.answers.lock().unwrap() = upstream.into();
         *server.script.outside.lock().unwrap() = outside;
         let mut body = unbase64(&case.request.body);
         if case.request.path.contains("/responses")
@@ -629,7 +649,12 @@ async fn replay(vectors: &str) {
         let text = |bytes: &[u8]| settled(&String::from_utf8_lossy(bytes));
         let wire = wire(&server).await;
         let asked = std::mem::take(&mut *server.script.sent.lock().unwrap());
-        let asked: Vec<_> = asked.iter().map(|sent| settled(&format!("{sent:?}"))).collect();
+        let mut asked: Vec<_> = asked.iter().map(|sent| settled(&format!("{sent:?}"))).collect();
+        // Hosted tools call upstreams side by side, in an order of their own.
+        if case.request.path.contains("/responses") {
+            asked.sort();
+            sent.sort();
+        }
         let outside = std::mem::take(&mut *server.script.sent_outside.lock().unwrap());
         let mut outside: Vec<_> = outside.iter().map(|sent| format!("{sent:?}")).collect();
         outside.sort();
@@ -655,16 +680,7 @@ async fn replay(vectors: &str) {
             compare("headers", &json!(headers), &json!(theirs.headers), &label),
             compare("body", &json!(text(&received)), &json!(text(&expected)), &label),
             compare("failure", &json!(failed), &json!(theirs.failed), &label),
-            compare(
-                "sent",
-                &json!(asked),
-                &json!(
-                    sent.iter()
-                        .map(|sent| settled(&format!("{sent:?}")))
-                        .collect::<Vec<_>>()
-                ),
-                &label,
-            ),
+            compare("sent", &json!(asked), &json!(sent), &label),
             compare("sent to the web", &json!(outside), &json!(outside_sent), &label),
             compare(
                 "rows",

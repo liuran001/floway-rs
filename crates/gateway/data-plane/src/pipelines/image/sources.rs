@@ -84,7 +84,7 @@ fn describe(error: &ExternalImageError) -> String {
         ExternalImageError::TooLarge(limit) => format!("exceeded {limit} byte limit"),
         ExternalImageError::Transport(error) => error.to_string(),
         ExternalImageError::InvalidUrl => "invalid-url".to_owned(),
-        ExternalImageError::InvalidRedirect => "invalid-redirect".to_owned(),
+        ExternalImageError::InvalidRedirect(_) => "invalid-redirect".to_owned(),
         ExternalImageError::EmptyBody => "empty-body".to_owned(),
         ExternalImageError::Timeout => "timeout".to_owned(),
     }
