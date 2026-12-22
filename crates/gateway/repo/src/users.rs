@@ -434,3 +434,95 @@ impl Groups<'_> {
         })
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupMembership {
+    pub group_id: i64,
+    pub user_id: i64,
+    pub created_at: String,
+}
+
+/// `UserDirectory`: active users, active groups and their memberships from
+/// one read snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserDirectory {
+    pub users: Vec<User>,
+    pub groups: Vec<Group>,
+    pub memberships: Vec<GroupMembership>,
+}
+
+fn json_i64(record: &serde_json::Value, key: &str) -> anyhow::Result<i64> {
+    record[key]
+        .as_i64()
+        .ok_or_else(|| anyhow::anyhow!("user directory record has no integer {key}"))
+}
+
+fn json_opt_string(record: &serde_json::Value, key: &str) -> Option<String> {
+    record[key].as_str().map(str::to_owned)
+}
+
+/// `SqlRepo.readUserDirectory`: one statement gives users, groups and
+/// membership the same snapshot, also while another request creates or
+/// deletes a group.
+pub fn read_user_directory(ctx: &Ctx<'_>) -> anyhow::Result<UserDirectory> {
+    let rows = ctx.all(
+        "
+      SELECT 'user' AS kind, id, json_object(
+        'id', id, 'username', username, 'password_hash', password_hash,
+        'is_admin', is_admin, 'enabled', enabled,
+        'created_at', created_at, 'deleted_at', deleted_at,
+        'password_change_required', password_change_required
+      ) AS record FROM users WHERE deleted_at IS NULL
+      UNION ALL
+      SELECT 'group' AS kind, id, json_object(
+        'id', id, 'name', name, 'hue', hue, 'created_at', created_at, 'deleted_at', deleted_at
+      ) AS record FROM groups WHERE deleted_at IS NULL
+      UNION ALL
+      SELECT 'memberships' AS kind, 0 AS id, json_group_array(json_object(
+        'groupId', group_id, 'userId', user_id, 'createdAt', created_at
+      )) AS record FROM (
+        SELECT group_members.group_id, group_members.user_id, group_members.created_at
+        FROM group_members
+        JOIN groups ON groups.id = group_members.group_id
+        JOIN users ON users.id = group_members.user_id
+        WHERE groups.deleted_at IS NULL AND users.deleted_at IS NULL
+        ORDER BY group_members.group_id, group_members.user_id
+      )
+      ORDER BY kind, id
+    ",
+        [],
+        |row| Ok((row.get::<_, String>("kind")?, row.get::<_, String>("record")?)),
+    )?;
+    let mut directory = UserDirectory {
+        users: Vec::new(),
+        groups: Vec::new(),
+        memberships: Vec::new(),
+    };
+    for (kind, record) in rows {
+        let record: serde_json::Value = serde_json::from_str(&record)?;
+        match kind.as_str() {
+            "user" => directory.users.push(User {
+                id: json_i64(&record, "id")?,
+                username: json_opt_string(&record, "username").unwrap_or_default(),
+                password_hash: json_opt_string(&record, "password_hash"),
+                is_admin: record["is_admin"].as_i64() == Some(1),
+                enabled: Some(record["enabled"].as_i64() != Some(0)),
+                created_at: json_opt_string(&record, "created_at").unwrap_or_default(),
+                deleted_at: json_opt_string(&record, "deleted_at"),
+                password_change_required: Some(record["password_change_required"].as_i64() == Some(1)),
+            }),
+            "group" => directory.groups.push(Group {
+                id: json_i64(&record, "id")?,
+                name: json_opt_string(&record, "name").unwrap_or_default(),
+                hue: json_i64(&record, "hue")?,
+                created_at: json_opt_string(&record, "created_at").unwrap_or_default(),
+                deleted_at: json_opt_string(&record, "deleted_at"),
+            }),
+            _ => directory
+                .memberships
+                .extend(serde_json::from_value::<Vec<GroupMembership>>(record)?),
+        }
+    }
+    Ok(directory)
+}

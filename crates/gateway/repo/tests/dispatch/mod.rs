@@ -71,6 +71,83 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, a: &[Value]) -> anyhow::Result<Value> 
         "accessRecords.deleteByPrincipal" => out(ctx.access_records().delete_by_principal(&arg(a, 0))?),
         "accessRecords.deleteAll" => out(ctx.access_records().delete_all()?),
 
+        "sessions.getByIdAndTouch" => out(ctx.sessions().get_by_id_and_touch(&arg::<String>(a, 0))?),
+        "sessions.create" => out(ctx.sessions().create(arg(a, 0), opt_arg(a, 1).as_ref())?),
+        "sessions.deleteById" => out(ctx.sessions().delete_by_id(&arg::<String>(a, 0))?),
+        "sessions.deleteByUserId" => out(ctx.sessions().delete_by_user_id(arg(a, 0))?),
+        "sessions.deleteByUserIdExcept" => out(ctx
+            .sessions()
+            .delete_by_user_id_except(arg(a, 0), &arg::<String>(a, 1))?),
+        "sessions.deleteAll" => out(ctx.sessions().delete_all()?),
+
+        "oauthIdentities.findByProviderUserId" => out(ctx
+            .oauth_identities()
+            .find_by_provider_user_id(&arg::<String>(a, 0), &arg::<String>(a, 1))?),
+        "oauthIdentities.listByUserId" => out(ctx.oauth_identities().list_by_user_id(arg(a, 0))?),
+        "oauthIdentities.listAll" => out(ctx.oauth_identities().list_all()?),
+        "oauthIdentities.link" => out(ctx.oauth_identities().link(&arg(a, 0))?),
+        "oauthIdentities.upsert" => out(ctx.oauth_identities().upsert(&arg(a, 0))?),
+        "oauthIdentities.deleteByUserId" => out(ctx.oauth_identities().delete_by_user_id(arg(a, 0))?),
+        "oauthIdentities.deleteAll" => out(ctx.oauth_identities().delete_all()?),
+        "oauthStates.create" => out(ctx.oauth_states().create(&arg(a, 0))?),
+        "oauthStates.consume" => {
+            out(ctx
+                .oauth_states()
+                .consume(&arg::<String>(a, 0), &arg::<String>(a, 1), &arg::<String>(a, 2))?)
+        }
+        "oauthStates.deleteExpired" => out(ctx.oauth_states().delete_expired(&arg::<String>(a, 0))?),
+        "oauthStates.deleteAll" => out(ctx.oauth_states().delete_all()?),
+
+        "userTotp.get" => out(ctx.user_totp().get(arg(a, 0))?),
+        "userTotp.listAll" => out(ctx.user_totp().list_all()?),
+        "userTotp.save" => out(ctx.user_totp().save(&arg(a, 0))?),
+        "userTotp.delete" => out(ctx.user_totp().delete(arg(a, 0))?),
+        "userTotp.deleteAll" => out(ctx.user_totp().delete_all()?),
+        "userRecoveryCodes.listByUserId" => out(ctx.user_recovery_codes().list_by_user_id(arg(a, 0))?),
+        "userRecoveryCodes.listAll" => out(ctx.user_recovery_codes().list_all()?),
+        "userRecoveryCodes.replaceForUser" => out(ctx.user_recovery_codes().replace_for_user(
+            arg(a, 0),
+            &arg::<Vec<String>>(a, 1),
+            &arg::<String>(a, 2),
+        )?),
+        "userRecoveryCodes.insert" => out(ctx.user_recovery_codes().insert(&arg(a, 0))?),
+        "userRecoveryCodes.markUsed" => out(ctx.user_recovery_codes().mark_used(arg(a, 0), &arg::<String>(a, 1))?),
+        "userRecoveryCodes.deleteByUserId" => out(ctx.user_recovery_codes().delete_by_user_id(arg(a, 0))?),
+        "userRecoveryCodes.deleteAll" => out(ctx.user_recovery_codes().delete_all()?),
+
+        "userPasskeys.listByUserId" => out(ctx.user_passkeys().list_by_user_id(arg(a, 0))?),
+        "userPasskeys.findById" => out(ctx.user_passkeys().find_by_id(arg(a, 0))?),
+        "userPasskeys.findByCredentialId" => out(ctx.user_passkeys().find_by_credential_id(&arg::<String>(a, 0))?),
+        "userPasskeys.create" => out(ctx.user_passkeys().create(&arg(a, 0))?),
+        "userPasskeys.upsert" => out(ctx.user_passkeys().upsert(&arg(a, 0))?),
+        "userPasskeys.updateCounter" => {
+            out(ctx
+                .user_passkeys()
+                .update_counter(arg(a, 0), arg(a, 1), &arg::<String>(a, 2))?)
+        }
+        "userPasskeys.deleteById" => out(ctx.user_passkeys().delete_by_id(arg(a, 0), arg(a, 1))?),
+        "userPasskeys.deleteByUserId" => out(ctx.user_passkeys().delete_by_user_id(arg(a, 0))?),
+        "userPasskeys.listAll" => out(ctx.user_passkeys().list_all()?),
+        "userPasskeys.deleteAll" => out(ctx.user_passkeys().delete_all()?),
+
+        "authChallenges.create" => out(ctx.auth_challenges().create(&arg(a, 0))?),
+        "authChallenges.get" => {
+            out(ctx
+                .auth_challenges()
+                .get(&arg::<String>(a, 0), &arg::<String>(a, 1), &arg::<String>(a, 2))?)
+        }
+        "authChallenges.consume" => {
+            out(ctx
+                .auth_challenges()
+                .consume(&arg::<String>(a, 0), &arg::<String>(a, 1), &arg::<String>(a, 2))?)
+        }
+        "authChallenges.incrementAttempts" => out(ctx.auth_challenges().increment_attempts(&arg::<String>(a, 0))?),
+        "authChallenges.delete" => out(ctx.auth_challenges().delete(&arg::<String>(a, 0))?),
+        "authChallenges.deleteExpired" => out(ctx.auth_challenges().delete_expired(&arg::<String>(a, 0))?),
+        "authChallenges.deleteAll" => out(ctx.auth_challenges().delete_all()?),
+
+        "readUserDirectory" => out(floway_gateway_repo::users::read_user_directory(&ctx)?),
+
         _ => panic!("no dispatch for {call}"),
     }
 }

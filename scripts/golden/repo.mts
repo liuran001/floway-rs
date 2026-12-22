@@ -119,6 +119,11 @@ const normalize = (value: unknown): unknown => {
 };
 
 const resolveCall = (repo: Record<string, unknown>, call: string) => {
+  if (!call.includes('.')) {
+    const method = repo[call] as ((...a: unknown[]) => unknown) | undefined;
+    if (typeof method !== 'function') throw new Error(`unknown repo call ${call}`);
+    return (args: unknown[]) => method.apply(repo, args);
+  }
   const [domain, method] = call.split('.') as [string, string];
   const target = repo[domain] as Record<string, (...a: unknown[]) => unknown> | undefined;
   if (!target || typeof target[method] !== 'function') throw new Error(`unknown repo call ${call}`);
