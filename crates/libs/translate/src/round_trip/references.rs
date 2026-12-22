@@ -271,8 +271,14 @@ impl References {
             resolved.push((&view.enclosing, start.units, end.units));
         }
         let mut runs = Vec::<(usize, usize, usize, usize)>::new();
+        // Thousands of pieces may be in one text, which is worth hashing once.
+        let mut last: Option<(&Rc<EnclosingText>, usize)> = None;
         for (enclosing, start, end) in resolved {
-            let hash = table.index(enclosing);
+            let hash = match last {
+                Some((known, hash)) if Rc::ptr_eq(known, enclosing) => hash,
+                _ => table.index(enclosing),
+            };
+            last = Some((enclosing, hash));
             match runs.last_mut() {
                 Some((last, _, last_end, _)) if *last == hash && *last_end == start => *last_end = end,
                 _ => runs.push((hash, start, end, enclosing.length)),

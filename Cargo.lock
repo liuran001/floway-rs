@@ -909,6 +909,7 @@ dependencies = [
  "floway-platform",
  "floway-protocols",
  "indexmap",
+ "mimalloc",
  "sha2",
  "tempfile",
  "thiserror",
