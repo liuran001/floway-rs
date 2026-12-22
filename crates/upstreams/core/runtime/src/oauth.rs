@@ -88,6 +88,13 @@ pub fn find_error<E: std::error::Error + Send + Sync + 'static>(error: &Error) -
     })
 }
 
+/// The error itself, when other requests share it.
+pub fn unshared(error: &Error) -> &Error {
+    error
+        .downcast_ref::<SharedError>()
+        .map_or(error, |shared| unshared(&shared.0))
+}
+
 type Flight<T> = Shared<BoxFuture<'static, Result<T, SharedError>>>;
 
 /// `OAuthFlightRegistry`: at most one refresh per key at a time.

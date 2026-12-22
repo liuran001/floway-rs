@@ -876,6 +876,7 @@ dependencies = [
  "floway-http",
  "floway-platform",
  "floway-upstream-azure",
+ "floway-upstream-claude-code",
  "floway-upstream-cloudflare",
  "floway-upstream-custom",
  "floway-upstream-kimi-code",
@@ -973,6 +974,7 @@ dependencies = [
  "floway-proxy",
  "floway-translate",
  "floway-upstream-azure",
+ "floway-upstream-claude-code",
  "floway-upstream-cloudflare",
  "floway-upstream-custom",
  "floway-upstream-kimi-code",
@@ -1321,6 +1323,26 @@ dependencies = [
  "floway-upstream-runtime",
  "floway-upstream-shared",
  "serde_json",
+ "url",
+]
+
+[[package]]
+name = "floway-upstream-claude-code"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-http",
+ "floway-json",
+ "floway-platform",
+ "floway-pricing",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "parking_lot",
+ "serde_json",
+ "thiserror",
+ "tracing",
  "url",
 ]
 

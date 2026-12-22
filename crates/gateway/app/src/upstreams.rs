@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use floway_upstream_azure::AzureUpstream;
+use floway_upstream_claude_code::ClaudeCodeUpstream;
 use floway_upstream_cloudflare::CloudflareUpstream;
 use floway_upstream_custom::CustomUpstream;
 use floway_upstream_kimi_code::KimiCodeUpstream;
@@ -19,5 +20,6 @@ pub fn upstream_registry() -> UpstreamRegistry {
         Arc::new(OllamaUpstream::default()),
         Arc::new(VertexUpstream::default()),
         Arc::new(KimiCodeUpstream::default()),
+        Arc::new(ClaudeCodeUpstream::default()),
     ])
 }

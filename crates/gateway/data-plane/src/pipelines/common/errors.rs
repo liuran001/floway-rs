@@ -4,6 +4,7 @@ use anyhow::Error;
 use floway_http::{HttpError, HttpHeaders, is_failover_transport_error};
 use floway_json::Json;
 use floway_protocols::common::BufferedHttpBody;
+use floway_upstream_runtime::oauth::unshared;
 use floway_upstream_runtime::ops::OperationResult;
 use floway_upstream_runtime::{OperationError, ResponseHead, StreamFailure, UpstreamContractError};
 
@@ -26,6 +27,7 @@ pub fn contract_violation(error: &Error) -> Option<&UpstreamContractError> {
 /// `panicHttpStatus`: 502 when the upstream could not be reached or broke its
 /// contract, 500 when Floway itself failed (RFC 9110 §15.6.3, §15.6.1).
 pub fn panic_status(error: &Error) -> u16 {
+    let error = unshared(error);
     let unreachable = error
         .downcast_ref::<HttpError>()
         .is_some_and(is_failover_transport_error);

@@ -7,6 +7,7 @@ import { chance, chunked, many, oneOf, some, type Answer, type Model, type Sent,
 import { images } from './images.mts';
 import { search } from './search.mts';
 import { text } from './text.mts';
+import { config as claudeConfig, quotaHeaders, state as claudeState, told } from '../upstreams/claude-code.mts';
 import { accountAnswer as kimiAccountAnswer, state as kimiState } from '../upstreams/kimi-code.mts';
 import { accountAnswer } from '../upstreams/ollama.mts';
 import { credentials, tokenAnswer } from '../upstreams/vertex.mts';
@@ -148,7 +149,31 @@ const kimiCode: Vendor = {
   aside: kimiAccountAnswer,
 };
 
-const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode };
+const JSON_TYPE: [string, string] = ['content-type', 'application/json'];
+const claudeError = (status: number, type: string, message: string): Answer => ({ status, headers: [JSON_TYPE, ['request-id', 'r']], chunks: chunked(JSON.stringify({ type: 'error', error: { type, message } })) });
+const CLAUDE_REFUSALS = [
+  () => claudeError(401, 'authentication_error', 'Invalid bearer token'), () => claudeError(401, 'authentication_error', 'Invalid bearer token'), () => claudeError(429, 'rate_limit_error', 'Slow down'),
+  () => claudeError(400, 'invalid_request_error', 'This organization has been DISABLED.'), () => claudeError(403, 'permission_error', 'OAuth authentication is currently not allowed for this organization.'),
+  () => claudeError(403, 'invalid_request_error', 'This organization has been disabled.'), (): Answer => ({ status: 403, headers: [['content-type', 'text/html']], chunks: chunked('<html>blocked</html>') }),
+  (): Answer => ({ status: 400, headers: [['content-type', 'text/plain']], chunks: chunked('{"error":{"type":"invalid_request_error","message":"organization has been disabled"}}') }),
+];
+const claudeCode: Vendor = {
+  registration: (await ts('../upstreams/claude-code/runtime/src/index.ts')).claudeCodeUpstreamRegistration,
+  upstream: id => ({ config: claudeConfig(), state: claudeState(`-${id}`, 95) }),
+  known: url => url.replace(/\?beta=true$/, ''),
+  vary: ({ id }) => ({ upstreamData: { upstreamModelId: chance(50) ? id : `${id}-20250929` }, endpoints: { anthropicMessages: {} } }),
+  isGeneration: true,
+  aside: sent => {
+    const answer = told(sent);
+    return answer?.chunks === undefined ? answer : { ...answer, chunks: answer.chunks.map(chunk => Buffer.from(chunk).toString('base64')) };
+  },
+  reshaped: (_, answer) => {
+    const made = chance(12) ? oneOf(CLAUDE_REFUSALS)() : answer;
+    return made.fails === undefined && chance(50) ? { ...made, headers: [...made.headers ?? [], ...quotaHeaders()] } : made;
+  },
+};
+
+const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode, 'claude-code': claudeCode };
 /** What the upstream of a vendor answers, by the suite that asked. */
 const answered = (vendor: Vendor, suite: Suite, sent: Parameters<Suite['answer']>[0], body: Any) => {
   const aside = vendor.aside?.(sent);

@@ -49,6 +49,7 @@ url.workspace = true
 brotli.workspace = true
 floway-proxy.workspace = true
 floway-upstream-azure.workspace = true
+floway-upstream-claude-code.workspace = true
 floway-upstream-cloudflare.workspace = true
 floway-upstream-custom.workspace = true
 floway-upstream-kimi-code.workspace = true

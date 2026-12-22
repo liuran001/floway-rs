@@ -615,6 +615,7 @@ pub struct Server {
 pub fn vendors() -> Vec<Arc<dyn Upstream>> {
     vec![
         Arc::new(floway_upstream_azure::AzureUpstream::default()),
+        Arc::new(floway_upstream_claude_code::ClaudeCodeUpstream::default()),
         Arc::new(floway_upstream_cloudflare::CloudflareUpstream::default()),
         Arc::new(floway_upstream_custom::CustomUpstream::default()),
         Arc::new(floway_upstream_kimi_code::KimiCodeUpstream::default()),

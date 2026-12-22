@@ -7,6 +7,8 @@ import { createRequire, registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { departed } from './departures.mjs';
+
 const tsDir = process.env.FLOWAY_TS_DIR;
 if (!tsDir) throw new Error('set FLOWAY_TS_DIR to a Floway checkout with installed dependencies');
 const pnpmDir = join(tsDir, 'node_modules/.pnpm');
@@ -18,7 +20,7 @@ registerHooks({
   load(url, context, nextLoad) {
     if (!url.startsWith('file:') || !/\.(c|m)?ts$/.test(url) || url.includes('/node_modules/')) return nextLoad(url, context);
     const path = fileURLToPath(url);
-    const { code } = esbuild.transformSync(readFileSync(path, 'utf8'), { loader: 'ts', format: 'esm', target: 'esnext', sourcefile: path });
+    const { code } = esbuild.transformSync(departed(path, readFileSync(path, 'utf8')), { loader: 'ts', format: 'esm', target: 'esnext', sourcefile: path });
     return { format: 'module', source: code, shortCircuit: true };
   },
 });

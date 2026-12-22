@@ -49,7 +49,7 @@ impl UpstreamModelsUnavailableError {
         Self {
             display: Some(UpstreamModelsFailureResponse {
                 status,
-                headers: headers.to_request(),
+                headers: headers.to_wire(),
                 body: display_failure_body(&body),
             }),
             response: Some(ListingRefusal { status, headers, body }),

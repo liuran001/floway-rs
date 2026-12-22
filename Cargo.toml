@@ -32,6 +32,7 @@ floway-protocols = { path = "crates/libs/protocols" }
 floway-proxy = { path = "crates/libs/proxy" }
 floway-translate = { path = "crates/libs/translate" }
 floway-upstream-azure = { path = "crates/upstreams/azure/runtime" }
+floway-upstream-claude-code = { path = "crates/upstreams/claude-code/runtime" }
 floway-upstream-cloudflare = { path = "crates/upstreams/cloudflare/runtime" }
 floway-upstream-custom = { path = "crates/upstreams/custom/runtime" }
 floway-upstream-kimi-code = { path = "crates/upstreams/kimi-code/runtime" }
