@@ -23,7 +23,7 @@ before the cutover.
 | `NODE_ENV`, `ADMIN_KEY` | `NODE_ENV=production` without a non-empty `ADMIN_KEY` refuses to start. | `config::tests` |
 | `RUNTIME_LOCATION` | Upper-cased, default `LOCAL`; names the scheduled-maintenance location. | `config::tests` |
 | `OAUTH_ALLOW_SIGNUP`, `OAUTH_DEFAULT_GROUP`, `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_ORIGIN` | Same names, defaults and parsing as the control plane. | `crates/gateway/app/tests/control_plane` (`scripts/golden/control-plane.mts`) |
-| Signals | SIGINT exits 130, SIGTERM exits 143, immediately (in-flight requests are not drained, as on Node). | _pending_ |
+| Signals | SIGINT exits 130, SIGTERM exits 143, immediately (in-flight requests are not drained, as on Node). | `crates/floway/tests/signals.rs` (Linux) |
 | Startup log | `Floway listening on http://localhost:<port>` on stdout. | manual |
 
 The Node server image sets `FLOWAY_MIGRATIONS_DIR=/app/gateway/repo/migrations`
@@ -59,7 +59,7 @@ environment must drop them, and the binary refuses to start while
 | Scheduled cleanup | A maintenance run over the same database and files deletes and rewrites the same rows and files, and a failing collector leaves the others running. | `crates/gateway/scheduled/tests/scheduled.rs` (`scripts/golden/scheduled.mts`) |
 | Web search | For the same configuration, call and backend answers, the requests to the search backend, the results, the text shown to the model and the recorded usage are the same. | `crates/gateway/web-search/tests/web_search.rs` (`scripts/golden/web-search.mts`) |
 | Responses item blobs, spilled files | Same paths (`<root><apiKeyHash>/<itemScopeHash>/<sha256>-<suffix>.<ext>`), skeletons, content and payload hashes, and the same choice of what spills. Gzipped bytes differ between zlib builds, so they compare unpacked. | `crates/gateway/repo/tests/transcripts.rs` against `scripts/golden/repo.mts` |
-| Image cache | Same cache key (`imgwebp:<sha256>:<WxH or orig>:webp:q<quality>`) and WebP output. | _pending_ (P7) |
+| Image cache | Same cache key (`imgwebp:<sha256>:<WxH or orig>:webp:q<quality>`) and WebP output. | `crates/gateway/runtime/tests/images.rs` |
 
 ## Credentials and derived secrets
 

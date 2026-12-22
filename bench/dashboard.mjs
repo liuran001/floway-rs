@@ -103,7 +103,7 @@ const PAGES = {
   'request logs, one key': '/api/request-logs?limit=50&key_id=k-7',
   'request logs, text': '/api/request-logs?limit=50&q=said%20no',
   'request statistics, day': `/api/request-logs/stats?start_ms=${now - 24 * HOUR}&end_ms=${now}`,
-  'usage, day': `/api/token-usage/overview?format=fixed-buckets&start=${start}&end=${end}&bucket=1h&group_by=model`,
+  'usage, day': `/api/token-usage/overview?format=fixed-buckets&start=${start}&end=${end}&bucket=hour&group_by=model`,
   'usage, four weeks': `/api/token-usage/overview?format=fixed-buckets&start=${month}&end=${end}&bucket=1d&group_by=keyId`,
   'performance, week': `/api/performance/overview?start=${week}&end=${end}&bucket=6h&group_by=model`,
   'performance, four weeks': `/api/performance/overview?start=${month}&end=${end}&bucket=1d&group_by=model`,

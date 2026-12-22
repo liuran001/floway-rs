@@ -888,6 +888,7 @@ dependencies = [
  "hyper-util",
  "mimalloc",
  "sha2",
+ "tempfile",
  "tokio",
  "tower",
  "tracing",

@@ -1,0 +1,238 @@
+{
+ "node-bundled": {
+  "pages": {
+   "signed-in user": {
+    "status": 200,
+    "bytes": 264,
+    "first": 11.7,
+    "n": 2269,
+    "p50": 0.38,
+    "p99": 1.4,
+    "cpu": 0.26
+   },
+   "API keys": {
+    "status": 200,
+    "bytes": 49649,
+    "first": 2.8,
+    "n": 909,
+    "p50": 1.01,
+    "p99": 4.47,
+    "cpu": 0.76
+   },
+   "models": {
+    "status": 200,
+    "bytes": 75,
+    "first": 6.9,
+    "n": 1490,
+    "p50": 0.6,
+    "p99": 2.83,
+    "cpu": 0.25
+   },
+   "request logs, first page": {
+    "status": 200,
+    "bytes": 55673,
+    "first": 5.3,
+    "n": 470,
+    "p50": 1.99,
+    "p99": 5.42,
+    "cpu": 1.66
+   },
+   "request logs, one key": {
+    "status": 200,
+    "bytes": 40723,
+    "first": 2.8,
+    "n": 559,
+    "p50": 1.68,
+    "p99": 3.75,
+    "cpu": 1.29
+   },
+   "request logs, text": {
+    "status": 200,
+    "bytes": 41702,
+    "first": 6.4,
+    "n": 230,
+    "p50": 4.13,
+    "p99": 5.86,
+    "cpu": 3.74
+   },
+   "request statistics, day": {
+    "status": 200,
+    "bytes": 248,
+    "first": 20.6,
+    "n": 689,
+    "p50": 1.32,
+    "p99": 3.34,
+    "cpu": 0.94
+   },
+   "usage, day": {
+    "status": 400,
+    "bytes": 38,
+    "first": 3,
+    "n": 918,
+    "p50": 1,
+    "p99": 2.69,
+    "cpu": 0.29
+   },
+   "usage, four weeks": {
+    "status": 200,
+    "bytes": 2357006,
+    "first": 5015.4,
+    "n": 3,
+    "p50": 4913.36,
+    "p99": 4976.24,
+    "cpu": 5016.67
+   },
+   "performance, week": {
+    "status": 200,
+    "bytes": 588014,
+    "first": 356.3,
+    "n": 3,
+    "p50": 350.5,
+    "p99": 354.02,
+    "cpu": 353.33
+   },
+   "performance, four weeks": {
+    "status": 200,
+    "bytes": 611406,
+    "first": 1293.9,
+    "n": 3,
+    "p50": 1273.27,
+    "p99": 1584.54,
+    "cpu": 1290
+   },
+   "export": {
+    "status": 200,
+    "bytes": 26071562,
+    "first": 613.1,
+    "n": 3,
+    "p50": 572.69,
+    "p99": 587.54,
+    "cpu": 700
+   }
+  },
+  "together": {
+   "perSecond": 4.4,
+   "p50": 4941.14,
+   "p99": 8338.74,
+   "peakMB": 668
+  }
+ },
+ "rust": {
+  "pages": {
+   "signed-in user": {
+    "status": 200,
+    "bytes": 264,
+    "first": 2.1,
+    "n": 2068,
+    "p50": 0.45,
+    "p99": 1.23,
+    "cpu": 0.18
+   },
+   "API keys": {
+    "status": 200,
+    "bytes": 49649,
+    "first": 2.3,
+    "n": 929,
+    "p50": 1.01,
+    "p99": 3.46,
+    "cpu": 0.64
+   },
+   "models": {
+    "status": 200,
+    "bytes": 75,
+    "first": 1.2,
+    "n": 1546,
+    "p50": 0.59,
+    "p99": 2.92,
+    "cpu": 0.17
+   },
+   "request logs, first page": {
+    "status": 200,
+    "bytes": 55673,
+    "first": 2.9,
+    "n": 629,
+    "p50": 1.48,
+    "p99": 5.22,
+    "cpu": 0.97
+   },
+   "request logs, one key": {
+    "status": 200,
+    "bytes": 40723,
+    "first": 1.9,
+    "n": 758,
+    "p50": 1.22,
+    "p99": 4.66,
+    "cpu": 0.69
+   },
+   "request logs, text": {
+    "status": 200,
+    "bytes": 41702,
+    "first": 5.3,
+    "n": 278,
+    "p50": 3.42,
+    "p99": 6.98,
+    "cpu": 2.95
+   },
+   "request statistics, day": {
+    "status": 200,
+    "bytes": 242,
+    "first": 18.7,
+    "n": 900,
+    "p50": 1,
+    "p99": 2.91,
+    "cpu": 0.41
+   },
+   "usage, day": {
+    "status": 400,
+    "bytes": 38,
+    "first": 1.9,
+    "n": 793,
+    "p50": 1.16,
+    "p99": 3.33,
+    "cpu": 0.16
+   },
+   "usage, four weeks": {
+    "status": 200,
+    "bytes": 2357006,
+    "first": 169.9,
+    "n": 7,
+    "p50": 150.58,
+    "p99": 163.15,
+    "cpu": 150
+   },
+   "performance, week": {
+    "status": 200,
+    "bytes": 588014,
+    "first": 27.2,
+    "n": 48,
+    "p50": 20.35,
+    "p99": 24.85,
+    "cpu": 18.75
+   },
+   "performance, four weeks": {
+    "status": 200,
+    "bytes": 611406,
+    "first": 62,
+    "n": 17,
+    "p50": 59.77,
+    "p99": 62.76,
+    "cpu": 58.24
+   },
+   "export": {
+    "status": 200,
+    "bytes": 26071562,
+    "first": 282.4,
+    "n": 4,
+    "p50": 260.28,
+    "p99": 277.92,
+    "cpu": 237.5
+   }
+  },
+  "together": {
+   "perSecond": 51,
+   "p50": 169.42,
+   "p99": 275.59,
+   "peakMB": 201
+  }
+ }
+}
