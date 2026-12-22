@@ -3,6 +3,7 @@
 //! `gateway/access-control` in the Floway TypeScript tree.
 
 pub mod resolution;
+pub mod schemas;
 pub mod types;
 
 pub use resolution::*;

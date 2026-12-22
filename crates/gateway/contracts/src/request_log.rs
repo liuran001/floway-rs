@@ -9,6 +9,26 @@ use serde_json::Value;
 
 use crate::usage_metrics::UsageMetricRecord;
 
+/// `REQUEST_LOG_OUTCOMES`.
+pub const REQUEST_LOG_OUTCOMES: [&str; 5] = ["ok", "upstream_error", "gateway_error", "failed", "aborted"];
+
+/// `REQUEST_LOG_OPERATIONS`.
+pub const REQUEST_LOG_OPERATIONS: [&str; 11] = [
+    "chat",
+    "completions",
+    "embeddings",
+    "images",
+    "audio",
+    "rerank",
+    "decision",
+    "search",
+    "compact",
+    "count_tokens",
+    "unknown",
+];
+
+pub const REQUEST_LOG_RETENTION_MAX_DAYS: i64 = 3650;
+
 /// `RequestLogOutcome`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestLogOutcome {

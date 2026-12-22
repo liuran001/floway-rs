@@ -8,6 +8,12 @@ use icu_collator::CollatorPreferences;
 use icu_collator::preferences::CollationNumericOrdering;
 use icu_collator::{Collator, CollatorBorrowed};
 
+/// `KEY_SOURCES`: whether a create or rotate makes a fresh key or takes the one
+/// in `custom_key`. Not stored.
+pub const KEY_SOURCES: [&str; 2] = ["generate", "custom"];
+
+pub const CUSTOM_API_KEY_MAX_LENGTH: usize = 4096;
+
 // `new Intl.Collator('en', { numeric: true })`: locale and numeric collation
 // are pinned so the order never depends on the host locale.
 static API_KEY_NAME_COLLATOR: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {

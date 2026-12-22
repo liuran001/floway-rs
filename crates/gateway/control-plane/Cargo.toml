@@ -7,9 +7,15 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+floway-gateway-access-control.workspace = true
+floway-gateway-contracts.workspace = true
+floway-json.workspace = true
+floway-schema.workspace = true
+floway-upstream-control-plane.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+serde.workspace = true
 http.workspace = true
 tokio.workspace = true
 tower.workspace = true

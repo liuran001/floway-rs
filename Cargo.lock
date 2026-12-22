@@ -842,6 +842,7 @@ dependencies = [
 name = "floway-gateway-access-control"
 version = "0.1.0"
 dependencies = [
+ "floway-schema",
  "regress",
  "serde",
  "serde_json",
@@ -941,7 +942,13 @@ name = "floway-gateway-control-plane"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "floway-gateway-access-control",
+ "floway-gateway-contracts",
+ "floway-json",
+ "floway-schema",
+ "floway-upstream-control-plane",
  "http",
+ "serde",
  "serde_json",
  "tokio",
  "tower",
@@ -1282,6 +1289,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-schema"
+version = "0.1.0"
+dependencies = [
+ "floway-json",
+ "regress",
+ "serde_json",
+]
+
+[[package]]
 name = "floway-spike-hot-path"
 version = "0.1.0"
 dependencies = [
@@ -1362,6 +1378,17 @@ dependencies = [
  "floway-upstream-runtime",
  "floway-upstream-shared",
  "futures-util",
+ "serde_json",
+]
+
+[[package]]
+name = "floway-upstream-control-plane"
+version = "0.1.0"
+dependencies = [
+ "floway-pricing",
+ "floway-schema",
+ "floway-upstream-shared",
+ "serde",
  "serde_json",
 ]
 

@@ -2,6 +2,8 @@
 //! TypeScript tree; routes are ported group by group from
 //! `gateway/control-plane/src/routes.ts`.
 
+pub mod schemas;
+
 use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;

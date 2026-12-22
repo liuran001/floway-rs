@@ -30,9 +30,11 @@ floway-poly-hash = { path = "crates/libs/poly-hash" }
 floway-pricing = { path = "crates/libs/pricing" }
 floway-protocols = { path = "crates/libs/protocols" }
 floway-proxy = { path = "crates/libs/proxy" }
+floway-schema = { path = "crates/libs/schema" }
 floway-translate = { path = "crates/libs/translate" }
 floway-upstream-azure = { path = "crates/upstreams/azure/runtime" }
 floway-upstream-cloudflare = { path = "crates/upstreams/cloudflare/runtime" }
+floway-upstream-control-plane = { path = "crates/upstreams/core/control-plane" }
 floway-upstream-copilot = { path = "crates/upstreams/copilot/runtime" }
 floway-upstream-custom = { path = "crates/upstreams/custom/runtime" }
 floway-upstream-chatgpt = { path = "crates/upstreams/chatgpt/runtime" }

@@ -64,6 +64,24 @@ impl std::str::FromStr for PerformanceOperation {
 
 pub const METRICS_HOUR_MS: i64 = 3_600_000;
 
+/// `metricsHourBucketSizes`.
+pub const METRICS_HOUR_BUCKET_SIZES: [(&str, i64); 6] =
+    [("hour", 1), ("2h", 2), ("4h", 4), ("6h", 6), ("8h", 8), ("12h", 12)];
+
+/// `isMetricsBucketGranularity`: a named width, or `<days>d`.
+pub fn is_metrics_bucket_granularity(bucket: &str) -> bool {
+    let is_days = || {
+        bucket.strip_suffix('d').is_some_and(|days| {
+            days.starts_with(|first: char| matches!(first, '1'..='9'))
+                && days.bytes().all(|byte| byte.is_ascii_digit())
+                && days.parse::<u64>().is_ok_and(|days| days <= 9_007_199_254_740_991)
+        })
+    };
+    METRICS_HOUR_BUCKET_SIZES.iter().any(|(name, _)| *name == bucket)
+        || matches!(bucket, "day" | "week" | "month" | "year" | "all")
+        || is_days()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum MetricsHourError {
     #[error("Metrics timestamps must be UTC hours")]

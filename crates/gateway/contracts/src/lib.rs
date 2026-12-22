@@ -11,6 +11,7 @@ pub mod performance;
 pub mod preferences;
 pub mod public_models;
 pub mod request_log;
+pub mod retention;
 pub mod usage_metrics;
 pub mod web_search;
 
