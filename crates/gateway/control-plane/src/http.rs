@@ -16,6 +16,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use floway_gateway_dial::DialEnvironment;
 use floway_gateway_dump::Dumps;
 use floway_gateway_repo::{Ctx, Repo};
 use floway_gateway_runtime::{Auth, Caller, InternalError, header_text};
@@ -37,6 +38,7 @@ pub struct Services {
     /// Read at each request, as the TypeScript server does.
     pub env: Env,
     pub dumps: Dumps,
+    pub dial: DialEnvironment,
     /// `fetch`.
     pub external: Arc<dyn Fetcher>,
     /// `RUNTIME_LOCATION`, in upper case.

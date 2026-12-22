@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use floway_gateway_access_control::{
     AccessEvaluation, AccessPrincipal, AccessRecord, AccessRecordConflictError, AccessRecordInput, AccessResolution,
-    AccessScope, PermissionDecision, resolve_effective_assignments,
+    AccessScope, PermissionDecision, UpstreamEditLevel, resolve_effective_assignments,
 };
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::upstreams::StoredUpstreamMeta;
@@ -25,6 +25,16 @@ use crate::schemas;
 use crate::users::preferences_by_user;
 use crate::users::wire::{AdminWire, DirectoryWire};
 use permission_view::{PermissionViewContext, can_view_principal, load_permission_view_context, members_by_group};
+use upstream_edit::{UpstreamAccess, resolve_upstream_accesses};
+
+/// Whether `subject` may read an upstream or change something of it. There is
+/// no difference for others between that and one that does not exist.
+pub fn is_upstream_visible(repo: Ctx<'_>, subject: &User, upstream_id: &str) -> anyhow::Result<bool> {
+    let ids = [upstream_id.to_owned()];
+    let accesses = resolve_upstream_accesses(repo, subject, &ids)?;
+    let is_visible = |access: &UpstreamAccess| access.view || access.edit != UpstreamEditLevel::Off;
+    Ok(accesses.iter().any(is_visible) && !repo.upstreams().get_meta_by_ids(&ids)?.is_empty())
+}
 
 const INVALID_ID: &str = "Invalid permission rule ID";
 const NOT_FOUND: &str = "Permission rule not found";

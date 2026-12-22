@@ -9,6 +9,7 @@ mod groups;
 mod http;
 mod model_aliases;
 mod oauth;
+mod proxies;
 pub mod schemas;
 mod shared;
 mod site_settings;
@@ -72,6 +73,7 @@ fn account_routes() -> Router<ControlPlane> {
         .route("/api/permissions", get(access_control::permissions))
         .route("/api/access-records", get(access_control::list))
         .route("/api/access-resolve", post(access_control::resolve))
+        .route("/api/proxy-options", get(proxies::options))
 }
 
 /// Routes of administrators.
@@ -109,6 +111,12 @@ fn admin_routes() -> Router<ControlPlane> {
             get(site_settings::get_search_config).put(site_settings::put_search_config),
         )
         .route("/api/search-config/test", post(site_settings::test_search_config))
+        .route("/api/proxies", get(proxies::list).post(proxies::create))
+        .route("/api/proxies/backoffs", get(proxies::all_backoffs))
+        .route("/api/proxies/test", post(proxies::test))
+        .route("/api/proxies/{id}/backoffs/reset", post(proxies::reset_backoffs))
+        .route("/api/proxies/{id}/backoffs", get(proxies::backoffs))
+        .route("/api/proxies/{id}", patch(proxies::update).delete(proxies::delete))
 }
 
 /// Every route of the control plane.

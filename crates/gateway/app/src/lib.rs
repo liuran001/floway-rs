@@ -99,6 +99,7 @@ impl Gateway {
             auth: environment.auth.clone(),
             env,
             dumps: environment.dumps.clone(),
+            dial: environment.dial.clone(),
             external: environment.external.clone(),
             runtime_location: environment.runtime_location.clone(),
             started: Instant::now(),

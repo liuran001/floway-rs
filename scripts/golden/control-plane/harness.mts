@@ -218,6 +218,44 @@ export const createHarness = async (suite: Suite) => {
     if (answer.fails !== undefined) throw new HttpTransportError(new TypeError(answer.fails));
     return new Response(answer.body ?? null, { status: answer.status ?? 200, headers: answer.headers ?? [] });
   };
+  /** HTTP proxies, whose tunnels carry plain text: TLS adds nothing here. */
+  const connect = async (host: string, port: number) => {
+    const through = `${host}:${port}`;
+    const refused = suite.answer?.({ url: through, method: 'CONNECT', headers: [], body: '' });
+    if (refused === undefined || refused.fails !== undefined) {
+      exchanges.push({ sent: { url: through, method: 'CONNECT', headers: [], body: '' }, answer: { fails: 'refused' } });
+      throw new Error('refused');
+    }
+    let controller: ReadableStreamDefaultController<Uint8Array>;
+    const readable = new ReadableStream<Uint8Array>({ start: made => { controller = made; } });
+    const say = (text: string) => controller.enqueue(new Uint8Array(Buffer.from(text)));
+    let [heard, target] = ['', ''];
+    const listen = () => {
+      const end = heard.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      const [first, ...lines] = heard.slice(0, end).split('\r\n');
+      const [method, path] = first!.split(' ');
+      if (method === 'CONNECT') {
+        heard = heard.slice(end + 4);
+        target = path!;
+        say('HTTP/1.1 200 OK\r\n\r\n');
+        return listen();
+      }
+      const all = lines.map(text => [text.slice(0, text.indexOf(':')).toLowerCase(), text.slice(text.indexOf(':') + 1).trim()] as [string, string]);
+      const body = heard.slice(end + 4);
+      if (body.length < Number(all.find(([name]) => name === 'content-length')?.[1] ?? 0)) return;
+      const headers = all.filter(([name]) => !['connection', 'content-length', 'host'].includes(name)).sort();
+      const sent = { url: `${through} -> https://${target}${path}`, method: method!, headers, body: Buffer.from(body, 'latin1').toString() };
+      const answer = suite.answer!(sent);
+      exchanges.push({ sent, answer });
+      const given = Buffer.from(answer.body ?? '');
+      say(`HTTP/1.1 ${answer.status ?? 200} Any\r\n${(answer.headers ?? []).map(([name, value]) => `${name}: ${value}\r\n`).join('')}Content-Length: ${given.length}\r\n\r\n${given}`);
+      controller.close();
+      heard = '';
+    };
+    return { readable, writable: new WritableStream<Uint8Array>({ write: chunk => { heard += Buffer.from(chunk).toString('latin1'); listen(); } }), close: async () => {} };
+  };
+  platform.initSocketDial({ connect, startTls: async (transport: Any) => transport });
   platform.initRuntimeKind('node');
   platform.initEnv((name: string) => env[name]);
   platform.initTimingSafeEqual(timingSafeEqual);

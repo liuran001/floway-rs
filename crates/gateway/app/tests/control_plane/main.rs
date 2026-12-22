@@ -16,7 +16,7 @@ use floway_gateway_dump::{DumpBroker, DumpStore, Dumps};
 use floway_gateway_repo::{Ctx, MigrationSource, Repo, RepoEnv, SqlDatabase, apply_migrations};
 use floway_gateway_runtime::{Auth, CachedImageProcessor};
 use floway_http::{
-    BoxFuture, FetchRequest, Fetcher, HttpError, HttpRequest, HttpResponse, RequestBody, ResponseBody,
+    BoxFuture, DialStage, FetchRequest, Fetcher, HttpError, HttpRequest, HttpResponse, RequestBody, ResponseBody,
     WebSocketConnection, read_replayable_body,
 };
 use floway_platform::{Env, FileStore};
@@ -195,11 +195,31 @@ impl Transport for Outside {
 
     fn proxied<'a>(
         &'a self,
-        _: &'a ProxyEntry,
-        _: &'a ProxyRequestTarget,
-        _: &'a HttpRequest,
+        proxy: &'a ProxyEntry,
+        target: &'a ProxyRequestTarget,
+        request: &'a HttpRequest,
     ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
-        unreachable!()
+        let through = format!("{}:{}", proxy.config.host(), proxy.config.port());
+        let refused = {
+            let mut script = self.script.lock().unwrap();
+            // The vectors do not know what a proxy out of reach was for.
+            let at = script.iter().position(|known| known.sent.url == through);
+            at.and_then(|at| script.remove(at))
+        };
+        if refused.is_some() {
+            let message = format!("tcp connect to {through} failed");
+            return Box::pin(async { Err(HttpError::dial(DialStage::TcpConnect, message, None)) });
+        }
+        let scheme = if target.tls { "https" } else { "http" };
+        Box::pin(self.answer(FetchRequest {
+            url: format!(
+                "{through} -> {scheme}://{}:{}{}",
+                target.host, target.port, request.path
+            ),
+            method: request.method.clone(),
+            headers: request.headers.clone(),
+            body: request.body.clone(),
+        }))
     }
 
     fn web_socket<'a>(
@@ -500,6 +520,7 @@ suites! {
     people: "people.generated.json",
     settings: "settings.generated.json",
     oauth: "oauth.generated.json",
+    proxies: "proxies.generated.json",
 }
 
 /// The files that the environment names.
