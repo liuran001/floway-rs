@@ -5,7 +5,7 @@ pub mod disabled_public_models;
 pub mod endpoints;
 pub mod error;
 pub mod hue;
-mod js_number;
+pub mod js_number;
 pub mod metrics;
 pub mod model;
 pub mod model_config;

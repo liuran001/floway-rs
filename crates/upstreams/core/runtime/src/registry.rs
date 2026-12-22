@@ -12,6 +12,7 @@ use floway_upstream_shared::model::UpstreamModel;
 use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::options::UpstreamOptionValues;
 use floway_upstream_shared::record::{UpstreamCatalogMode, UpstreamRecord};
+use serde_json::Value;
 
 use crate::ops::UpstreamPipelines;
 use crate::services::UpstreamRuntimeRepo;
@@ -34,8 +35,9 @@ pub trait Upstream: Send + Sync {
 
     fn pipelines(&self) -> &UpstreamPipelines;
 
-    /// `upstreamRequiresNetworkForModels`.
-    fn requires_network_for_models(&self, _record: &UpstreamRecord) -> Result<bool> {
+    /// `upstreamRequiresNetworkForModels`: whether listing the models of an
+    /// upstream with this configuration asks it.
+    fn requires_network_for_models(&self, _config: &Value) -> Result<bool> {
         Ok(self.catalog_mode() != UpstreamCatalogMode::LocalManual)
     }
 

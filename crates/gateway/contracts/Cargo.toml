@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 floway-json.workspace = true
 floway-pricing.workspace = true
+floway-upstream-shared.workspace = true
 icu_collator.workspace = true
 icu_locale.workspace = true
 regress.workspace = true

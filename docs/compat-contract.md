@@ -54,6 +54,7 @@ environment must drop them, and the binary refuses to start while
 |---|---|---|
 | File store keys | Same key → path mapping under `FLOWAY_FILES_DIR`. | `crates/libs/platform/tests/file_store_keys.rs` against the Node `FsFileStore` on Linux (`scripts/golden/file-store.mts`). |
 | Dump records, their files and request logs | A request captured by either implementation leaves the same rows, the same files (after gunzip, names included), the same notification to dashboards and the same answer when the dashboard opens or searches it, including records of the older body forms. | `crates/gateway/dump/tests/dump.rs` (`scripts/golden/dump.mts`) |
+| Model listings and resolution | For the same database, user and upstream filter, the public model list (aliases, merged limits, display names, order) and the candidates a requested model resolves to are the same. | `crates/gateway/catalog/tests/catalog.rs` (`scripts/golden/catalog.mts`) |
 | Responses item blobs, spilled files | Same paths (`<root><apiKeyHash>/<itemScopeHash>/<sha256>-<suffix>.<ext>`), skeletons, content and payload hashes, and the same choice of what spills. Gzipped bytes differ between zlib builds, so they compare unpacked. | `crates/gateway/repo/tests/transcripts.rs` against `scripts/golden/repo.mts` |
 | Image cache | Same cache key (`imgwebp:<sha256>:<WxH or orig>:webp:q<quality>`) and WebP output. | _pending_ (P7) |
 

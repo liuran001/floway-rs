@@ -1,6 +1,7 @@
 //! Gateway-wide contracts. Mirrors `gateway/contracts` in the Floway TypeScript
 //! tree.
 
+pub mod aliases;
 pub mod api_key;
 pub mod client_settings;
 pub mod dump;
@@ -8,6 +9,7 @@ pub mod gateway_paths;
 pub mod metrics;
 pub mod performance;
 pub mod preferences;
+pub mod public_models;
 pub mod request_log;
 pub mod usage_metrics;
 pub mod web_search;

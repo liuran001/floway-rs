@@ -747,11 +747,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-gateway-catalog"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "floway-gateway-access-control",
+ "floway-gateway-contracts",
+ "floway-gateway-dial",
+ "floway-gateway-repo",
+ "floway-http",
+ "floway-json",
+ "floway-platform",
+ "floway-pricing",
+ "floway-proxy",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "http",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "floway-gateway-contracts"
 version = "0.1.0"
 dependencies = [
  "floway-json",
  "floway-pricing",
+ "floway-upstream-shared",
  "icu_collator",
  "icu_locale",
  "regress",

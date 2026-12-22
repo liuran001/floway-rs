@@ -120,7 +120,7 @@ pub struct GenerationModelInfo {
 }
 
 impl GenerationModelInfo {
-    fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.modalities.is_none() && self.image_detail_original.is_none() && self.reasoning.is_none()
     }
 }

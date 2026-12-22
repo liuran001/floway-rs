@@ -7,29 +7,13 @@
 //! would write it.
 
 use anyhow::Context as _;
+pub use floway_gateway_contracts::aliases::AliasSelection;
 use floway_upstream_shared::endpoints::{ModelKind, parse_model_kind};
 use rusqlite::{Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ctx::Ctx;
-
-/// `AliasSelection`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum AliasSelection {
-    Random,
-    FirstAvailable,
-}
-
-impl AliasSelection {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Random => "random",
-            Self::FirstAvailable => "first-available",
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

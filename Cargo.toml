@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 floway-gateway-access-control = { path = "crates/gateway/access-control" }
 floway-gateway-agent-setup = { path = "crates/gateway/agent-setup" }
+floway-gateway-catalog = { path = "crates/gateway/catalog" }
 floway-gateway-contracts = { path = "crates/gateway/contracts" }
 floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
 floway-gateway-dial = { path = "crates/gateway/dial" }
