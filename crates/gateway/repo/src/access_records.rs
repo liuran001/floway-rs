@@ -5,9 +5,10 @@ use floway_gateway_access_control::{
     access_scope_key, access_scope_order_group, canonical_access_scope, parse_access_values, same_model_order_boundary,
     validate_access_record_input,
 };
-use rusqlite::{Row, params};
+use rusqlite::params;
 
 use crate::ctx::Ctx;
+use crate::row::Row;
 
 const ACCESS_RECORD_COLUMNS: &str =
     "id, principal_type, principal_id, scope_json, sort_order, values_json, created_at, updated_at";

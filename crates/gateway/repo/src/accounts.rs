@@ -5,10 +5,11 @@
 use floway_gateway_contracts::preferences::{
     UserPreferences, parse_stored_user_preferences, serialize_user_preferences,
 };
-use rusqlite::{Row, params};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::ctx::Ctx;
+use crate::row::Row;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

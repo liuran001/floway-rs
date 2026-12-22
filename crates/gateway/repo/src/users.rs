@@ -1,10 +1,11 @@
 //! Users and groups. Port of `SqlUsersRepo` and `SqlGroupsRepo` in
 //! `gateway/repo/src/sql.ts`.
 
-use rusqlite::{Row, params};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::ctx::Ctx;
+use crate::row::Row;
 
 /// The admin the first migration creates, whom `ADMIN_KEY` signs in.
 pub const SEED_ADMIN_USER_ID: i64 = 1;

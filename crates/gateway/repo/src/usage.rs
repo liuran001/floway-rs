@@ -10,11 +10,12 @@ use floway_gateway_contracts::usage_metrics::{
 use floway_gateway_contracts::web_search::WebSearchBackendName;
 use floway_pricing::{BillingMetric, add_decimal_strings, parse_non_negative_decimal_string, parse_selector_key};
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{Row, params, params_from_iter};
+use rusqlite::{params, params_from_iter};
 use serde_json::Value;
 
 use crate::ctx::Ctx;
 use crate::monitoring::{UsageOverviewQuery, query_usage_overview};
+use crate::row::{Columns, Row};
 
 /// `parseStoredMetric`: a stored metric row is a known metric with canonical
 /// decimals.
@@ -185,15 +186,17 @@ impl Usage<'_> {
             "SELECT key_id, model, upstream, hour, pricing_selector, metric, quantity, unit_price FROM usage{where_sql} ORDER BY rowid"
         ))?;
         let mut rows = stmt.query(params_from_iter(binds))?;
-        while let Some(row) = rows.next()? {
-            records.add_metric(row)?;
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            records.add_metric(&row)?;
         }
         let mut stmt = self.0.conn.prepare_cached(&format!(
             "SELECT key_id, model, upstream, hour, pricing_selector, requests FROM usage_requests{where_sql}"
         ))?;
         let mut rows = stmt.query(params_from_iter(binds))?;
-        while let Some(row) = rows.next()? {
-            records.entry(row)?.requests = row.get("requests")?;
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            records.entry(&row)?.requests = row.get("requests")?;
         }
         let mut records = records.0;
         records.sort_by(|left, right| locale_compare(&left.hour, &right.hour));
@@ -324,8 +327,9 @@ impl WebSearchUsage<'_> {
         ))?;
         let mut rows = stmt.query(params_from_iter(binds))?;
         let mut records = Vec::new();
-        while let Some(row) = rows.next()? {
-            records.push(to_web_search_usage_record(row)?);
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            records.push(to_web_search_usage_record(&row)?);
         }
         Ok(records)
     }

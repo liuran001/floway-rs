@@ -1,11 +1,12 @@
 //! Port of `gateway/repo/src/upstreams/metrics-sql.ts`.
 
 use floway_upstream_shared::metrics::{UpstreamMetricIdentity, normalize_upstream_metric_identity};
-use rusqlite::{Row, params};
+use rusqlite::params;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::ctx::Ctx;
+use crate::row::{Columns, Row};
 
 pub const UPSTREAM_METRICS_INTERVAL_MS: i64 = 60_000;
 
@@ -48,8 +49,9 @@ impl UpstreamMetrics<'_> {
         let mut stmt = self.0.conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
         let mut out = Vec::new();
-        while let Some(row) = rows.next()? {
-            out.push(to_record(row)?);
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            out.push(to_record(&row)?);
         }
         Ok(out)
     }

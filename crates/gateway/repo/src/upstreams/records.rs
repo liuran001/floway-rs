@@ -19,7 +19,7 @@ use floway_upstream_shared::options::{UpstreamOptionOverrides, normalize_option_
 use floway_upstream_shared::proxy_fallback_list::{ProxyFallbackEntry, normalize_proxy_fallback_list};
 use floway_upstream_shared::record::{UpstreamGoneError, UpstreamRecord, assert_upstream_kind};
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{Row, params, params_from_iter};
+use rusqlite::{params, params_from_iter};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -28,6 +28,7 @@ use super::json::{canonical_json, serialize_stored_state};
 use super::models::{replace_models, sync_disabled};
 use super::types::*;
 use crate::ctx::Ctx;
+use crate::row::{Columns, Row};
 
 /// How often `save_state` re-reads a contended row before calling it
 /// unwritable. A judgement call, not a derived figure.
@@ -88,7 +89,7 @@ pub(super) fn read_kind(row: &Row<'_>, id: &str) -> anyhow::Result<String> {
 }
 
 /// `parseUpstreamKind` of a joined row's `column`.
-pub fn read_kind_column(row: &Row<'_>, column: &str, id: &str) -> anyhow::Result<String> {
+pub fn read_kind_column(row: &Row<'_>, column: &'static str, id: &str) -> anyhow::Result<String> {
     let kind: String = row.get(column)?;
     assert_upstream_kind(&kind).with_context(|| format!("Invalid upstream kind for {id}"))?;
     Ok(kind)
@@ -100,7 +101,7 @@ pub(super) fn read_hue(row: &Row<'_>, id: &str) -> anyhow::Result<i64> {
 }
 
 /// `parseUpstreamHue` of a joined row's `column`.
-pub fn read_hue_column(row: &Row<'_>, column: &str, id: &str) -> anyhow::Result<i64> {
+pub fn read_hue_column(row: &Row<'_>, column: &'static str, id: &str) -> anyhow::Result<i64> {
     let value = match row.get_ref(column)? {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(hue) => hue.into(),
@@ -123,7 +124,7 @@ fn forms_from_stored_mode(mode: &str, field: &str, id: &str) -> anyhow::Result<V
 
 /// `parseModelPrefixColumns`.
 pub(super) fn read_model_prefix(row: &Row<'_>, id: &str) -> anyhow::Result<Option<ModelPrefixConfig>> {
-    let column = |name: &str| row.get::<_, Option<String>>(name);
+    let column = |name: &'static str| row.get::<_, Option<String>>(name);
     let (prefix, addressable, listed) = match (
         column("model_prefix")?,
         column("model_prefix_addressable")?,
@@ -199,7 +200,7 @@ fn to_upstream_meta(row: &Row<'_>) -> anyhow::Result<StoredUpstreamMeta> {
 /// `toUpstreamRecord`.
 pub(super) fn to_upstream_record(row: &Row<'_>) -> anyhow::Result<StoredUpstreamRecord> {
     let id: String = row.get("id")?;
-    let text = |column: &str| row.get::<_, String>(column);
+    let text = |column: &'static str| row.get::<_, String>(column);
     let config = decode_json(&text("config_json")?, "config JSON", &id)?;
     let state = match row.get::<_, Option<String>>("state_json")? {
         None => Value::Null,
@@ -322,8 +323,9 @@ impl Upstreams<'_> {
         let mut stmt = self.0.conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
         let mut out = Vec::new();
-        while let Some(row) = rows.next()? {
-            out.push(map(row)?);
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            out.push(map(&row)?);
         }
         Ok(out)
     }

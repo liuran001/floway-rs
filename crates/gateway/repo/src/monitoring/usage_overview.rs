@@ -1,6 +1,7 @@
-//! Port of `gateway/repo/src/monitoring/usage-overview-sql.ts`.
+//! Port of `gateway/repo/src/monitoring/usage-overview-sql.ts`, adding up in
+//! memory what that does in SQL.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use floway_gateway_contracts::locale_compare;
 use floway_gateway_contracts::usage_metrics::{
@@ -8,13 +9,12 @@ use floway_gateway_contracts::usage_metrics::{
     UsageDimensionValues, UsageOverviewAxes, UsageOverviewFilters, UsageOverviewMetric, UsageOverviewRecord,
     UsageOverviewResult,
 };
-use floway_pricing::{BillingMetric, DecimalString, add_decimal_strings, multiply_decimal_strings};
-use rusqlite::params_from_iter;
-use rusqlite::types::Value as SqlValue;
-use serde::Deserialize;
+use floway_pricing::{BillingMetric, ExactDecimal};
+use rusqlite::{Row, params_from_iter};
 
 use super::bucket::{OverviewBucket, OverviewBucketId};
-use super::{json, range_binds, safe_integer, scoped_range, sorted_code_units};
+use super::columns::{Column, Hours, PerId, bucket_of_hour, key_owners, passes};
+use super::{range_binds, safe_count, scoped_range, sorted_code_units};
 use crate::ctx::Ctx;
 use crate::usage::parse_stored_metric;
 
@@ -34,364 +34,274 @@ pub struct UsageOverviewQuery {
     pub hourly_buckets: Vec<OverviewBucketId>,
 }
 
-// CTE references expand before materialization; filters stay scalar and axes
-// tabular so each dimension does not copy the authorized source tree.
-// https://github.com/sqlite/sqlite/blob/version-3.54.1/src/select.c#L5672-L5682
-fn overview_sql(scoped: bool, bucket: &OverviewBucket) -> String {
-    let requests_range = scoped_range("usage_requests", scoped);
-    let usage_range = scoped_range("usage", scoped);
-    let bucket_sql = bucket.sql("facts.hour");
-    format!(
-        "/* usage-overview */
-WITH
-settings(
-  actor_user_id, is_admin, unattributed_user_id, no_upstream_value, upstream_prefix,
-  models_json, upstreams_json, users_json, keys_json, visible_users_json, visible_upstreams_json,
-  bucket_origin, bucket_seconds, bucket_offset_seconds, hourly_buckets
-) AS (
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-),
-facts AS MATERIALIZED (
-  SELECT
-    'request' AS fact_kind,
-    usage_requests.rowid AS source_order,
-    usage_requests.key_id,
-    usage_requests.model,
-    usage_requests.upstream,
-    usage_requests.hour,
-    usage_requests.requests,
-    NULL AS metric,
-    NULL AS quantity,
-    NULL AS unit_price
-  FROM usage_requests
-  WHERE {requests_range}
-  UNION ALL
-  SELECT
-    'metric' AS fact_kind,
-    usage.rowid AS source_order,
-    usage.key_id,
-    usage.model,
-    usage.upstream,
-    usage.hour,
-    0 AS requests,
-    usage.metric,
-    usage.quantity,
-    usage.unit_price
-  FROM usage
-  WHERE {usage_range}
-),
-authorized AS MATERIALIZED (
-  SELECT
-    facts.*,
-    COALESCE(api_keys.user_id, settings.unattributed_user_id) AS user_id,
-    CASE WHEN api_keys.user_id = settings.actor_user_id THEN 1 ELSE 0 END AS owned,
-    CASE
-      WHEN facts.upstream IS NULL THEN settings.no_upstream_value
-      ELSE settings.upstream_prefix || facts.upstream
-    END AS upstream_value,
-    {bucket_sql} AS chart_bucket
-  FROM facts
-  CROSS JOIN settings
-  LEFT JOIN api_keys ON api_keys.id = facts.key_id
-  WHERE settings.is_admin = 1
-    OR COALESCE(api_keys.user_id, settings.unattributed_user_id) IN (
-      SELECT CAST(value AS INTEGER) FROM json_each(settings.visible_users_json)
-    )
-    OR facts.upstream IN (SELECT CAST(value AS TEXT) FROM json_each(settings.visible_upstreams_json))
-),
-bucketed AS MATERIALIZED (
-  SELECT authorized.*,
-    CASE WHEN chart_bucket IN (SELECT value FROM json_each((SELECT hourly_buckets FROM settings)))
-      THEN authorized.hour ELSE chart_bucket END AS bucket
-  FROM authorized
-),
-filtered AS MATERIALIZED (
-  SELECT bucketed.*
-  FROM bucketed
-  CROSS JOIN settings
-  WHERE
-    (json_array_length(settings.models_json) = 0 OR model IN (SELECT CAST(value AS TEXT) FROM json_each(settings.models_json)))
-    AND (json_array_length(settings.upstreams_json) = 0 OR upstream_value IN (SELECT CAST(value AS TEXT) FROM json_each(settings.upstreams_json)))
-    AND (json_array_length(settings.users_json) = 0 OR user_id IN (SELECT CAST(value AS INTEGER) FROM json_each(settings.users_json)))
-    AND (json_array_length(settings.keys_json) = 0 OR key_id IN (SELECT CAST(value AS TEXT) FROM json_each(settings.keys_json)))
-),
-axes(axis, owned_only) AS (
-  VALUES
-    ('none', 0),
-    ('keyId', 1),
-    ('userId', 0),
-    ('model', 0),
-    ('upstream', 0)
-),
-projected AS MATERIALIZED (
-  SELECT
-    filtered.*,
-    axes.axis,
-    CASE axes.axis
-      WHEN 'none' THEN 'all'
-      WHEN 'keyId' THEN filtered.key_id
-      WHEN 'userId' THEN CAST(filtered.user_id AS TEXT)
-      WHEN 'model' THEN filtered.model
-      WHEN 'upstream' THEN filtered.upstream_value
-    END AS group_value
-  FROM filtered
-  CROSS JOIN axes
-  WHERE (axes.owned_only = 0 OR filtered.owned = 1)
-),
-facet_rows AS (
-  SELECT 'facet' AS row_kind, NULL AS axis, bucketed.bucket, NULL AS group_value,
-    axes.axis AS dimension,
-    CASE axes.axis
-      WHEN 'keyId' THEN bucketed.key_id
-      WHEN 'userId' THEN CAST(bucketed.user_id AS TEXT)
-      WHEN 'model' THEN bucketed.model
-      WHEN 'upstream' THEN bucketed.upstream_value
-    END AS facet_value,
-    NULL AS requests_text,
-    NULL AS metric, NULL AS quantity, NULL AS unit_price, NULL AS occurrences_text, NULL AS metric_order,
-    MIN(bucketed.hour) AS first_hour, MAX(bucketed.hour) AS last_hour
-  FROM bucketed
-  CROSS JOIN axes
-  WHERE axes.axis <> 'none'
-    AND (axes.owned_only = 0 OR bucketed.owned = 1)
-  GROUP BY bucketed.bucket, dimension, facet_value
-),
-request_rows AS (
-  SELECT 'request' AS row_kind, axis, bucket, group_value, NULL AS dimension, NULL AS facet_value,
-    CAST(SUM(requests) AS TEXT) AS requests_text,
-    NULL AS metric, NULL AS quantity, NULL AS unit_price, NULL AS occurrences_text, NULL AS metric_order,
-    NULL AS first_hour, NULL AS last_hour
-  FROM projected
-  WHERE fact_kind = 'request'
-  GROUP BY axis, bucket, group_value
-),
-metric_terms AS MATERIALIZED (
-  SELECT 'metric' AS row_kind, axis, bucket, group_value, NULL AS dimension, NULL AS facet_value,
-    NULL AS requests_text, metric, quantity, unit_price,
-    CAST(COUNT(*) AS TEXT) AS occurrences_text,
-    MIN(source_order) AS metric_order
-  FROM projected
-  WHERE fact_kind = 'metric'
-  GROUP BY axis, bucket, group_value, metric, quantity, unit_price
-),
-metric_numbered AS MATERIALIZED (
-  SELECT *,
-    (ROW_NUMBER() OVER (
-      PARTITION BY axis, bucket, group_value, metric
-      ORDER BY quantity, unit_price
-    ) - 1) / 64 AS term_chunk
-  FROM metric_terms
-),
-metric_rows AS (
-  SELECT 'metric' AS row_kind, axis, bucket, group_value, dimension, facet_value,
-    requests_text, metric,
-    json_group_array(json_object(
-      'quantity', quantity,
-      'unitPrice', unit_price,
-      'occurrences', occurrences_text
-    )) AS quantity,
-    NULL AS unit_price,
-    NULL AS occurrences_text,
-    MIN(metric_order) AS metric_order, NULL AS first_hour, NULL AS last_hour
-  FROM metric_numbered
-  GROUP BY axis, bucket, group_value, metric, term_chunk
-),
-validation_terms AS MATERIALIZED (
-  SELECT metric, quantity, unit_price
-  FROM authorized
-  WHERE fact_kind = 'metric'
-  GROUP BY metric, quantity, unit_price
-),
-validation_numbered AS MATERIALIZED (
-  SELECT *, (ROW_NUMBER() OVER (ORDER BY metric, quantity, unit_price) - 1) / 64 AS term_chunk
-  FROM validation_terms
-),
-validation_rows AS (
-  SELECT 'validation' AS row_kind,
-    NULL AS axis, NULL AS bucket, NULL AS group_value, NULL AS dimension, NULL AS facet_value,
-    NULL AS requests_text, NULL AS metric,
-    json_group_array(json_object(
-      'metric', metric,
-      'quantity', quantity,
-      'unitPrice', unit_price
-    )) AS quantity,
-    NULL AS unit_price, NULL AS occurrences_text, NULL AS metric_order,
-    NULL AS first_hour, NULL AS last_hour
-  FROM validation_numbered
-  GROUP BY term_chunk
-),
-wire AS (
-  SELECT * FROM facet_rows
-  UNION ALL SELECT * FROM request_rows
-  UNION ALL SELECT * FROM metric_rows
-  UNION ALL SELECT * FROM validation_rows
-)
-SELECT * FROM wire
-ORDER BY row_kind, dimension, facet_value, axis, bucket, group_value, metric_order, metric, unit_price, quantity"
-    )
-}
-
-struct Row {
-    kind: String,
-    axis: Option<String>,
-    group_value: Option<String>,
-    dimension: Option<String>,
-    facet_value: Option<String>,
-    requests: Option<String>,
-    metric: Option<String>,
-    terms: Option<String>,
-    metric_order: Option<i64>,
-    first_hour: Option<String>,
-    last_hour: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MetricTerm {
-    quantity: String,
-    unit_price: Option<String>,
-    occurrences: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ValidationTerm {
-    metric: String,
-    quantity: String,
-    unit_price: Option<String>,
-}
-
 #[derive(Default)]
 struct Aggregate {
     requests: i64,
     /// With the first stored row each metric came from.
-    metrics: Vec<(BillingMetric, DecimalString, i64)>,
-    cost: Option<DecimalString>,
+    metrics: Vec<(BillingMetric, ExactDecimal, i64)>,
+    cost: Option<ExactDecimal>,
+}
+
+/// One stored metric.
+struct Metric {
+    metric: BillingMetric,
+    quantity: ExactDecimal,
+    cost: Option<ExactDecimal>,
+    order: i64,
 }
 
 impl Aggregate {
-    fn add_terms(&mut self, metric: &str, terms: &str, order: i64) -> anyhow::Result<()> {
-        for term in serde_json::from_str::<Vec<MetricTerm>>(terms)? {
-            let metric = parse_stored_metric(metric, &term.quantity, term.unit_price.as_deref())?;
-            let occurrences = safe_integer(Some(&term.occurrences), "Usage overview metric occurrence count")?;
-            let contribution = multiply_decimal_strings(&term.quantity, &occurrences.to_string())?;
-            if let Some(unit_price) = &term.unit_price {
-                let cost = multiply_decimal_strings(&contribution, unit_price)?;
-                self.cost = Some(add_decimal_strings(self.cost.as_deref().unwrap_or("0"), &cost)?);
-            }
-            match self.metrics.iter_mut().find(|(existing, ..)| *existing == metric) {
-                Some((_, quantity, first)) => {
-                    *quantity = add_decimal_strings(quantity, &contribution)?;
-                    *first = order.min(*first);
-                }
-                None => self.metrics.push((metric, contribution, order)),
+    fn add_metric(&mut self, row: &Metric) {
+        if let Some(cost) = &row.cost {
+            match &mut self.cost {
+                Some(sum) => sum.add(cost),
+                None => self.cost = Some(cost.clone()),
             }
         }
-        Ok(())
+        match self.metrics.iter_mut().find(|(metric, ..)| *metric == row.metric) {
+            Some((_, quantity, first)) => {
+                quantity.add(&row.quantity);
+                *first = row.order.min(*first);
+            }
+            None => self.metrics.push((row.metric, row.quantity.clone(), row.order)),
+        }
     }
 
-    fn finish(mut self, group: String) -> UsageOverviewRecord {
+    fn finish(mut self, group: String) -> anyhow::Result<UsageOverviewRecord> {
         self.metrics.sort_by(|(left, _, first), (right, _, second)| {
             first
                 .cmp(second)
                 .then_with(|| locale_compare(left.as_str(), right.as_str()))
         });
-        UsageOverviewRecord {
+        Ok(UsageOverviewRecord {
             group,
-            requests: self.requests,
+            requests: safe_count(self.requests, "Usage overview requests")?,
             metrics: self
                 .metrics
                 .into_iter()
-                .map(|(metric, quantity, _)| UsageOverviewMetric { metric, quantity })
+                .map(|(metric, quantity, _)| UsageOverviewMetric {
+                    metric,
+                    quantity: quantity.to_decimal_string(),
+                })
                 .collect(),
-            cost: self.cost,
-        }
+            cost: self.cost.map(|cost| cost.to_decimal_string()),
+        })
     }
 }
 
-/// One axis's records in first-seen order.
+/// The axes in the order of [`Bucket::groups`], and of its facets without the
+/// first one.
+const AXES: usize = 5;
+
+/// What a key, an upstream or a model means for the request.
+#[derive(Clone, Copy)]
+struct KeyFacts {
+    user: usize,
+    is_owned: bool,
+    is_visible: bool,
+    passes: bool,
+}
+
+#[derive(Clone, Copy)]
+struct UpstreamFacts {
+    value: usize,
+    is_visible: bool,
+    passes: bool,
+}
+
 #[derive(Default)]
-struct Groups(Vec<(String, Aggregate)>, HashMap<String, usize>);
-
-impl Groups {
-    fn entry(&mut self, group: String) -> &mut Aggregate {
-        let at = *self.1.entry(group).or_insert_with_key(|group| {
-            self.0.push((group.clone(), Aggregate::default()));
-            self.0.len() - 1
-        });
-        &mut self.0[at].1
-    }
-
-    fn finish(self) -> Vec<UsageOverviewRecord> {
-        let mut records: Vec<_> = self
-            .0
-            .into_iter()
-            .map(|(group, aggregate)| aggregate.finish(group))
-            .collect();
-        records.sort_by(|left, right| locale_compare(&left.group, &right.group));
-        records
-    }
+struct Bucket {
+    hours: Option<Hours>,
+    /// Per axis by the number of its value.
+    groups: [HashMap<usize, Aggregate>; AXES],
+    facets: [Vec<bool>; AXES],
 }
 
-fn finish_bucket(rows: Vec<Row>) -> anyhow::Result<UsageOverviewResult> {
-    let mut hours: Option<(String, String)> = None;
-    let mut groups: [Groups; 5] = Default::default();
-    let mut facets: [BTreeSet<String>; 4] = Default::default();
-    for row in rows {
-        if row.kind == "facet" {
-            let at = ["keyId", "userId", "model", "upstream"]
-                .iter()
-                .position(|dimension| row.dimension.as_deref() == Some(dimension));
-            let (Some(at), Some(value), Some(first), Some(last)) = (at, row.facet_value, row.first_hour, row.last_hour)
-            else {
-                anyhow::bail!("Stored Usage overview returned an invalid facet row");
-            };
-            hours = Some(match hours {
-                None => (first, last),
-                Some((earliest, latest)) => (earliest.min(first), latest.max(last)),
-            });
-            facets[at].insert(value);
-            continue;
-        }
-        let axis = ["none", "keyId", "userId", "model", "upstream"]
-            .iter()
-            .position(|axis| row.axis.as_deref() == Some(axis));
-        let (Some(axis), Some(group)) = (axis, row.group_value) else {
-            anyhow::bail!("Stored Usage overview returned an invalid aggregate coordinate");
-        };
-        let aggregate = groups[axis].entry(group);
-        if row.kind == "request" {
-            aggregate.requests = safe_integer(row.requests.as_deref(), "Usage overview requests")?;
-            continue;
-        }
-        let (Some(metric), Some(terms), Some(order)) = (row.metric, row.terms, row.metric_order) else {
-            anyhow::bail!("Stored Usage overview metric row is incomplete");
-        };
-        aggregate.add_terms(&metric, &terms, order)?;
+/// The rows read so far. Users are numbered like the other columns, by their
+/// ids as text.
+struct Reader<'q> {
+    query: &'q UsageOverviewQuery,
+    owners: HashMap<String, i64>,
+    hours: Column,
+    keys: Column,
+    models: Column,
+    upstreams: Column,
+    upstream_values: Column,
+    users: Column,
+    hour_buckets: PerId<usize>,
+    key_facts: PerId<KeyFacts>,
+    model_passes: PerId<bool>,
+    upstream_facts: PerId<UpstreamFacts>,
+    bucket_index: HashMap<OverviewBucketId, usize>,
+    buckets: Vec<Bucket>,
+}
+
+/// Where a row counts: its bucket and its value on every axis, `None` on that
+/// of the keys if the actor does not own its key. Without a place it is only
+/// known to exist.
+struct Place {
+    bucket: usize,
+    axes: Option<[Option<usize>; AXES]>,
+}
+
+impl<'q> Reader<'q> {
+    fn new(ctx: &Ctx<'_>, query: &'q UsageOverviewQuery) -> anyhow::Result<Self> {
+        Ok(Self {
+            query,
+            owners: key_owners(ctx)?,
+            hours: Column::default(),
+            keys: Column::default(),
+            models: Column::default(),
+            upstreams: Column::default(),
+            upstream_values: Column::default(),
+            users: Column::default(),
+            hour_buckets: PerId::default(),
+            key_facts: PerId::default(),
+            model_passes: PerId::default(),
+            upstream_facts: PerId::default(),
+            bucket_index: HashMap::new(),
+            buckets: Vec::new(),
+        })
     }
-    let (first_hour, last_hour) =
-        hours.ok_or_else(|| anyhow::anyhow!("Usage overview bucket has no authorized hours"))?;
-    let [none, key_id, user_id, model, upstream] = groups.map(Groups::finish);
-    let [key_ids, user_ids, models, upstreams] = facets;
-    let mut user_ids = user_ids.iter().map(|id| id.parse()).collect::<Result<Vec<i64>, _>>()?;
-    user_ids.sort_unstable();
-    Ok(UsageOverviewResult {
-        first_hour,
-        last_hour,
-        axes: UsageOverviewAxes {
-            none,
-            key_id,
-            user_id,
-            model,
-            upstream,
-        },
-        dimension_values: UsageDimensionValues {
-            key_ids: sorted_code_units(key_ids),
-            user_ids,
-            models: sorted_code_units(models),
-            upstreams: sorted_code_units(upstreams),
-        },
-    })
+
+    /// `None` for a row the actor may not see. The row begins with its key,
+    /// model, upstream and hour.
+    fn place(&mut self, row: &Row<'_>) -> anyhow::Result<Option<Place>> {
+        let query = self.query;
+        let key_name = row.get_ref(0)?.as_str()?;
+        let key = self.keys.id(key_name);
+        let key_facts = self.key_facts.get(key, || {
+            let owner = self.owners.get(key_name).copied();
+            let user_id = owner.unwrap_or(TOKEN_USAGE_UNATTRIBUTED_USER_ID);
+            Ok(KeyFacts {
+                user: self.users.id(&user_id.to_string()),
+                is_owned: owner == Some(query.actor_user_id),
+                is_visible: query.is_admin || query.visible_user_ids.contains(&user_id),
+                passes: passes(&query.filters.user_ids, &user_id) && passes(&query.filters.key_ids, key_name),
+            })
+        })?;
+        let upstream_id = row.get_ref(2)?.as_str_or_null()?;
+        // No upstream has an id of this kind.
+        let upstream = self.upstreams.id(upstream_id.unwrap_or("\0"));
+        let upstream_facts = self.upstream_facts.get(upstream, || {
+            let value = upstream_id.map_or_else(
+                || USAGE_WITHOUT_UPSTREAM_DIMENSION_VALUE.to_owned(),
+                |id| format!("{USAGE_UPSTREAM_DIMENSION_PREFIX}{id}"),
+            );
+            Ok(UpstreamFacts {
+                value: self.upstream_values.id(&value),
+                is_visible: upstream_id.is_some_and(|id| query.visible_upstreams.iter().any(|known| known == id)),
+                passes: passes(&query.filters.upstreams, value.as_str()),
+            })
+        })?;
+        if !key_facts.is_visible && !upstream_facts.is_visible {
+            return Ok(None);
+        }
+        let model_name = row.get_ref(1)?.as_str()?;
+        let model = self.models.id(model_name);
+        let model_passes = self
+            .model_passes
+            .get(model, || Ok(passes(&query.filters.models, model_name)))?;
+        let hour_name = row.get_ref(3)?.as_str()?;
+        let hour = self.hours.id(hour_name);
+        let bucket = self.hour_buckets.get(hour, || {
+            let id = bucket_of_hour(&query.bucket, &query.hourly_buckets, hour_name)?;
+            Ok(*self.bucket_index.entry(id).or_insert_with(|| {
+                self.buckets.push(Bucket::default());
+                self.buckets.len() - 1
+            }))
+        })?;
+        let seen = &mut self.buckets[bucket];
+        Hours::add(&mut seen.hours, &self.hours, hour);
+        let axes = [
+            Some(0),
+            key_facts.is_owned.then_some(key),
+            Some(key_facts.user),
+            Some(model),
+            Some(upstream_facts.value),
+        ];
+        for (facets, value) in seen.facets.iter_mut().zip(axes) {
+            let Some(value) = value else { continue };
+            if facets.len() <= value {
+                facets.resize(value + 1, false);
+            }
+            facets[value] = true;
+        }
+        let is_counted = key_facts.passes && upstream_facts.passes && model_passes;
+        Ok(Some(Place {
+            bucket,
+            axes: is_counted.then_some(axes),
+        }))
+    }
+
+    fn add(&mut self, place: Place, add: impl Fn(&mut Aggregate) -> anyhow::Result<()>) -> anyhow::Result<()> {
+        let Some(axes) = place.axes else { return Ok(()) };
+        for (groups, value) in self.buckets[place.bucket].groups.iter_mut().zip(axes) {
+            if let Some(value) = value {
+                add(groups.entry(value).or_default())?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> anyhow::Result<Vec<UsageOverviewResult>> {
+        let columns = [
+            None,
+            Some(&self.keys),
+            Some(&self.users),
+            Some(&self.models),
+            Some(&self.upstream_values),
+        ];
+        let name = &|axis: usize, value: usize| columns[axis].map_or("all", |column| column.name(value)).to_owned();
+        let mut results = Vec::with_capacity(self.buckets.len());
+        for bucket in self.buckets {
+            let hours = bucket.hours.expect("a bucket is made for a row");
+            let mut axes: [Vec<UsageOverviewRecord>; AXES] = Default::default();
+            let mut groups: Vec<_> = bucket.groups.into_iter().enumerate().collect();
+            // What is wrong is told of the first group by the name of its axis.
+            groups.sort_by_key(|(axis, _)| ["none", "keyId", "userId", "model", "upstream"][*axis]);
+            for (axis, groups) in groups {
+                let named: BTreeMap<String, Aggregate> = groups
+                    .into_iter()
+                    .map(|(value, aggregate)| (name(axis, value), aggregate))
+                    .collect();
+                let mut records = named
+                    .into_iter()
+                    .map(|(group, aggregate)| aggregate.finish(group))
+                    .collect::<anyhow::Result<Vec<_>>>()?;
+                records.sort_by(|left, right| locale_compare(&left.group, &right.group));
+                axes[axis] = records;
+            }
+            let [none, key_id, user_id, model, upstream] = axes;
+            let facet = |axis: usize| {
+                let values = bucket.facets[axis].iter().enumerate();
+                values
+                    .filter(|(_, is_seen)| **is_seen)
+                    .map(move |(value, _)| name(axis, value))
+            };
+            let mut user_ids = facet(2).map(|id| id.parse()).collect::<Result<Vec<i64>, _>>()?;
+            user_ids.sort_unstable();
+            results.push(UsageOverviewResult {
+                first_hour: self.hours.name(hours.first).to_owned(),
+                last_hour: self.hours.name(hours.last).to_owned(),
+                axes: UsageOverviewAxes {
+                    none,
+                    key_id,
+                    user_id,
+                    model,
+                    upstream,
+                },
+                dimension_values: UsageDimensionValues {
+                    key_ids: sorted_code_units(facet(1).collect()),
+                    user_ids,
+                    models: sorted_code_units(facet(3).collect()),
+                    upstreams: sorted_code_units(facet(4).collect()),
+                },
+            });
+        }
+        results.sort_by(|left, right| locale_compare(&left.first_hour, &right.first_hour));
+        Ok(results)
+    }
 }
 
 /// `querySqlUsageOverview`: the authorized usage of `[start, end)` per time
@@ -400,65 +310,72 @@ pub(crate) fn query_usage_overview(
     ctx: &Ctx<'_>,
     query: &UsageOverviewQuery,
 ) -> anyhow::Result<Vec<UsageOverviewResult>> {
-    let scoped = query.owned_keys_only;
-    let mut binds: Vec<SqlValue> = vec![
-        query.actor_user_id.into(),
-        query.is_admin.into(),
-        TOKEN_USAGE_UNATTRIBUTED_USER_ID.into(),
-        USAGE_WITHOUT_UPSTREAM_DIMENSION_VALUE.to_owned().into(),
-        USAGE_UPSTREAM_DIMENSION_PREFIX.to_owned().into(),
-        json(&query.filters.models),
-        json(&query.filters.upstreams),
-        json(&query.filters.user_ids),
-        json(&query.filters.key_ids),
-        json(&query.visible_user_ids),
-        json(&query.visible_upstreams),
-    ];
-    binds.extend(query.bucket.binds()?);
-    binds.push(json(&query.hourly_buckets));
-    let range = range_binds(query.actor_user_id, &query.start, &query.end, scoped);
-    binds.extend(range.iter().cloned());
-    binds.extend(range);
+    ctx.atomic(|| {
+        let mut reader = Reader::new(ctx, query)?;
+        let scoped = query.owned_keys_only;
+        let range = range_binds(query.actor_user_id, &query.start, &query.end, scoped);
 
-    let mut stmt = ctx.conn.prepare_cached(&overview_sql(scoped, &query.bucket))?;
-    let mut rows = stmt.query(params_from_iter(binds))?;
-    let mut buckets: Vec<Vec<Row>> = Vec::new();
-    let mut index: HashMap<OverviewBucketId, usize> = HashMap::new();
-    while let Some(row) = rows.next()? {
-        let kind: String = row.get("row_kind")?;
-        let terms: Option<String> = row.get("quantity")?;
-        if kind == "validation" {
-            let terms = terms.ok_or_else(|| anyhow::anyhow!("Stored Usage overview validation terms are missing"))?;
-            for term in serde_json::from_str::<Vec<ValidationTerm>>(&terms)? {
-                parse_stored_metric(&term.metric, &term.quantity, term.unit_price.as_deref())?;
-            }
-            continue;
+        let mut stmt = ctx.conn.prepare_cached(&format!(
+            "/* usage-overview-requests */ SELECT key_id, model, upstream, hour, requests FROM usage_requests WHERE {}",
+            scoped_range("usage_requests", scoped)
+        ))?;
+        let mut rows = stmt.query(params_from_iter(&range))?;
+        while let Some(row) = rows.next()? {
+            let Some(place) = reader.place(row)? else { continue };
+            let requests: i64 = row.get(4)?;
+            reader.add(place, |aggregate| {
+                aggregate.requests = aggregate
+                    .requests
+                    .checked_add(requests)
+                    .ok_or_else(|| anyhow::anyhow!("Usage overview requests exceeds the safe integer range"))?;
+                Ok(())
+            })?;
         }
-        let bucket = row
-            .get::<_, Option<OverviewBucketId>>("bucket")?
-            .ok_or_else(|| anyhow::anyhow!("Usage overview has an invalid bucket"))?;
-        let at = *index.entry(bucket).or_insert_with(|| {
-            buckets.push(Vec::new());
-            buckets.len() - 1
-        });
-        buckets[at].push(Row {
-            kind,
-            axis: row.get("axis")?,
-            group_value: row.get("group_value")?,
-            dimension: row.get("dimension")?,
-            facet_value: row.get("facet_value")?,
-            requests: row.get("requests_text")?,
-            metric: row.get("metric")?,
-            terms,
-            metric_order: row.get("metric_order")?,
-            first_hour: row.get("first_hour")?,
-            last_hour: row.get("last_hour")?,
-        });
-    }
-    let mut results = buckets
-        .into_iter()
-        .map(finish_bucket)
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    results.sort_by(|left, right| locale_compare(&left.first_hour, &right.first_hour));
-    Ok(results)
+
+        let mut stmt = ctx.conn.prepare_cached(&format!(
+            "/* usage-overview-metrics */ SELECT key_id, model, upstream, hour, metric, quantity, unit_price, usage.rowid FROM usage WHERE {}",
+            scoped_range("usage", scoped)
+        ))?;
+        let mut rows = stmt.query(params_from_iter(&range))?;
+        while let Some(row) = rows.next()? {
+            let Some(place) = reader.place(row)? else { continue };
+            // Every visible metric must be a sound one, counted or not.
+            let metric = read_metric(
+                row.get_ref(4)?.as_str()?,
+                row.get_ref(5)?.as_str()?,
+                row.get_ref(6)?.as_str_or_null()?,
+                row.get(7)?,
+            )?;
+            reader.add(place, |aggregate| {
+                aggregate.add_metric(&metric);
+                Ok(())
+            })?;
+        }
+        reader.finish()
+    })
+}
+
+fn read_metric(metric: &str, quantity: &str, unit_price: Option<&str>, order: i64) -> anyhow::Result<Metric> {
+    let known = (
+        BillingMetric::from_name(metric),
+        ExactDecimal::parse_canonical(quantity),
+        unit_price.map(ExactDecimal::parse_canonical),
+    );
+    let (metric, quantity, unit_price) = match known {
+        (Some(metric), Some(quantity), None) => (metric, quantity, None),
+        (Some(metric), Some(quantity), Some(Some(unit_price))) => (metric, quantity, Some(unit_price)),
+        _ => (
+            parse_stored_metric(metric, quantity, unit_price)?,
+            ExactDecimal::parse(quantity, "usage metric quantity")?,
+            unit_price
+                .map(|price| ExactDecimal::parse(price, "usage metric unit price"))
+                .transpose()?,
+        ),
+    };
+    Ok(Metric {
+        metric,
+        cost: unit_price.map(|unit_price| quantity.times(&unit_price)),
+        quantity,
+        order,
+    })
 }

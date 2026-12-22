@@ -30,6 +30,7 @@ use crate::performance::Performance;
 use crate::proxies::{Proxies, ProxyBackoffs};
 use crate::queue::Queue;
 use crate::request_logs::{RequestLogStatsCache, RequestLogs};
+use crate::row::{Columns, Row};
 use crate::scheduled_maintenance::ScheduledMaintenance;
 use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
 use crate::spilled_files::SpilledFiles;
@@ -310,10 +311,11 @@ impl<'c> Ctx<'c> {
         &self,
         sql: &str,
         params: impl rusqlite::Params,
-        map: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+        mut map: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
     ) -> anyhow::Result<Vec<T>> {
         let mut stmt = self.conn.prepare_cached(sql)?;
-        let rows = stmt.query_map(params, map)?;
+        let columns = Columns::default();
+        let rows = stmt.query_map(params, |row| map(&columns.row(row)))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -322,11 +324,12 @@ impl<'c> Ctx<'c> {
         &self,
         sql: &str,
         params: impl rusqlite::Params,
-        map: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+        map: impl FnOnce(&Row<'_>) -> rusqlite::Result<T>,
     ) -> anyhow::Result<Option<T>> {
         let mut stmt = self.conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
-        Ok(rows.next()?.map(map).transpose()?)
+        let columns = Columns::default();
+        Ok(rows.next()?.map(|row| map(&columns.row(row))).transpose()?)
     }
 
     /// `.run()`: `meta.changes`.

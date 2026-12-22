@@ -9,11 +9,12 @@
 use anyhow::Context as _;
 pub use floway_gateway_contracts::aliases::AliasSelection;
 use floway_upstream_shared::endpoints::{ModelKind, parse_model_kind};
-use rusqlite::{Row, params};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ctx::Ctx;
+use crate::row::{Columns, Row};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,8 +95,9 @@ impl ModelAliases<'_> {
         let mut stmt = self.0.conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
         let mut out = Vec::new();
-        while let Some(row) = rows.next()? {
-            out.push(to_model_alias_record(row)?);
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            out.push(to_model_alias_record(&row)?);
         }
         Ok(out)
     }

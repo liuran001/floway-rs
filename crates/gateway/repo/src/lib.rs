@@ -16,6 +16,7 @@ pub mod performance;
 pub mod proxies;
 mod queue;
 pub mod request_logs;
+pub mod row;
 pub mod scheduled_maintenance;
 pub mod server_secret;
 pub mod settings;

@@ -28,6 +28,10 @@ tower.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+# C code of the release binaries, SQLite above all, allocates with mimalloc too.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { workspace = true, features = ["override"] }
+
 [build-dependencies]
 brotli.workspace = true
 flate2.workspace = true

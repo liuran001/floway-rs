@@ -11,6 +11,7 @@ use std::pin::Pin;
 use anyhow::{anyhow, bail};
 use bytes::Bytes;
 use floway_gateway_contracts::dump::{DumpMetadata, DumpUpstreamRef};
+use floway_gateway_repo::row::Row;
 use floway_gateway_repo::spilled_files::SPILLED_FILE_STAGE_GRACE_MS;
 use floway_gateway_repo::upstreams::{read_hue_column, read_kind_column};
 use floway_gateway_repo::{Ctx, Repo};
@@ -18,7 +19,7 @@ use floway_json::date;
 use floway_platform::FileStore;
 use futures_util::Stream;
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{Row, params, params_from_iter};
+use rusqlite::{params, params_from_iter};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -437,7 +438,7 @@ impl RecordWire {
                 ),
                 params![key_id, record_id, repo.now_ms()],
                 |row| {
-                    let body = |column: &str, part: &str| -> anyhow::Result<Option<BodyDescriptor>> {
+                    let body = |column: &'static str, part: &str| -> anyhow::Result<Option<BodyDescriptor>> {
                         let text: Option<String> = row.get(column)?;
                         text.map(|text| read_json(&text, || context(part))).transpose()
                     };

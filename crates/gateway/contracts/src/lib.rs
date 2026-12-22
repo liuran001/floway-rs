@@ -3,6 +3,7 @@
 
 pub mod aliases;
 pub mod api_key;
+mod ascii_collation;
 pub mod client_settings;
 pub mod dump;
 pub mod gateway_paths;

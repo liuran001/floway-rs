@@ -60,7 +60,7 @@ const seed = async () => {
   db.exec('PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF; PRAGMA cache_size = -400000');
   // Triggers, if any, are for changes by the server.
   const columns = db.prepare('PRAGMA table_info(api_keys)').all().map(({ name }) => name);
-  const copied = columns.map(name => name === 'id' ? "'k-' || n" : name === 'key' ? "'sk-bench-' || n" : name === 'name' ? "'Key ' || n" : `"${name}"`);
+  const copied = columns.map(name => name === 'id' ? "'k-' || n" : name === 'key' ? "'sk-bench-' || n" : name === 'name' ? "'Key ' || n" : name === 'server_secret' ? 'lower(hex(randomblob(32)))' : `"${name}"`);
   db.exec(`WITH RECURSIVE c(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM c WHERE n < 249)
     INSERT INTO api_keys (${columns.map(name => `"${name}"`).join(', ')}) SELECT ${copied.join(', ')} FROM c, (SELECT * FROM api_keys LIMIT 1)`);
   const [{ id: upstream }] = db.prepare('SELECT id FROM upstreams').all();
@@ -99,12 +99,12 @@ const PAGES = {
   'signed-in user': '/auth/me',
   'API keys': '/api/keys',
   models: '/api/models',
-  'request logs, first page': '/api/request-logs?limit=50',
+  'request logs, first page': '/api/request-logs?limit=50&include_facets=true',
   'request logs, one key': '/api/request-logs?limit=50&key_id=k-7',
   'request logs, text': '/api/request-logs?limit=50&q=said%20no',
   'request statistics, day': `/api/request-logs/stats?start_ms=${now - 24 * HOUR}&end_ms=${now}`,
-  'usage, day': `/api/token-usage/overview?start=${start}&end=${end}&bucket=1h&group_by=model`,
-  'usage, four weeks': `/api/token-usage/overview?start=${month}&end=${end}&bucket=1d&group_by=keyId`,
+  'usage, day': `/api/token-usage/overview?format=fixed-buckets&start=${start}&end=${end}&bucket=1h&group_by=model`,
+  'usage, four weeks': `/api/token-usage/overview?format=fixed-buckets&start=${month}&end=${end}&bucket=1d&group_by=keyId`,
   'performance, week': `/api/performance/overview?start=${week}&end=${end}&bucket=6h&group_by=model`,
   'performance, four weeks': `/api/performance/overview?start=${month}&end=${end}&bucket=1d&group_by=model`,
   export: '/api/export?include_performance=1',

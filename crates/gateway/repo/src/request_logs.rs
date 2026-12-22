@@ -6,11 +6,12 @@ use anyhow::Context as _;
 use floway_gateway_contracts::dump::DumpUpstreamRef;
 use floway_gateway_contracts::request_log::{RequestLogRecord, RequestLogStats, nanodollars_to_decimal_usd};
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{Row, params, params_from_iter};
+use rusqlite::{params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ctx::Ctx;
+use crate::row::{Columns, Row};
 use crate::upstreams::{read_hue_column, read_kind_column};
 
 /// `HydratedRequestLog`: a log with the names behind its ids.
@@ -105,7 +106,7 @@ fn select_hydrated(include_usage_detail: bool) -> String {
 
 /// `parseOptionalJson`. The error names the row; the TypeScript one is the
 /// bare `JSON.parse` message.
-fn read_json(row: &Row<'_>, column: &str, id: &str) -> anyhow::Result<Option<Value>> {
+fn read_json(row: &Row<'_>, column: &'static str, id: &str) -> anyhow::Result<Option<Value>> {
     row.get::<_, Option<String>>(column)?
         .filter(|raw| !raw.is_empty())
         .map(|raw| floway_json::parse_as_js(&raw).with_context(|| format!("Malformed request log {column} for {id}")))
@@ -392,13 +393,14 @@ impl RequestLogs<'_> {
         ))?;
         let mut rows = stmt.query(params_from_iter(binds))?;
         let mut page = RequestLogListPage::default();
-        while let Some(row) = rows.next()? {
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
             if page.records.len() == query.limit {
                 page.has_more = true;
                 page.next_before = page.records.last().map(|last| last.record.id.clone());
                 break;
             }
-            page.records.push(hydrate(row)?);
+            page.records.push(hydrate(&row)?);
         }
         Ok(page)
     }
@@ -410,7 +412,8 @@ impl RequestLogs<'_> {
             .conn
             .prepare_cached(&format!("{} WHERE r.id = ?", select_hydrated(true)))?;
         let mut rows = stmt.query(params![now_ms.unwrap_or_else(|| self.0.now_ms()), id])?;
-        rows.next()?.map(hydrate).transpose()
+        let columns = Columns::default();
+        rows.next()?.map(|row| hydrate(&columns.row(row))).transpose()
     }
 
     /// Totals over the filter's range, and the rates of the last minute

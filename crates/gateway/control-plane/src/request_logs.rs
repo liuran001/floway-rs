@@ -6,6 +6,7 @@ use axum::body::{Body as ResponseBody, Bytes};
 use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::IntoResponse as _;
+use floway_gateway_contracts::dump::DumpUpstreamRef;
 use floway_gateway_contracts::locale_compare;
 use floway_gateway_contracts::retention::MILLISECONDS_PER_DAY;
 use floway_gateway_repo::request_logs::{HydratedRequestLog, RequestLogFilter, RequestLogQuery};
@@ -14,7 +15,7 @@ use floway_gateway_repo::{Ctx, Repo};
 use floway_gateway_runtime::Caller;
 use floway_json::js_number;
 use futures_util::stream::try_unfold;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::http::{Answer, Body, Fault, Params, Query, Service, bad_request, checked, forbidden, not_found, ok};
@@ -55,50 +56,114 @@ checked! {
     CleanupBody: schemas::request_logs_cleanup_body(),
 }
 
-fn list_item(row: &HydratedRequestLog, identity: &Identity) -> Value {
-    let is_admin = identity.actor.is_admin;
-    let record = &row.record;
-    json!({
-        "id": record.id,
-        "startedAt": record.started_at,
-        "createdAt": record.created_at,
-        "userId": record.user_id,
-        "username": row.username,
-        "keyId": record.key_id,
-        "keyName": row.key_name,
-        "keyDeleted": row.key_deleted,
-        // Others do not learn which upstream answered them.
-        "upstream": row.upstream.as_ref().filter(|_| is_admin),
-        "method": record.method,
-        "path": record.path,
-        "operation": record.operation,
-        "requestedModel": record.requested_model,
-        "model": record.model,
-        "targetApi": record.target_api,
-        "isStream": record.is_stream,
-        "status": record.status,
-        "outcome": record.outcome,
-        "durationMs": record.duration_ms,
-        "ttftMs": record.ttft_ms.map(js_number),
-        "tpotUs": record.tpot_us.map(js_number),
-        "inputTokens": record.input_tokens,
-        "outputTokens": record.output_tokens,
-        "cacheReadTokens": record.cache_read_tokens,
-        "cacheWriteTokens": record.cache_write_tokens,
-        "cacheWrite1hTokens": record.cache_write_1h_tokens,
-        "costUsd": record.cost_usd,
-        "errorSummary": record.error_summary,
-        "hasDump": record.has_dump,
-        // A dump is only for its owner, whoever else sees the entry.
-        "dumpAvailable": row.dump_alive && record.user_id == identity.actor.id,
-        "adminMeta": record.admin_meta.as_ref().filter(|_| is_admin),
-    })
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ListItem {
+    id: String,
+    started_at: i64,
+    created_at: i64,
+    user_id: i64,
+    username: Option<String>,
+    key_id: String,
+    key_name: Option<String>,
+    key_deleted: bool,
+    /// Others than admins do not learn which upstream answered them.
+    upstream: Option<DumpUpstreamRef>,
+    method: String,
+    path: String,
+    operation: String,
+    requested_model: Option<String>,
+    model: Option<String>,
+    target_api: Option<String>,
+    is_stream: bool,
+    status: Option<i64>,
+    outcome: String,
+    duration_ms: i64,
+    ttft_ms: Option<Value>,
+    tpot_us: Option<Value>,
+    input_tokens: i64,
+    output_tokens: i64,
+    cache_read_tokens: i64,
+    cache_write_tokens: i64,
+    #[serde(rename = "cacheWrite1hTokens")]
+    cache_write_1h_tokens: i64,
+    cost_usd: Option<String>,
+    error_summary: Option<String>,
+    has_dump: bool,
+    /// A dump is only for its owner, whoever else sees the entry.
+    dump_available: bool,
+    admin_meta: Option<Value>,
 }
 
-fn detail_wire(row: &HydratedRequestLog, identity: &Identity) -> Value {
-    let mut detail = list_item(row, identity);
-    detail["usageDetail"] = json!(row.record.usage_detail);
-    detail
+/// An entry with all there is of it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Detail {
+    #[serde(flatten)]
+    item: ListItem,
+    usage_detail: Option<Value>,
+}
+
+fn list_item(row: HydratedRequestLog, identity: &Identity) -> ListItem {
+    let is_admin = identity.actor.is_admin;
+    let record = row.record;
+    ListItem {
+        id: record.id,
+        started_at: record.started_at,
+        created_at: record.created_at,
+        user_id: record.user_id,
+        username: row.username,
+        key_id: record.key_id,
+        key_name: row.key_name,
+        key_deleted: row.key_deleted,
+        upstream: row.upstream.filter(|_| is_admin),
+        method: record.method,
+        path: record.path,
+        operation: record.operation,
+        requested_model: record.requested_model,
+        model: record.model,
+        target_api: record.target_api,
+        is_stream: record.is_stream,
+        status: record.status,
+        outcome: record.outcome,
+        duration_ms: record.duration_ms,
+        ttft_ms: record.ttft_ms.map(js_number),
+        tpot_us: record.tpot_us.map(js_number),
+        input_tokens: record.input_tokens,
+        output_tokens: record.output_tokens,
+        cache_read_tokens: record.cache_read_tokens,
+        cache_write_tokens: record.cache_write_tokens,
+        cache_write_1h_tokens: record.cache_write_1h_tokens,
+        cost_usd: record.cost_usd,
+        error_summary: record.error_summary,
+        has_dump: record.has_dump,
+        dump_available: row.dump_alive && record.user_id == identity.actor.id,
+        admin_meta: record.admin_meta.filter(|_| is_admin),
+    }
+}
+
+fn detail_wire(mut row: HydratedRequestLog, identity: &Identity) -> Detail {
+    let usage_detail = row.record.usage_detail.take();
+    Detail {
+        item: list_item(row, identity),
+        usage_detail,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ListPage {
+    records: Vec<ListItem>,
+    page: i64,
+    limit: usize,
+    has_more: bool,
+    next_before: Option<String>,
+    can_view_all: bool,
+    is_admin: bool,
+    user_max_range_days: i64,
+    user_export_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    facets: Option<Value>,
 }
 
 /// What a request may see of what it asks for.
@@ -238,21 +303,22 @@ pub async fn list(State(control_plane): Service, caller: Caller, Query(query): Q
             include_usage_detail: false,
         })?;
         let identity = &scope.identity;
-        let mut response = json!({
-            "records": found.records.iter().map(|row| list_item(row, identity)).collect::<Vec<_>>(),
-            "page": page,
-            "limit": limit,
-            "hasMore": found.has_more,
-            "nextBefore": found.next_before,
-            "canViewAll": scope.can_view_all,
-            "isAdmin": identity.actor.is_admin,
-            "userMaxRangeDays": scope.settings.user_max_range_days,
-            "userExportEnabled": scope.settings.user_export_enabled,
-        });
-        if query.include_facets.as_deref() == Some("true") {
-            response["facets"] = scope.facets(repo)?;
-        }
-        Ok(response)
+        let facets = match query.include_facets.as_deref() {
+            Some("true") => Some(scope.facets(repo)?),
+            _ => None,
+        };
+        Ok(ListPage {
+            records: found.records.into_iter().map(|row| list_item(row, identity)).collect(),
+            page,
+            limit,
+            has_more: found.has_more,
+            next_before: found.next_before,
+            can_view_all: scope.can_view_all,
+            is_admin: identity.actor.is_admin,
+            user_max_range_days: scope.settings.user_max_range_days,
+            user_export_enabled: scope.settings.user_export_enabled,
+            facets,
+        })
     });
     ok(&response.await?)
 }
@@ -277,7 +343,7 @@ pub async fn detail(State(control_plane): Service, caller: Caller, params: Param
         let row = row
             .filter(is_visible)
             .ok_or_else(|| not_found("Request log not found"))?;
-        Ok(detail_wire(&row, &identity))
+        Ok(detail_wire(row, &identity))
     });
     ok(&detail.await?)
 }
@@ -306,11 +372,11 @@ impl Export {
         };
         let page = self.repo.call(move |repo| repo.request_logs().list(&query)).await?;
         let mut lines = Vec::new();
-        for row in &page.records {
+        self.written += page.records.len();
+        for row in page.records {
             serde_json::to_writer(&mut lines, &detail_wire(row, &self.scope.identity))?;
             lines.push(b'\n');
         }
-        self.written += page.records.len();
         self.before = page.next_before;
         self.is_over = !page.has_more || self.before.is_none();
         Ok((!lines.is_empty()).then(|| (lines.into(), self)))

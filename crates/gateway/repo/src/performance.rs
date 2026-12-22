@@ -8,13 +8,14 @@ use floway_gateway_contracts::performance::{
     PerformanceBucketRow, PerformanceDimensions, PerformanceMetric, PerformanceMetricsRecord,
     PerformanceOverviewResult, PerformanceQuerySlice, PerformanceSample,
 };
-use rusqlite::{Row, params};
+use rusqlite::params;
 
 use crate::ctx::Ctx;
 use crate::monitoring::histogram::{TPOT_UPPER_EDGES_US, TTFT_UPPER_EDGES_MS, bucket_for_value};
 use crate::monitoring::{
     PerformanceOverviewQuery, PerformanceSliceQuery, query_performance_overview, query_performance_slices,
 };
+use crate::row::{Columns, Row};
 
 const COUNT_COLUMNS: [&str; 8] = [
     "requests",
@@ -194,8 +195,9 @@ impl Performance<'_> {
              FROM performance_summary ORDER BY hour",
         )?;
         let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let dimensions = read_dimensions(row)?;
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            let dimensions = read_dimensions(&row)?;
             index.insert(dimensions.clone(), records.len());
             records.push(PerformanceMetricsRecord {
                 dimensions,
@@ -216,8 +218,9 @@ impl Performance<'_> {
              FROM performance_buckets ORDER BY hour, metric, lower",
         )?;
         let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let at = read_dimensions(row)?;
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            let at = read_dimensions(&row)?;
             // Every write path stores the summary and its buckets together.
             let record = *index.get(&at).ok_or_else(|| {
                 let operation = at.operation.as_str();

@@ -9,13 +9,14 @@ use floway_upstream_shared::endpoints::ModelKind;
 use floway_upstream_shared::model::UpstreamModel;
 use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::model_prefix::{AddressableForm, MODEL_PREFIX_MAX_LENGTH};
-use rusqlite::{Row, params, params_from_iter};
+use rusqlite::{params, params_from_iter};
 use serde::Serialize;
 
 use super::json::canonical_json;
 use super::records::{UPSTREAM_COLUMNS, decode_model_json, read_hue, read_kind, read_model_prefix, to_upstream_record};
 use super::types::*;
 use crate::ctx::Ctx;
+use crate::row::{Columns, Row};
 
 fn encode<T: Serialize + ?Sized>(value: &T) -> String {
     serde_json::to_string(value).expect("a JSON value serializes")
@@ -155,8 +156,9 @@ impl UpstreamModels<'_> {
         let mut stmt = self.0.conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
         let mut out = Vec::new();
-        while let Some(row) = rows.next()? {
-            out.push(map(row)?);
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            out.push(map(&row)?);
         }
         Ok(out)
     }

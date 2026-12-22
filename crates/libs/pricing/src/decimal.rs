@@ -254,6 +254,107 @@ impl Decimal {
     }
 }
 
+/// A non-negative decimal to add up over many rows without going through
+/// strings: 128-bit integers for as long as they suffice.
+#[derive(Debug, Clone)]
+pub struct ExactDecimal(Exact);
+
+#[derive(Debug, Clone)]
+enum Exact {
+    Small { coefficient: u128, scale: u32 },
+    Big(Decimal),
+}
+
+impl ExactDecimal {
+    /// `value` when it is spelled the canonical way and short, which every
+    /// stored quantity and price is.
+    pub fn parse_canonical(value: &str) -> Option<Self> {
+        let (integer, fraction) = value.split_once('.').map_or((value, None), |(i, f)| (i, Some(f)));
+        let is_canonical = value.len() <= 36
+            && (integer == "0" || !integer.is_empty() && !integer.starts_with('0'))
+            && fraction.is_none_or(|digits| !digits.is_empty() && !digits.ends_with('0'));
+        if !is_canonical {
+            return None;
+        }
+        let mut coefficient: u128 = 0;
+        for byte in integer.bytes().chain(fraction.unwrap_or_default().bytes()) {
+            if !byte.is_ascii_digit() {
+                return None;
+            }
+            coefficient = coefficient * 10 + u128::from(byte - b'0');
+        }
+        let scale = fraction.map_or(0, str::len) as u32;
+        Some(Self(Exact::Small { coefficient, scale }))
+    }
+
+    /// Any decimal [`parse_non_negative_decimal_string`] reads.
+    pub fn parse(value: &str, label: &str) -> Result<Self, PricingError> {
+        if let Some(small) = Self::parse_canonical(value) {
+            return Ok(small);
+        }
+        Ok(Self(Exact::Big(parse(value, label, &PUBLIC_LIMITS)?)))
+    }
+
+    fn big(&self) -> Decimal {
+        match &self.0 {
+            Exact::Small { coefficient, scale } => Decimal {
+                negative: false,
+                coefficient: BigUint::from(*coefficient),
+                scale: *scale,
+            },
+            Exact::Big(decimal) => decimal.clone(),
+        }
+    }
+
+    pub fn add(&mut self, other: &Self) {
+        if let (
+            Exact::Small { coefficient, scale },
+            Exact::Small {
+                coefficient: added,
+                scale: added_scale,
+            },
+        ) = (&self.0, &other.0)
+        {
+            let common = *scale.max(added_scale);
+            let aligned = |coefficient: u128, scale: u32| coefficient.checked_mul(10u128.checked_pow(common - scale)?);
+            let sum = aligned(*coefficient, *scale)
+                .zip(aligned(*added, *added_scale))
+                .and_then(|(left, right)| left.checked_add(right));
+            if let Some(coefficient) = sum {
+                self.0 = Exact::Small {
+                    coefficient,
+                    scale: common,
+                };
+                return;
+            }
+        }
+        self.0 = Exact::Big(self.big().add(&other.big()));
+    }
+
+    pub fn times(&self, other: &Self) -> Self {
+        if let (
+            Exact::Small { coefficient, scale },
+            Exact::Small {
+                coefficient: factor,
+                scale: factor_scale,
+            },
+        ) = (&self.0, &other.0)
+            && let Some(coefficient) = coefficient.checked_mul(*factor)
+        {
+            return Self(Exact::Small {
+                coefficient,
+                scale: scale + factor_scale,
+            });
+        }
+        Self(Exact::Big(self.big().multiply(&other.big())))
+    }
+
+    /// The canonical spelling.
+    pub fn to_decimal_string(&self) -> DecimalString {
+        self.big().canonical().to_fixed()
+    }
+}
+
 /// `parseDecimalString`.
 pub fn parse_decimal_string(value: &str, label: &str) -> Result<DecimalString, PricingError> {
     Ok(parse(value, label, &PUBLIC_LIMITS)?.to_fixed())
@@ -317,4 +418,41 @@ pub fn decimal_string_to_number(value: &str) -> Result<f64, PricingError> {
         .to_fixed()
         .parse()
         .expect("plain decimal parses as f64"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_decimals_agree_with_the_strings() {
+        let values = [
+            "0",
+            "1",
+            "10",
+            "0.1",
+            "0.000005",
+            "123456789.000000001",
+            "99999999999999999999999999999999.9999",
+            "340282366920938463463374607431768211455",
+            "0.0000000000000000000000000000000000000001",
+            "7e3",
+            "010.50",
+        ];
+        for left in values {
+            for right in values {
+                let [a, b] = [left, right].map(|value| ExactDecimal::parse(value, "value").unwrap());
+                let mut sum = a.clone();
+                sum.add(&b);
+                assert_eq!(sum.to_decimal_string(), add_decimal_strings(left, right).unwrap());
+                assert_eq!(
+                    a.times(&b).to_decimal_string(),
+                    multiply_decimal_strings(left, right).unwrap()
+                );
+            }
+        }
+        for value in ["", ".", "1.", ".5", "00", "01", "1.0", "-1", "+1", "1e3", "1_0", "0.0"] {
+            assert!(ExactDecimal::parse_canonical(value).is_none(), "{value}");
+        }
+    }
 }

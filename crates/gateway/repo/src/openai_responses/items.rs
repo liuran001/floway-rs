@@ -6,12 +6,13 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Context as _;
 use floway_json::Json;
-use rusqlite::{Row, params};
+use rusqlite::params;
 
 use super::hash::openai_responses_hasher;
 use super::payload::{self, PreparedPayload};
 use super::retention::{StateTable, quantize_openai_responses_refreshed_at};
 use crate::ctx::{Ctx, Repo};
+use crate::row::Row;
 use crate::server_secret::parse_server_secret;
 use crate::spilled_files::SPILLED_FILE_STAGE_GRACE_MS;
 use floway_protocols::openai_responses::content_hash::OpenAIResponsesHasher;

@@ -1,10 +1,11 @@
 //! Proxies and per-(proxy, upstream) dial backoff. Port of `SqlProxyRepo` and
 //! `SqlProxyBackoffRepo` in `gateway/repo/src/sql.ts`.
 
-use rusqlite::{Row, params};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::ctx::Ctx;
+use crate::row::Row;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

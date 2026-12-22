@@ -2,8 +2,10 @@
 //! `gateway/repo/src/monitoring`.
 
 mod bucket;
+mod columns;
 pub(crate) mod histogram;
 mod performance_overview;
+mod performance_rows;
 mod performance_slices;
 mod usage_overview;
 
@@ -36,26 +38,15 @@ fn range_binds(actor_user_id: i64, start: &str, end: &str, scoped: bool) -> Vec<
     binds
 }
 
-/// `safeInteger`: a `CAST(SUM(…) AS TEXT)` count. Text, because SQLite's own
-/// integers exceed what a JavaScript number holds exactly.
-fn safe_integer(value: Option<&str>, label: &str) -> anyhow::Result<i64> {
-    let digits = value
-        .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "{label} must be a non-negative integer: {}",
-                value.map_or(serde_json::Value::Null, serde_json::Value::from)
-            )
-        })?;
-    digits
-        .parse::<i64>()
-        .ok()
-        .filter(|parsed| *parsed < 1 << 53)
-        .ok_or_else(|| anyhow::anyhow!("{label} exceeds the safe integer range: {digits}"))
-}
-
-fn json<T: serde::Serialize + ?Sized>(value: &T) -> rusqlite::types::Value {
-    serde_json::to_string(value).expect("a filter list serializes").into()
+/// `safeInteger`: a count that JavaScript's numbers hold exactly.
+fn safe_count(count: i64, label: &str) -> anyhow::Result<i64> {
+    if count < 0 {
+        anyhow::bail!("{label} must be a non-negative integer: \"{count}\"");
+    }
+    if count >= 1 << 53 {
+        anyhow::bail!("{label} exceeds the safe integer range: {count}");
+    }
+    Ok(count)
 }
 
 /// `[...values].sort()`: UTF-16 code unit order.

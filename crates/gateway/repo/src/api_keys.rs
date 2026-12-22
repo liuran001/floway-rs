@@ -1,10 +1,11 @@
 //! API keys. Port of `SqlApiKeyRepo` in `gateway/repo/src/sql.ts`.
 
 use floway_gateway_contracts::compare_api_keys_by_name;
-use rusqlite::{Row, params};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::ctx::{Ctx, changes};
+use crate::row::{Columns, Row};
 use crate::server_secret::parse_server_secret;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,8 +107,9 @@ impl ApiKeys<'_> {
         let mut stmt = self.0.conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
         let mut keys = Vec::new();
-        while let Some(row) = rows.next()? {
-            keys.push(to_api_key(row)?);
+        let columns = Columns::default();
+        while let Some(row) = rows.next()?.map(|row| columns.row(row)) {
+            keys.push(to_api_key(&row)?);
         }
         keys.sort_by(|a, b| compare_api_keys_by_name(&a.name, &a.id, &b.name, &b.id));
         Ok(keys)
@@ -116,7 +118,8 @@ impl ApiKeys<'_> {
     fn query_one(&self, sql: &str, params: impl rusqlite::Params) -> anyhow::Result<Option<ApiKey>> {
         let mut stmt = self.0.conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
-        rows.next()?.map(to_api_key).transpose()
+        let columns = Columns::default();
+        rows.next()?.map(|row| to_api_key(&columns.row(row))).transpose()
     }
 
     pub fn list(&self) -> anyhow::Result<Vec<ApiKey>> {

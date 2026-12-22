@@ -4,9 +4,10 @@ use floway_gateway_agent_setup::{
     AgentSetupConfigurationUpdate, AgentSetupInsert, AgentSetupLeaseRenewal, AgentSetupMutation, AgentSetupRecord,
     AgentSetupRenewal, AgentSetupTokenCollisionError,
 };
-use rusqlite::{Row, params};
+use rusqlite::params;
 
 use crate::ctx::Ctx;
+use crate::row::Row;
 
 const AGENT_SETUP_COLUMNS: &str =
     "token, user_id, configuration_json, configuration_revision, expires_at, created_at, updated_at";

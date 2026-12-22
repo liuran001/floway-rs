@@ -99,7 +99,7 @@ fn save_state(ctx: Ctx<'_>, a: &[Value]) -> anyhow::Result<Value> {
 /// See `$rows` in `scripts/golden/repo.mts`.
 fn rows(ctx: Ctx<'_>, sql: &str) -> anyhow::Result<Value> {
     let rows = ctx.all(sql, [], |row| {
-        (0..row.as_ref().column_count())
+        (0..row.column_count())
             .map(|at| {
                 Ok(match row.get_ref(at)? {
                     ValueRef::Null => Value::Null,

@@ -226,7 +226,7 @@ impl Fixture {
     async fn rows(&self, sql: &'static str) -> Vec<Vec<Value>> {
         let rows = self.repo.call(move |repo| {
             repo.all(sql, [], |row| {
-                (0..row.as_ref().column_count())
+                (0..row.column_count())
                     .map(|column| {
                         Ok(match row.get_ref(column)? {
                             ValueRef::Null => Value::Null,
