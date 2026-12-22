@@ -9,6 +9,7 @@
 #![allow(dead_code)] // until every protocol is here
 
 mod compose;
+pub mod decision;
 mod error;
 pub mod images;
 mod ir;
