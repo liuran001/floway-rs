@@ -53,6 +53,13 @@ pub fn code_units(s: &str) -> impl Iterator<Item = u16> {
     })
 }
 
+/// The string of UTF-16 code units, the reverse of [`code_units`].
+pub fn from_code_units(units: &[u16]) -> String {
+    char::decode_utf16(units.iter().copied())
+        .map(|unit| unit.unwrap_or_else(|unpaired| lone_surrogate(unpaired.unpaired_surrogate())))
+        .collect()
+}
+
 /// `text.slice(0, length)` when `text` is longer, ending on half a character
 /// if that is where the cut falls.
 pub fn truncated(text: &str, length: usize) -> Option<String> {

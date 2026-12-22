@@ -17,6 +17,8 @@ floway-gateway-dial = { path = "crates/gateway/dial" }
 floway-gateway-dump = { path = "crates/gateway/dump" }
 floway-gateway-repo = { path = "crates/gateway/repo" }
 floway-gateway-runtime = { path = "crates/gateway/runtime" }
+floway-gateway-scheduled = { path = "crates/gateway/scheduled" }
+floway-gateway-web-search = { path = "crates/gateway/web-search" }
 floway-platform = { path = "crates/libs/platform" }
 floway-http = { path = "crates/libs/http" }
 floway-json = { path = "crates/libs/json" }

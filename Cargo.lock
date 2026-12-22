@@ -894,6 +894,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-gateway-scheduled"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-gateway-catalog",
+ "floway-gateway-dial",
+ "floway-gateway-dump",
+ "floway-gateway-repo",
+ "floway-http",
+ "floway-json",
+ "floway-platform",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "floway-gateway-web-search"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "floway-gateway-contracts",
+ "floway-gateway-repo",
+ "floway-http",
+ "floway-json",
+ "floway-platform",
+ "futures-util",
+ "http",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "floway-http"
 version = "0.1.0"
 dependencies = [

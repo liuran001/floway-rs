@@ -21,6 +21,7 @@ use crate::accounts::{
 use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
 use crate::expiration_sweeps::ExpirationSweeps;
+use crate::image_cache::ImageCache;
 use crate::model_aliases::ModelAliases;
 use crate::openai_responses::{
     OpenAIResponsesItemStore, OpenAIResponsesItems, OpenAIResponsesSnapshots, UpstreamResponsesState,
@@ -284,6 +285,10 @@ impl<'c> Ctx<'c> {
 
     pub fn upstream_responses_state(self) -> UpstreamResponsesState<'c> {
         UpstreamResponsesState(self)
+    }
+
+    pub fn image_cache(self) -> ImageCache<'c> {
+        ImageCache(self)
     }
 
     pub fn spilled_files(self) -> SpilledFiles<'c> {

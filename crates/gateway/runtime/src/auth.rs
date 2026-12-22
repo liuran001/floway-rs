@@ -12,9 +12,7 @@ use axum::Json;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use floway_gateway_contracts::client_settings::{
-    ClientSettingsLayers, ResolvedClientSettings, resolve_client_settings,
-};
+use floway_gateway_contracts::client_settings::ResolvedClientSettings;
 use floway_gateway_repo::api_keys::ApiKey;
 use floway_gateway_repo::users::{SEED_ADMIN_USER_ID, User};
 use floway_gateway_repo::{Ctx, Repo};
@@ -227,15 +225,10 @@ pub fn resolve_api_key(repo: Ctx<'_>, raw_key: &str) -> anyhow::Result<Result<Ap
         )));
     }
     let layers = repo.client_settings().get_effective_layers(user.id, &api_key.id)?;
-    let client_settings = resolve_client_settings(&ClientSettingsLayers {
-        global: Some(layers.global),
-        user: Some(layers.user),
-        key: Some(layers.key),
-    });
     Ok(Ok(ApiKeyCaller {
         user: Arc::new(user),
         api_key: Arc::new(api_key),
-        client_settings: Arc::new(client_settings),
+        client_settings: Arc::new(layers.resolve()),
     }))
 }
 

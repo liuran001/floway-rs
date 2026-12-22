@@ -4,8 +4,8 @@
 //! `gateway/repo/src/sql.ts`.
 
 use floway_gateway_contracts::client_settings::{
-    ClientSettingsOverrideScope, ClientSettingsOverrides, parse_stored_client_settings_overrides,
-    serialize_client_settings_overrides,
+    ClientSettingsLayers, ClientSettingsOverrideScope, ClientSettingsOverrides, ResolvedClientSettings,
+    parse_stored_client_settings_overrides, resolve_client_settings, serialize_client_settings_overrides,
 };
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -135,6 +135,17 @@ pub struct EffectiveClientSettingsLayers {
     pub global: ClientSettingsOverrides,
     pub user: ClientSettingsOverrides,
     pub key: ClientSettingsOverrides,
+}
+
+impl EffectiveClientSettingsLayers {
+    /// `resolveClientSettings` of these layers.
+    pub fn resolve(self) -> ResolvedClientSettings {
+        resolve_client_settings(&ClientSettingsLayers {
+            global: Some(self.global),
+            user: Some(self.user),
+            key: Some(self.key),
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

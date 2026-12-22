@@ -7,6 +7,7 @@ pub mod api_keys;
 pub mod ctx;
 pub mod database;
 pub mod expiration_sweeps;
+pub mod image_cache;
 pub mod migrations;
 pub mod model_aliases;
 pub mod monitoring;

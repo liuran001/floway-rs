@@ -1,0 +1,30 @@
+[package]
+name = "floway-gateway-scheduled"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+floway-gateway-catalog.workspace = true
+floway-gateway-dial.workspace = true
+floway-gateway-dump.workspace = true
+floway-gateway-repo.workspace = true
+floway-http.workspace = true
+floway-json.workspace = true
+floway-upstream-runtime.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+floway-platform.workspace = true
+floway-upstream-shared.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
