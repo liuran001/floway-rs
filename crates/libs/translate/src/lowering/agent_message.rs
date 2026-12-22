@@ -4,7 +4,7 @@
 use floway_json::{Json, json};
 use floway_protocols::openai_responses::is_codex_audio_reference;
 
-use super::push_text;
+use super::{as_user_messages, push_text};
 use crate::error::TranslateError;
 use crate::shared::{kind, present};
 
@@ -101,4 +101,10 @@ pub(crate) fn content(item: &Json) -> Result<Vec<Json>, TranslateError> {
     }
     push_text(&mut out, "\n</agent-message>");
     Ok(out)
+}
+
+/// `lowerOpenAIResponsesAgentMessages`: the payload with its agent messages as
+/// the user's, or `None` for one without any.
+pub fn lower_agent_messages(payload: &Json) -> Result<Option<Json>, TranslateError> {
+    as_user_messages(payload, |item| kind(item) == "agent_message", |item, _| content(item))
 }

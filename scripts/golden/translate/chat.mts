@@ -108,7 +108,7 @@ const deltas = (tools: readonly Tool[], truncated: boolean): any[] => {
   const hear = () => { out.push(...pieces(prose()).map(transcript => ({ delta: { audio: { id: 'audio_1', transcript } } })), ...chance(30) ? [{ delta: { audio: { data: 'UklG' } } }] : []); };
   const arguments_ = (tool: Tool) => {
     const plain = chance(92) ? oneOf(ARGUMENTS) : oneOf(BROKEN_ARGUMENTS);
-    const input = tool.kind === 'custom' ? prose() : tool.kind === 'enveloped' && chance(90) ? `{"arguments":${plain}}` : plain;
+    const input = tool.kind === 'custom' ? prose() : tool.kind === 'wrapped' && chance(90) ? JSON.stringify({ input: prose() }) : tool.kind === 'enveloped' && chance(90) ? `{"arguments":${plain}}` : plain;
     return pieces(truncated && chance(50) ? input.slice(0, pick(input.length)) : input);
   };
   const callTools = () => {

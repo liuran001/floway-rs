@@ -194,11 +194,11 @@ const outputItem = (index: number, tools: readonly Tool[], truncated: boolean): 
   if (kind === 'call') {
     const tool = oneOf(tools.length === 0 ? [{ name: 'f', kind: 'function' as const }] : tools);
     const plain = chance(92) ? oneOf(ARGUMENTS) : oneOf(BROKEN_ARGUMENTS);
-    const input = tool.kind === 'custom' ? prose() : tool.kind === 'enveloped' && chance(90) ? `{"arguments":${plain}}` : plain;
+    const input = tool.kind === 'custom' ? prose() : tool.kind === 'wrapped' && chance(90) ? JSON.stringify({ input: prose() }) : tool.kind === 'enveloped' && chance(90) ? `{"arguments":${plain}}` : plain;
     const text = truncated && chance(50) ? input.slice(0, pick(input.length)) : input;
     const [type, field, key] = tool.kind === 'custom' ? ['custom_tool_call', 'custom_tool_call_input', 'input'] : ['function_call', 'function_call_arguments', 'arguments'];
     streamText(field, key, text, {});
-    const item: any = { type, id, call_id: `call_up_${answers}`, name: tool.name, ...some({ status: [80, () => status], namespace: [3, () => 'group'] }), [key]: text };
+    const item: any = { type, id, call_id: `call_up_${answers}`, name: tool.name, ...some({ status: [80, () => status], namespace: [3, () => 'group'] }), ...tool.namespace === undefined ? {} : { namespace: tool.namespace }, [key]: text };
     const added = { ...item, [key]: '', ...'status' in item ? { status: 'in_progress' } : {} };
     if (chance(3)) delete added.call_id;
     return wrap(added, item);

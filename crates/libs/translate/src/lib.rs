@@ -11,7 +11,7 @@
 mod compose;
 mod error;
 mod ir;
-mod lowering;
+pub mod lowering;
 mod protocols;
 mod round_trip;
 mod shared;

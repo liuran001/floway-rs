@@ -113,7 +113,11 @@ fn main() {
             write(&mut out);
             written
         });
-        let (parse_ms, _) = measure(|| stream.lines().map(|line| parse(line).unwrap()).count());
+        let (parse_ms, _) = measure(|| {
+            stream
+                .lines()
+                .fold(0, |count, line| count + usize::from(parse(line).is_ok()))
+        });
         let frames: Vec<Json> = stream.lines().map(|line| parse(line).unwrap()).collect();
         let run = || {
             let mut events = translation.events();

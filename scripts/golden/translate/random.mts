@@ -44,7 +44,9 @@ export const ARGUMENTS = ['{"city":"Paris"}', '{"a":1.0,"b":["p","q"]}', '{}', '
 export const BROKEN_ARGUMENTS = ['', '{"a":', '[1]', 'null', 'abc'];
 export const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-export interface Tool { name: string; kind: 'function' | 'enveloped' | 'custom' }
+/** A tool as an upstream calls it: `enveloped` has its arguments in a member of
+ *  an object, and `wrapped` a freeform input. */
+export interface Tool { name: string; kind: 'function' | 'enveloped' | 'custom' | 'wrapped'; namespace?: string }
 export interface ProtocolCases {
   /** A request, not yet `realize`d. */
   payload: () => any;

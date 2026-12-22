@@ -3,9 +3,9 @@
 
 use floway_json::Json;
 
-use super::push_text;
+use super::{as_user_messages, push_text};
 use crate::error::TranslateError;
-use crate::shared::{array, kind};
+use crate::shared::{array, kind, present};
 
 /// `lowerOpenAIResponsesStandaloneToolOutputContent`. Codex marks such context
 /// the same way where it sends it as a user's message itself. `index` is the
@@ -39,4 +39,11 @@ pub(crate) fn content(item: &Json, index: usize) -> Result<Vec<Json>, TranslateE
     }
     push_text(&mut out, format!("</external_{name}>"));
     Ok(out)
+}
+
+/// `lowerOpenAIResponsesStandaloneToolOutputs`: the payload with the outputs
+/// that answer no call as the user's messages, or `None` for one without any.
+pub fn lower_standalone_tool_outputs(payload: &Json) -> Result<Option<Json>, TranslateError> {
+    let is_standalone = |item: &Json| kind(item) == "function_call_output" && present(item.get("call_id")).is_none();
+    as_user_messages(payload, is_standalone, content)
 }

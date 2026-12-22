@@ -2,23 +2,17 @@
 //! `scripts/golden/translate.mts` draws from the TypeScript implementation.
 //! `FLOWAY_TRANSLATE_VECTORS` names another file of them.
 
-use std::borrow::Cow;
+mod common;
+
 use std::sync::Arc;
 
-use floway_json::{Json, JsonNumber, JsonObject, json, json_object, parse};
+use common::{AMBIENT, Failures, describe, list, spelled, text, told_like};
+use floway_json::{Json, JsonNumber, json, json_object, parse};
 use floway_platform::FileStore;
 use floway_protocols::common::Frame;
 use floway_translate::{
-    Ambient, Protocol, SidecarCodec, SidecarValue, TranslateError, TranslateOptions, Translation, translate,
+    Protocol, SidecarCodec, SidecarValue, TranslateError, TranslateOptions, Translation, translate,
 };
-
-fn vectors() -> Json {
-    let text = match std::env::var("FLOWAY_TRANSLATE_VECTORS") {
-        Ok(path) => Cow::Owned(std::fs::read_to_string(path).expect("the file named is there")),
-        Err(_) => Cow::Borrowed(include_str!("translate.generated.json")),
-    };
-    parse(&text).expect("the vectors are JSON")
-}
 
 /// Spells a sidecar as JSON, with marks for what JSON has no value for.
 struct JsonCodec;
@@ -77,16 +71,6 @@ impl SidecarCodec for JsonCodec {
     }
 }
 
-/// The time and the random bytes the generator has.
-const AMBIENT: Ambient = Ambient {
-    random: |bytes| {
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            *byte = (index * 17 + 1) as u8;
-        }
-    },
-    now: || 1_700_000_000,
-};
-
 struct Pair<'v> {
     source: Protocol,
     target: Protocol,
@@ -112,30 +96,6 @@ impl<'v> Pair<'v> {
 
     fn translate(&self, payload: &Json) -> Result<Translation, TranslateError> {
         translate(self.source, self.target, payload, &self.options)
-    }
-}
-
-fn text<'j>(value: &'j Json, key: &str) -> &'j str {
-    value.get(key).and_then(Json::as_str).unwrap()
-}
-
-fn list<'j>(value: &'j Json, key: &str) -> &'j [Json] {
-    value.get(key).and_then(Json::as_array).unwrap()
-}
-
-fn describe(error: &TranslateError) -> JsonObject {
-    match error {
-        TranslateError::Input(error) => json_object! { "inputError": json!({
-            "message": error.message.as_str(),
-            "param"?: error.param.as_deref(),
-            "code"?: error.code.as_deref(),
-        }) },
-        // Each engine has its own words for malformed JSON.
-        TranslateError::Json(_) => json_object! { "error": "SyntaxError" },
-        error if error.to_string().contains("JSON at") => json_object! { "error": "SyntaxError" },
-        // As are its words for a state no stream should lead to.
-        error if error.to_string().contains("output IR") => json_object! { "error": "output IR" },
-        error => json_object! { "error": error.to_string() },
     }
 }
 
@@ -165,93 +125,12 @@ fn respond(translation: &Translation, upstream: &[Json]) -> Json {
     result.into()
 }
 
-/// Any error will do where TypeScript runs into a member of nothing.
-fn told_like(mut actual: Json, expected: &Json) -> Json {
-    let has_crashed = expected.get("error").and_then(Json::as_str) == Some("crash");
-    if let Some(actual) = actual.as_object_mut()
-        && has_crashed
-        && (actual.shift_remove("error").is_some() || actual.shift_remove("inputError").is_some())
-    {
-        actual.insert("error".into(), "crash".into());
-    }
-    actual
-}
-
-/// Where two values first differ.
-fn difference(actual: &Json, expected: &Json, path: &mut String) -> Option<String> {
-    let length = path.len();
-    let mut within = |key: String, actual: &Json, expected: &Json| {
-        path.push_str(&key);
-        let found = difference(actual, expected, path);
-        path.truncate(length);
-        found
-    };
-    match (actual, expected) {
-        (Json::Object(actual), Json::Object(expected)) if actual.keys().eq(expected.keys()) => expected
-            .iter()
-            .find_map(|(key, value)| within(format!(".{key}"), &actual[key], value)),
-        (Json::Array(actual), Json::Array(expected)) if !actual.is_empty() && !expected.is_empty() => {
-            let found = expected.iter().zip(actual.iter()).enumerate();
-            let mut found = found.map(|(index, (expected, actual))| within(format!("[{index}]"), actual, expected));
-            found.find_map(|found| found).or_else(|| {
-                let rest = |items: &[Json]| items.get(actual.len().min(expected.len())).map(spelled);
-                (actual.len() != expected.len()).then(|| {
-                    format!(
-                        "{path}: {} and {} items, then {:?} and {:?}",
-                        actual.len(),
-                        expected.len(),
-                        rest(actual),
-                        rest(expected)
-                    )
-                })
-            })
-        }
-        _ => {
-            let (actual, expected) = (spelled(actual), spelled(expected));
-            (actual != expected).then(|| format!("{path}:\n  is       {actual}\n  expected {expected}"))
-        }
-    }
-}
-
-fn spelled(value: &Json) -> String {
-    value.stringify().unwrap()
-}
-
-struct Failures(Vec<String>);
-
-impl Failures {
-    fn check(&mut self, name: &str, actual: &Json, expected: &Json) -> bool {
-        let difference = difference(actual, expected, &mut String::new());
-        let same = difference.is_none();
-        self.0
-            .extend(difference.map(|difference| format!("{name}{difference}")));
-        same
-    }
-
-    fn finish(self, checked: usize) {
-        assert!(checked > 0, "there are no cases");
-        // Those of other vectors than the checked in ones are there to look through.
-        let shown = if std::env::var_os("FLOWAY_TRANSLATE_VECTORS").is_some() {
-            10_000
-        } else {
-            12
-        };
-        let shown: String = self
-            .0
-            .iter()
-            .take(shown)
-            .map(|failure| format!("\n{failure}"))
-            .collect();
-        assert!(self.0.is_empty(), "{} of {checked} differ:{shown}", self.0.len());
-    }
-}
-
 #[test]
 fn translates_conversations() {
     let directory = tempfile::tempdir().unwrap();
     let files = FileStore::open(directory.path()).unwrap();
-    let vectors = vectors();
-    let mut failures = Failures(Vec::new());
+    let vectors = common::vectors("FLOWAY_TRANSLATE_VECTORS", include_str!("translate.generated.json"));
+    let mut failures = Failures::default();
     let mut checked = 0;
     for (index, case) in list(&vectors, "translations").iter().enumerate() {
         let pair = Pair::new(case, &files);
@@ -283,8 +162,8 @@ fn translates_conversations() {
 fn translates_errors() {
     let directory = tempfile::tempdir().unwrap();
     let files = FileStore::open(directory.path()).unwrap();
-    let vectors = vectors();
-    let mut failures = Failures(Vec::new());
+    let vectors = common::vectors("FLOWAY_TRANSLATE_VECTORS", include_str!("translate.generated.json"));
+    let mut failures = Failures::default();
     let mut checked = 0;
     for case in list(&vectors, "errors") {
         let pair = Pair::new(case, &files);
