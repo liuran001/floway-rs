@@ -6,6 +6,7 @@ mod body;
 mod client;
 mod decode;
 mod error;
+mod fetch;
 mod grammar;
 mod io;
 mod parser;
@@ -20,6 +21,7 @@ pub use error::{
     BoxError, DialStage, DisplayChain, HttpError, ProtocolErrorCode, find_body_source_error,
     is_failover_transport_error,
 };
+pub use fetch::{BoxFuture, FetchRequest, Fetcher, PooledFetcher};
 pub use io::{BoxedIo, Io, PrefixedIo};
 pub use request::HttpRequest;
 pub use socket::{connect_tcp, normalize_dial_host};

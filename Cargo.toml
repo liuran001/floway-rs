@@ -12,6 +12,7 @@ floway-gateway-access-control = { path = "crates/gateway/access-control" }
 floway-gateway-agent-setup = { path = "crates/gateway/agent-setup" }
 floway-gateway-contracts = { path = "crates/gateway/contracts" }
 floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
+floway-gateway-dial = { path = "crates/gateway/dial" }
 floway-gateway-repo = { path = "crates/gateway/repo" }
 floway-gateway-runtime = { path = "crates/gateway/runtime" }
 floway-platform = { path = "crates/libs/platform" }
@@ -38,6 +39,9 @@ futures-util = "0.3.34"
 hkdf = "0.13.0"
 hmac = "0.13.0"
 http = "1.6.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["client", "http1"] }
+hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
 icu_collator = "2.4.1"
 icu_locale = "2.4.1"
 indexmap = "2.15.0"
@@ -67,6 +71,7 @@ tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "s
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
 tower = { version = "0.5", features = ["util"] }
+tower-service = "0.3.3"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
 url = "2.5.9"

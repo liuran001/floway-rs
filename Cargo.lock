@@ -750,6 +750,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-gateway-dial"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "floway-gateway-repo",
+ "floway-http",
+ "floway-platform",
+ "floway-proxy",
+ "floway-upstream-shared",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "floway-gateway-repo"
 version = "0.1.0"
 dependencies = [
@@ -786,6 +804,9 @@ dependencies = [
  "bytes",
  "futures-util",
  "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "rcgen",
  "rustls",
  "serde_json",
@@ -795,6 +816,8 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "tower-service",
+ "url",
  "webpki-roots",
 ]
 
