@@ -150,7 +150,7 @@ const prepare = async (repo: Any, db: Any) => {
     const options = JSON.stringify(resolveEffectiveOptions(upstreamRegistry.get(kind).defaultOptions, []));
     await db.exec(`UPDATE upstream_models SET model_json = json_set(model_json, '$.options', json('${options}')) WHERE upstream_id IN (SELECT id FROM upstreams WHERE kind = '${kind}')`);
   }
-  await db.exec("UPDATE upstreams SET proxy_fallback_list_json = '[{\"id\":\"deleted\"},{\"id\":\"direct_fetch\"}]' WHERE id = 'up-13'").catch(() => {});
+  await db.exec("UPDATE upstreams SET proxy_fallback_list_json = '[{\"id\":\"deleted\"},{\"id\":\"direct_fetch\"}]' WHERE id = 'up-13'");
   for (const [at, upstreamId] of ['up-5', 'up-7', 'up-4'].entries()) await repo.accessRecords.save({ principal: { kind: 'user', id: 2 }, scope: { kind: 'upstream', upstreamId }, sortOrder: at + 1, values: { 'Upstream.Edit': at === 2 ? 'models' : 'full', 'Upstream.View': at !== 1 } });
 };
 

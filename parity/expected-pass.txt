@@ -12,3 +12,5 @@ openai-chat/auth-errors
 routing/unmatched
 upstream-errors/chat
 upstream-errors/translated
+control-plane/public
+control-plane/admin-reads

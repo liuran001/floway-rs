@@ -94,7 +94,7 @@ export const signIn: Suite = {
       [6, () => ({ path: '/api/users/me/security', as: own })],
       [6, () => ({ method: 'POST', path: '/api/users/me/totp/setup', as: own })],
       [9, async () => ({ method: 'POST', path: '/api/users/me/totp/enable', body: spoiled({ code: codeFor(await secretOf(), now) }), as: own })],
-      [5, async () => ({ method: 'POST', path: '/api/users/me/totp/disable', body: spoiled(oneOf([{ code: codeFor(await secretOf(), now) }, { password: oneOf(Object.values(PASSWORDS)) }, { code: oneOf(recovery.length === 0 ? ['x'] : recovery) }, {}])), as: own })],
+      [9, async () => ({ method: 'POST', path: '/api/users/me/totp/disable', body: spoiled(oneOf([{ code: codeFor(await secretOf(), now) }, { password: oneOf(Object.values(PASSWORDS)) }, { code: oneOf(recovery.length === 0 ? ['x'] : recovery) }, {}])), as: own })],
       [5, () => ({ path: '/api/users/me/passkeys', as: own })],
       [9, () => ({ method: 'POST', path: '/api/users/me/passkeys/register/options', headers: site(), as: chance(80) ? session('s-user') : own })],
       [12, () => {
@@ -175,8 +175,8 @@ export const people: Suite = {
       [8, async () => ({ method: 'PUT', path: `/api/access-records/${await ruleId()}`, body: spoiled(rule()) })],
       [3, async () => ({ method: 'DELETE', path: `/api/access-records/${await ruleId()}` })],
       [6, async () => {
-        const all = await world.rows("SELECT id, principal_id FROM access_records WHERE scope_type = 'upstream_model' ORDER BY sort_order, id").catch(() => []);
-        const some = (all.length > 0 && chance(85) ? all : await world.rows('SELECT id FROM access_records LIMIT 3')).map(({ id }: Any) => id);
+        const all = await world.rows(`SELECT id FROM access_records WHERE json_extract(scope_json, '$.kind') = 'upstreamModel' AND json_extract(scope_json, '$.upstreamId') = '${chance(70) ? 'up-1' : 'up-2'}' ORDER BY sort_order, id`);
+        const some = (all.length > 1 && chance(85) ? all : await world.rows('SELECT id FROM access_records LIMIT 3')).map(({ id }: Any) => id);
         const ids = [...some].sort(() => pick(3) - 1);
         return { method: 'POST', path: '/api/access-records/reorder', body: spoiled({ expectedIds: some, ids }) };
       }],
