@@ -1,6 +1,8 @@
 //! A server with a scripted upstream, after `mock-upstream.ts` and
 //! `scripts/golden/data-plane/harness.mts`.
 
+#![allow(dead_code, reason = "no test uses all of it")]
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,6 +32,7 @@ use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::options::UpstreamOptionValues;
 use floway_upstream_shared::record::{UpstreamCatalogMode, UpstreamRecord};
 use floway_upstream_shared::url::join_base_and_path;
+use futures_util::StreamExt;
 use serde::Deserialize;
 
 /// A clock that tests set, and ids that are never the same.
@@ -69,6 +72,9 @@ pub struct Answer {
     pub headers: Vec<(String, String)>,
     pub chunks: Option<Vec<String>>,
     pub fails: Option<String>,
+    /// Seconds to wait for the head, and for each chunk.
+    #[serde(skip)]
+    pub waits: (u64, u64),
 }
 
 pub fn unbase64(text: &str) -> Vec<u8> {
@@ -82,12 +88,20 @@ pub struct Script {
     pub sent: Mutex<Vec<Sent>>,
 }
 
+async fn wait(seconds: u64) {
+    if seconds > 0 {
+        tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
+    }
+}
+
 fn failure(message: String) -> HttpError {
     HttpError::transport(message)
 }
 
 impl Answer {
-    fn respond(self) -> Result<HttpResponse, HttpError> {
+    async fn respond(self) -> Result<HttpResponse, HttpError> {
+        let (before, between) = self.waits;
+        wait(before).await;
         let mut chunks: Vec<Result<Bytes, HttpError>> = match self.chunks {
             Some(chunks) => chunks.iter().map(|chunk| Ok(unbase64(chunk).into())).collect(),
             None => return Err(failure(self.fails.expect("an answer without chunks fails"))),
@@ -104,7 +118,12 @@ impl Answer {
             status: self.status.unwrap_or(200),
             status_text: String::new(),
             headers,
-            body: ResponseBody::from_stream(Box::pin(futures_util::stream::iter(chunks))),
+            body: ResponseBody::from_stream(Box::pin(futures_util::stream::iter(chunks).then(
+                move |chunk| async move {
+                    wait(between).await;
+                    chunk
+                },
+            ))),
         })
     }
 }
@@ -133,7 +152,7 @@ impl Transport for Script {
                 body: String::from_utf8(body.to_vec()).unwrap(),
             });
             let answer = self.answers.lock().unwrap().pop_front();
-            answer.expect("an answer to every request").respond()
+            answer.expect("an answer to every request").respond().await
         })
     }
 
@@ -265,7 +284,7 @@ impl Fetcher for Nowhere {
             chunks: Some(Vec::new()),
             ..Answer::default()
         };
-        Box::pin(async move { answer.respond() })
+        Box::pin(answer.respond())
     }
 }
 
