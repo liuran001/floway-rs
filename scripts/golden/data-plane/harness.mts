@@ -19,7 +19,7 @@ const { FsFileStore } = await ts('../platforms/node/src/fs-file-store.ts');
 const { nodeHttpContentDecoders } = await ts('../platforms/node/src/http-content-decoders.ts');
 const { nodeHttpContentEncoders } = await ts('../platforms/node/src/http-content-encoders.ts');
 const { SqliteImageCacheStore } = await ts('../platforms/node/src/sqlite-image-cache-store.ts');
-const { isReplayableBody, readReplayableBody } = await ts('http/src/index.ts');
+const { HttpTransportError, isReplayableBody, readReplayableBody } = await ts('http/src/index.ts');
 const platform = await ts('platform/src/index.ts');
 const { SqlRepo } = await ts('../gateway/repo/src/sql.ts');
 const { initRepo } = await ts('../gateway/repo/src/index.ts');
@@ -60,7 +60,7 @@ export interface Suite {
   /** The models that upstreams offer, of which each has some. */
   models: Model[];
   /** What differs between the upstreams that offer a model. */
-  vary?: () => Record<string, unknown>;
+  vary?: (model: Model) => Record<string, unknown>;
   /** The rules of an alias for one of its models. */
   rules?: () => unknown;
   /** What an operator changes before a request. */
@@ -211,11 +211,11 @@ export const createHarness = async (suite: Suite) => {
     });
   }
   await repo.accessRecords.save({ principal: { kind: 'user', id: 2 }, scope: { kind: 'upstreams' }, sortOrder: 0, values: { 'Model.Use': true } });
-  const vary = suite.vary ?? (() => ({ options: some({ usageCachedTokensAccounting: [40, () => oneOf(['exclusive', 'auto'])] }) }));
+  const vary: NonNullable<Suite['vary']> = suite.vary ?? (() => ({ options: some({ usageCachedTokensAccounting: [40, () => oneOf(['exclusive', 'auto'])] }) }));
   for (const [at, [id, kind]] of [['u1', 'custom'], ['u2', 'custom'], ['u3', 'custom'], ['u4', 'copilot']].entries()) {
     const models = suite.models.filter(() => chance(kind === 'copilot' ? 30 : 75)).map(model => ({
       limits: {}, opaqueBlobCompatibilityScope: { bindToUpstream: true }, ...some({ pricing: [70, () => oneOf(PRICING)] }),
-      ...model, upstreamModelId: chance(60) ? model.id : `${model.id}@${id}`, ...vary(),
+      ...model, upstreamModelId: chance(60) ? model.id : `${model.id}@${id}`, ...vary(model),
     }));
     await repo.upstreams.insert({
       upstream: upstream(id!, at, kind!),
@@ -254,7 +254,7 @@ export const createHarness = async (suite: Suite) => {
       pull(controller) {
         const next = queue.shift();
         if (next !== undefined) controller.enqueue(next);
-        else if (fails !== undefined) controller.error(new TypeError(fails));
+        else if (fails !== undefined) controller.error(new HttpTransportError(new TypeError(fails)));
         else controller.close();
       },
     });

@@ -9,7 +9,7 @@ use anyhow::Error;
 use async_stream::try_stream;
 use floway_gateway_dump::DumpAccumulator;
 use floway_json::Json;
-use floway_protocols::common::SseWritable;
+use floway_protocols::common::{BufferedHttpBody, SseWritable};
 use floway_upstream_runtime::ops::{EventStream, OperationOk, Reply};
 use floway_upstream_runtime::{OperationError, ResponseHead, StreamFailure};
 use futures_util::StreamExt;
@@ -126,14 +126,15 @@ pub fn encode_events<E: Send + 'static>(
 
 /// What `createEncodeProtocolResponseStage` and `encode-http` make of a
 /// response: `error` renders one that failed, `encoder` one of events.
-pub fn encode_reply<E, X>(
-    reply: Committed<Json, E>,
+pub fn encode_reply<T, E, X>(
+    reply: Committed<T, E>,
     dump: Option<&Arc<DumpAccumulator>>,
     keep_alive: SseWritable,
     encoder: impl FnOnce() -> X,
     error: impl FnOnce(OperationError) -> Result<(ResponseHead, Json), Error>,
 ) -> Result<InboundResponse, Error>
 where
+    T: Into<BufferedHttpBody>,
     E: Send + 'static,
     X: SseEncoder<E>,
 {
@@ -146,7 +147,7 @@ where
         Ok(OperationOk {
             head,
             body: Reply::Body(body),
-        }) => Ok(InboundResponse::json(head, body)),
+        }) => Ok(InboundResponse::buffered(head, body.into())),
         Ok(OperationOk {
             head,
             body: Reply::Stream(events),

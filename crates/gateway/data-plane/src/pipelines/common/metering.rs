@@ -15,7 +15,7 @@ use floway_gateway_contracts::usage_metrics::{
 use floway_json::Json;
 use floway_upstream_runtime::ops::{EventStream, OperationOk, OperationResult, Reply};
 use floway_upstream_runtime::send::Exchange;
-use floway_upstream_runtime::{OperationError, StreamFailure};
+use floway_upstream_runtime::{OperationError, ResponseHead, StreamFailure};
 use floway_upstream_shared::model::UpstreamModel;
 use floway_upstream_shared::record::UpstreamSnapshot;
 use futures_util::{Stream, StreamExt};
@@ -89,6 +89,8 @@ pub struct Metered {
     pub upstream: Arc<UpstreamSnapshot>,
     pub model: Arc<UpstreamModel>,
     pub operation: PerformanceOperation,
+    /// Whether a response counts as a request when only its head came.
+    counts_lost_bodies: bool,
 }
 
 fn output_tokens(entries: &[UsageEntry]) -> Result<f64> {
@@ -341,6 +343,16 @@ impl Metered {
             upstream: candidate.upstream.clone(),
             model: candidate.model.clone(),
             operation,
+            counts_lost_bodies: false,
+        }
+    }
+
+    /// Records a request for a successful response whose body did not come.
+    /// The upstream may well bill it.
+    pub fn counting_lost_bodies(self) -> Self {
+        Self {
+            counts_lost_bodies: true,
+            ..self
         }
     }
 
@@ -382,7 +394,13 @@ impl Metered {
         if matches!(error, OperationError::Internal(_)) {
             return error;
         }
-        match self.record(true, Vec::new()) {
+        let head = match &error {
+            OperationError::Transport { head, .. } => head.as_ref(),
+            _ => None,
+        };
+        let is_lost = self.counts_lost_bodies && head.is_some_and(ResponseHead::is_success);
+        let measured = if is_lost { vec![Measured::default()] } else { Vec::new() };
+        match self.record(true, measured) {
             Ok(()) => error,
             Err(error) => OperationError::Internal(error),
         }

@@ -181,8 +181,8 @@ async fn ask(
     let payload = request.payload.as_object().cloned().unwrap_or_default();
     let carriers = affinity::Carriers::read(&payload, codec).map_err(OperationError::Internal)?;
     let errors = CandidateErrors {
-        missing: missing_model,
-        unsupported: errors::unsupported_model,
+        missing: &missing_model,
+        unsupported: &errors::unsupported_model,
     };
     let rank = |candidate: &_| carriers.rank(candidate);
     let unavailable = errors::routing_unavailable;

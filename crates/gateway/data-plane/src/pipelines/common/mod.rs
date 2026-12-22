@@ -1,6 +1,7 @@
 //! What the routes share. Port of `pipelines/common`.
 
 pub mod collect;
+pub mod dialects;
 pub mod early_stream;
 pub mod errors;
 pub mod external_image;

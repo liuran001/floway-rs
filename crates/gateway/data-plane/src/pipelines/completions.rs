@@ -181,8 +181,8 @@ async fn respond(
             model.endpoints.has(ModelEndpoint::OpenaiCompletions) && model.supports_text_output()
         },
         CandidateErrors {
-            missing: missing_model,
-            unsupported: unsupported_model,
+            missing: &missing_model,
+            unsupported: &unsupported_model,
         },
     )
     .await?;

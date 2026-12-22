@@ -346,8 +346,8 @@ async fn respond(
     wants_stream: bool,
 ) -> ClientReply {
     let errors = CandidateErrors {
-        missing: errors::missing_model,
-        unsupported: |model| errors::unsupported_model(model, "the Gemini generateContent endpoint"),
+        missing: &errors::missing_model,
+        unsupported: &|model| errors::unsupported_model(model, "the Gemini generateContent endpoint"),
     };
     let is_served = |candidate: &GatewayModelCandidate| {
         let endpoints = candidate.model.endpoints;

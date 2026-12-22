@@ -88,7 +88,7 @@ pub async fn affine_candidates(
     services: &Services,
     model: String,
     targets: &'static [Protocol],
-    errors: CandidateErrors,
+    errors: CandidateErrors<'_>,
     required: &[&AffinityIdentity],
     rank: impl Fn(&GatewayModelCandidate) -> Ranking,
     unavailable: fn(&str) -> OperationError,

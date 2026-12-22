@@ -62,8 +62,8 @@ async fn respond(
     payload: Json,
 ) -> OperationResult<Json> {
     let errors = CandidateErrors {
-        missing: errors::missing_model,
-        unsupported: |model| errors::unsupported_model(model, "countTokens"),
+        missing: &errors::missing_model,
+        unsupported: &|model| errors::unsupported_model(model, "countTokens"),
     };
     let is_served = |candidate: &GatewayModelCandidate| pick_target(&TARGETS, candidate.model.endpoints).is_some();
     let candidates = resolve_candidates(services, model, ModelKind::Generation, is_served, errors).await?;

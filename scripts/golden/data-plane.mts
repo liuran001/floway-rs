@@ -8,6 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { connected, generation } from './data-plane/chat.mts';
+import { audio, decision, rerank } from './data-plane/dialects.mts';
 import { createHarness, type Suite } from './data-plane/harness.mts';
 import { images } from './data-plane/images.mts';
 import { search } from './data-plane/search.mts';
@@ -15,7 +16,7 @@ import { text } from './data-plane/text.mts';
 import { reseed } from './translate/random.mts';
 import { repoRoot } from './translate/setup.mts';
 
-const SUITES: Record<string, Suite> = { text, search, images, chat: generation('openaiChatCompletions'), messages: generation('anthropicMessages'), gemini: generation('geminiGenerateContent'), responses: generation('openaiResponses'), websocket: connected() };
+const SUITES: Record<string, Suite> = { text, search, images, audio, rerank, decision, chat: generation('openaiChatCompletions'), messages: generation('anthropicMessages'), gemini: generation('geminiGenerateContent'), responses: generation('openaiResponses'), websocket: connected() };
 
 const [name = '', count = '200', seed = '7', file = join(repoRoot, `crates/gateway/data-plane/tests/${name}.generated.json`)] = process.argv.slice(2);
 const suite = SUITES[name];

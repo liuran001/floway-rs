@@ -124,10 +124,9 @@ fn id_length_of(text: &[u8], length: usize) -> Option<usize> {
 /// each implementation.
 fn internals(text: &[u8], quote: usize) -> Option<(usize, usize)> {
     let delimiter = format!("{}\"", "\\".repeat(quote));
-    let opening = r#""provider_specific_fields":{"name":"#.replace('"', &delimiter);
-    if !text.starts_with(opening.as_bytes()) {
-        return None;
-    }
+    let openings = [r#""provider_specific_fields":{"name":"#, r#""stack":"#];
+    let mut openings = openings.iter().map(|opening| opening.replace('"', &delimiter));
+    let opening = openings.find(|opening| text.starts_with(opening.as_bytes()))?;
     let (mut at, mut slashes, mut depth, mut in_string) = (opening.len(), 0, 1, false);
     while depth > 0 {
         match text[at] {
@@ -140,6 +139,17 @@ fn internals(text: &[u8], quote: usize) -> Option<(usize, usize)> {
         at += 1;
     }
     Some((opening.len(), at - 1))
+}
+
+/// The same for the class of an error that is told before its message.
+fn class_name(text: &[u8], quote: usize) -> Option<(usize, usize)> {
+    let delimiter = format!("{}\"", "\\".repeat(quote));
+    let opening = r#""name":""#.replace('"', &delimiter);
+    let rest = text.strip_prefix(opening.as_bytes())?;
+    let length = rest.iter().take_while(|byte| byte.is_ascii_alphanumeric()).count();
+    rest[..length]
+        .ends_with(b"Error")
+        .then_some((opening.len(), opening.len() + length))
 }
 
 /// The same for an error of Google's: its last two details.
@@ -332,6 +342,7 @@ fn settled(text: &str) -> String {
             at += length;
         } else if rest.get(quote) == Some(&b'"')
             && let Some((start, end)) = internals(rest, quote)
+                .or_else(|| class_name(rest, quote))
                 .or_else(|| stack_entries(rest, quote))
                 .or_else(|| response_id(rest, quote))
         {
@@ -853,6 +864,21 @@ async fn responses_over_web_sockets_are_served_alike() {
 #[tokio::test]
 async fn codex_searches_are_served_alike() {
     replay(include_str!("search.generated.json")).await;
+}
+
+#[tokio::test]
+async fn transcriptions_are_served_alike() {
+    replay(include_str!("audio.generated.json")).await;
+}
+
+#[tokio::test]
+async fn reranks_are_served_alike() {
+    replay(include_str!("rerank.generated.json")).await;
+}
+
+#[tokio::test]
+async fn decisions_are_served_alike() {
+    replay(include_str!("decision.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

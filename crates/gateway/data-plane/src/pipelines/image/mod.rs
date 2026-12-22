@@ -80,8 +80,8 @@ async fn candidates(
         model.endpoints.has(own) || translates
     };
     let errors = CandidateErrors {
-        missing: missing_model,
-        unsupported,
+        missing: &missing_model,
+        unsupported: &unsupported,
     };
     resolve_candidates(services, model, ModelKind::Generation, can_serve, errors).await
 }

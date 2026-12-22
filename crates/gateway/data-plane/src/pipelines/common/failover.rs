@@ -24,11 +24,11 @@ use super::services::Services;
 
 /// Why a model has no candidates, in the client's protocol.
 #[derive(Clone, Copy)]
-pub struct CandidateErrors {
+pub struct CandidateErrors<'e> {
     /// Nobody offers the model.
-    pub missing: fn(&str) -> OperationError,
+    pub missing: &'e (dyn Fn(&str) -> OperationError + Sync),
     /// It is offered, but not for this.
-    pub unsupported: fn(&str) -> OperationError,
+    pub unsupported: &'e (dyn Fn(&str) -> OperationError + Sync),
 }
 
 /// `createResolveCandidatesStage`.
@@ -37,7 +37,7 @@ pub async fn resolve_candidates(
     model: String,
     kind: ModelKind,
     supports: impl Fn(&GatewayModelCandidate) -> bool,
-    errors: CandidateErrors,
+    errors: CandidateErrors<'_>,
 ) -> Result<Vec<GatewayModelCandidate>, OperationError> {
     if let Some(dump) = &services.dump {
         dump.requested_model(&model);

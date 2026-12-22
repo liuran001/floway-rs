@@ -279,8 +279,8 @@ async fn respond(
     let affinity = &services.chat().affinity;
     let carriers = affinity::Carriers::read(&request.payload, affinity).map_err(OperationError::Internal)?;
     let errors = CandidateErrors {
-        missing: errors::missing_model,
-        unsupported: |model| errors::unsupported_model(model, "/messages"),
+        missing: &errors::missing_model,
+        unsupported: &|model| errors::unsupported_model(model, "/messages"),
     };
     let rank = |candidate: &_| carriers.rank(&request.payload, candidate);
     let candidates = affine_candidates(

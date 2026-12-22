@@ -484,7 +484,22 @@ fn mock_pipelines() -> UpstreamPipelines {
         openai_images_edits: call::<ops::OpenAIImagesEdits>(|request, model| {
             ("/images/edits".into(), request.serialize(&model.upstream_model_id))
         }),
-        ..UpstreamPipelines::default()
+        openai_audio_transcriptions: call::<ops::OpenAIAudioTranscriptions>(|request, model| {
+            let body = request.serialize(Some(&model.upstream_model_id));
+            ("/audio/transcriptions".into(), body)
+        }),
+        rerank: call::<ops::Rerank>(|request, model| {
+            let target = model.require_rerank_target().unwrap();
+            let path = target.path.as_deref().unwrap_or(target.protocol.default_path());
+            let body = request.serialize(target.protocol, &model.upstream_model_id).unwrap();
+            (path.into(), HttpRequestBody::Json(body.into()))
+        }),
+        decision: call::<ops::Decision>(|request, model| {
+            let target = model.require_decision_target().unwrap();
+            let path = target.path.as_deref().unwrap_or(target.protocol.default_path());
+            let body = request.serialize(target.protocol, &model.upstream_model_id).unwrap();
+            (path.into(), HttpRequestBody::Json(body.into()))
+        }),
     }
 }
 

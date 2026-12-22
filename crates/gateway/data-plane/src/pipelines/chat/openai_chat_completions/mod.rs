@@ -194,8 +194,8 @@ async fn respond(
 ) -> ClientReply {
     let carriers = affinity::Carriers::read(&payload, &services.chat().affinity).map_err(OperationError::Internal)?;
     let errors = CandidateErrors {
-        missing: missing_model,
-        unsupported: unsupported_model,
+        missing: &missing_model,
+        unsupported: &unsupported_model,
     };
     let rank = |candidate: &_| carriers.rank(candidate);
     let candidates = affine_candidates(&services, model, &TARGETS, errors, &[], rank, routing_unavailable).await?;

@@ -46,8 +46,8 @@ pub async fn openai_embeddings(services: Services, request: InboundRequest) -> R
         ModelKind::Embedding,
         |candidate| candidate.model.endpoints.has(ModelEndpoint::OpenaiEmbeddings),
         CandidateErrors {
-            missing: missing_model,
-            unsupported: unsupported_model,
+            missing: &missing_model,
+            unsupported: &unsupported_model,
         },
     );
     let response = match candidates.await {

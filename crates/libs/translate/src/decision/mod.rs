@@ -9,6 +9,8 @@ mod gemini;
 mod openai;
 mod systemone;
 
+use std::fmt;
+
 use floway_json::{Json, JsonNumber, JsonObject, ObjectExt, SpilledTextError, is_array_index, js_number_string};
 use floway_protocols::decision::DecisionProtocol;
 pub use systemone::parse_system_one_multipart_request;
@@ -204,9 +206,19 @@ struct Answer {
 /// The upstream's input policy rejected the prompt, so nothing was answered.
 /// <https://aistudio.google.com/api-reference/decisions#Resource:PromptFeedback>
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Blocked {
+pub struct Blocked {
     reason: String,
     message: Option<String>,
+}
+
+impl fmt::Display for Blocked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.reason)?;
+        match &self.message {
+            Some(message) => write!(f, ": {message}"),
+            None => Ok(()),
+        }
+    }
 }
 
 /// The cached and cache-writing tokens are part of the input tokens.
@@ -446,14 +458,17 @@ pub fn parse_decision_response(protocol: DecisionProtocol, body: &JsonObject) ->
 }
 
 impl DecisionResponse {
+    /// Why nothing was answered, if the upstream's input policy rejected the
+    /// prompt.
+    pub fn blocked(&self) -> Option<&Blocked> {
+        self.blocked.as_ref()
+    }
+
     /// `renderDecisionResponse`: the answer for a client of `target`.
     pub fn render(&self, target: DecisionProtocol) -> Result<JsonObject> {
         let refuse = |blocked: &Blocked, api: &str| {
-            let message = blocked.message.as_ref().map(|message| format!(": {message}"));
             fail(format!(
-                "the upstream blocked the prompt under its input policy ({}{}), which {api} cannot express",
-                blocked.reason,
-                message.unwrap_or_default()
+                "the upstream blocked the prompt under its input policy ({blocked}), which {api} cannot express"
             ))
         };
         match (target, &self.blocked) {

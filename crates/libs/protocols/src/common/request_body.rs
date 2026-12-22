@@ -52,3 +52,9 @@ pub enum BufferedHttpBody {
     Bytes(Bytes),
     None,
 }
+
+impl From<Json> for BufferedHttpBody {
+    fn from(value: Json) -> Self {
+        Self::Json(value)
+    }
+}
