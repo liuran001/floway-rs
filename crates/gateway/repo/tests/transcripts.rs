@@ -181,7 +181,8 @@ fn replay(
         let is_same = if call.starts_with("upstreamModels.") {
             actual == expected
         } else {
-            actual.to_string() == expected.to_string()
+            let [actual, expected] = [&actual, &expected].map(Value::to_string);
+            actual == expected
         };
         if !is_same {
             failures.push(format!(

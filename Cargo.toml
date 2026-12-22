@@ -23,11 +23,13 @@ floway-pricing = { path = "crates/libs/pricing" }
 floway-protocols = { path = "crates/libs/protocols" }
 floway-proxy = { path = "crates/libs/proxy" }
 floway-translate = { path = "crates/libs/translate" }
+floway-upstream-runtime = { path = "crates/upstreams/core/runtime" }
 floway-upstream-shared = { path = "crates/upstreams/core/shared" }
 
 aes-gcm = "0.11.1"
 anyhow = "1.0.105"
 async-compression = { version = "0.4.54", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
+async-stream = "0.3.6"
 axum = "0.8.9"
 blake3 = "1.8.9"
 brotli = "9.1.6"

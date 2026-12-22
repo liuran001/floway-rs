@@ -1,8 +1,9 @@
 //! `JSON.stringify` for [`Json`].
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
-use crate::lazy_text::Text;
+use crate::lazy_text::{ExternalBlobRef, LazyText, LazyTextChunk, Text};
 use crate::parse::plain_run;
 use crate::string::as_lone_surrogate;
 use crate::value::Json;
@@ -12,28 +13,62 @@ use crate::value::Json;
 #[error("Cannot serialize LazyText before it is unspilled")]
 pub struct SpilledTextError;
 
+/// A piece of JSON text whose spilled strings stay in their files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JsonPart {
+    Text(String),
+    /// The content of the blob, escaped as inside a JSON string.
+    Blob(Arc<ExternalBlobRef>),
+}
+
+type WriteSpilled<'w> = &'w mut dyn FnMut(&LazyText, &mut String) -> Result<(), SpilledTextError>;
+
 impl Json {
     /// The value as compact JSON text. Fails on spilled text.
     pub fn stringify(&self) -> Result<String, SpilledTextError> {
         let mut out = String::new();
-        self.write(&mut out)?;
+        self.write(&mut out, &mut |_, _| Err(SpilledTextError))?;
         Ok(out)
     }
 
-    fn write(&self, out: &mut String) -> Result<(), SpilledTextError> {
+    /// `compileLazyJsonPlan`: the value as compact JSON text around the blobs
+    /// that hold its spilled strings.
+    pub fn json_parts(&self) -> Vec<JsonPart> {
+        let mut parts = Vec::new();
+        let mut last = String::new();
+        let mut spilled = |text: &LazyText, out: &mut String| {
+            out.push('"');
+            for chunk in text.chunks() {
+                match chunk {
+                    LazyTextChunk::Inline(text) => write_string_content(text, out),
+                    LazyTextChunk::Blob(blob) => {
+                        parts.push(JsonPart::Text(std::mem::take(out)));
+                        parts.push(JsonPart::Blob(blob.clone()));
+                    }
+                }
+            }
+            out.push('"');
+            Ok(())
+        };
+        self.write(&mut last, &mut spilled).expect("spilled text is written");
+        parts.push(JsonPart::Text(last));
+        parts
+    }
+
+    fn write(&self, out: &mut String, spilled: WriteSpilled<'_>) -> Result<(), SpilledTextError> {
         match self {
             Self::Null => out.push_str("null"),
             Self::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
             Self::Number(number) => write!(out, "{number}").expect("writing to a String cannot fail"),
             Self::Text(Text::Inline(text)) => write_string(text, out),
-            Self::Text(Text::Lazy(_)) => return Err(SpilledTextError),
+            Self::Text(Text::Lazy(text)) => spilled(text, out)?,
             Self::Array(items) => {
                 out.push('[');
                 for (at, item) in items.iter().enumerate() {
                     if at > 0 {
                         out.push(',');
                     }
-                    item.write(out)?;
+                    item.write(out, spilled)?;
                 }
                 out.push(']');
             }
@@ -45,7 +80,7 @@ impl Json {
                     }
                     write_string(key, out);
                     out.push(':');
-                    value.write(out)?;
+                    value.write(out, spilled)?;
                 }
                 out.push('}');
             }
@@ -57,6 +92,12 @@ impl Json {
 /// `QuoteJSONString`: <https://tc39.es/ecma262/#sec-quotejsonstring>.
 pub fn write_string(text: &str, out: &mut String) {
     out.push('"');
+    write_string_content(text, out);
+    out.push('"');
+}
+
+/// [`write_string`] without the quotes.
+pub fn write_string_content(text: &str, out: &mut String) {
     let mut rest = text;
     loop {
         let (plain, special) = rest.split_at(plain_run(rest.as_bytes()));
@@ -83,7 +124,6 @@ pub fn write_string(text: &str, out: &mut String) {
         }
         rest = &special[length..];
     }
-    out.push('"');
 }
 
 /// `jsonEscapedStringUtf8ByteLength`: the bytes `text` takes between its

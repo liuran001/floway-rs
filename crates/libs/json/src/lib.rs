@@ -27,7 +27,7 @@ pub use parse::{ParseError, parse};
 pub use partial::parse_partial;
 pub use unspill::{UnspillError, Unspiller};
 pub use value::{Json, JsonNumber, JsonObject, ObjectExt};
-pub use write::{SpilledTextError, escaped_byte_length, write_string};
+pub use write::{JsonPart, SpilledTextError, escaped_byte_length, write_string, write_string_content};
 
 /// `parseJSONWithRawNumbers`: every number keeps its source token.
 pub fn parse_with_raw_numbers(text: &str) -> serde_json::Result<serde_json::Value> {

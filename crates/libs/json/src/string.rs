@@ -53,6 +53,31 @@ pub fn code_units(s: &str) -> impl Iterator<Item = u16> {
     })
 }
 
+/// `text.slice(0, length)` when `text` is longer, ending on half a character
+/// if that is where the cut falls.
+pub fn truncated(text: &str, length: usize) -> Option<String> {
+    let mut end = 0;
+    for (at, c) in text.char_indices() {
+        let (start, width) = (
+            end,
+            if as_lone_surrogate(c).is_some() {
+                1
+            } else {
+                c.len_utf16()
+            },
+        );
+        end += width;
+        if end > length {
+            let mut out = text[..at].to_owned();
+            if start < length {
+                out.push(lone_surrogate(c.encode_utf16(&mut [0; 2])[0]));
+            }
+            return Some(out);
+        }
+    }
+    None
+}
+
 /// The string in WTF-8, which spells an unpaired surrogate as three bytes.
 /// Halves that joining two texts brought together make their character.
 pub fn wtf8(s: &str) -> Cow<'_, [u8]> {

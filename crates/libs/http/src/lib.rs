@@ -8,6 +8,7 @@ mod decode;
 mod error;
 mod fetch;
 mod grammar;
+mod headers;
 mod io;
 mod parser;
 mod request;
@@ -22,6 +23,7 @@ pub use error::{
     is_failover_transport_error,
 };
 pub use fetch::{BoxFuture, FetchRequest, Fetcher, PooledFetcher};
+pub use headers::{HeaderEntry, HttpHeaders};
 pub use io::{BoxedIo, Io, PrefixedIo};
 pub use request::HttpRequest;
 pub use socket::{connect_tcp, normalize_dial_host};
