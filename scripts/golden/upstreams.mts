@@ -11,6 +11,7 @@ import type { Answer, Sent } from './data-plane/harness.mts';
 import { chance, many, oneOf, pick, realize, reseed, some } from './translate/random.mts';
 import { repoRoot, ts } from './translate/setup.mts';
 import { azure } from './upstreams/azure.mts';
+import { chatgpt } from './upstreams/chatgpt.mts';
 import { cloudflare } from './upstreams/cloudflare.mts';
 import { custom } from './upstreams/custom.mts';
 import { kimiCode } from './upstreams/kimi-code.mts';
@@ -21,7 +22,7 @@ import { ENDPOINTS, type VendorCases } from './upstreams/vendor.mts';
 
 type Any = any;
 const shared = await ts('../upstreams/core/shared/src/index.ts');
-const VENDORS: Record<string, VendorCases> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode };
+const VENDORS: Record<string, VendorCases> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode, chatgpt };
 const [name = '', count = '150', seed = '7', file = join(repoRoot, `crates/gateway/app/tests/${name}.generated.json`)] = process.argv.slice(2);
 const vendor = VENDORS[name];
 if (vendor === undefined) throw new Error(`no such vendor: ${name}; there are ${Object.keys(VENDORS).join(', ')}`);

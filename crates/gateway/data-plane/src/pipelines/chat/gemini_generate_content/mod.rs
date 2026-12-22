@@ -171,7 +171,7 @@ impl Collector for Body {
         let said = |name| event.get("error").and_then(|error| error.get(name));
         if let Some(dump) = &services.dump {
             let text = |name| said(name).and_then(Json::as_str).unwrap_or("undefined");
-            dump.failed(format!("{}: {}", text("status"), text("message")));
+            dump.failed_with(&format!("{}: {}", text("status"), text("message")));
         }
         let code = said("code").and_then(Json::as_f64).unwrap_or(f64::NAN);
         Err(OperationError::Protocol {

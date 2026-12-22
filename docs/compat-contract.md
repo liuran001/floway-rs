@@ -168,3 +168,5 @@ environment must drop them, and the binary refuses to start while
 | Gemini event without `modelVersion` or `responseId` in a later turn of a hosted tool | Sent on without them until the turn states its own. | Filled in from the turn before. | A client sees one response, which has one model. |
 | Commits of what requests leave behind | Usage, performance and the request log take four or five transactions per request. | They are written together, with those of other requests that finish at the same time (`Repo::record`). | The rows are the same. After a crash the last requests are missing as a whole instead of in part. |
 | Idle client connections | Closed after 5 seconds without a request (`keepAliveTimeout`); request heads may take 60 seconds. | One limit of 60 seconds for both. | A proxy in front meets fewer connections that close as it reuses them. |
+| ChatGPT quota with an impossible reset time | Fails the request that carried it. | Kept as a quota without a reset time. | The request itself succeeded. |
+| Order of the headers a proxied WebSocket upstream answered with | As sent. | By name, as for a connection without a proxy. | Only a dump shows them. |

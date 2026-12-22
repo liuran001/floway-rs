@@ -64,12 +64,26 @@ const HANDSHAKE_HEADERS: [&str; 10] = [
     "upgrade",
 ];
 
-/// `handshakeHeadersForFirstTurn`.
+/// `handshakeHeadersForFirstTurn`, listed as iterating a `Headers` object
+/// does: by name, with repeated ones other than cookies joined.
 fn first_turn_headers(headers: &[(String, String)]) -> HttpHeaders {
-    let own = headers
+    let mut lines: Vec<(String, String)> = Vec::new();
+    let mut own: Vec<(String, &str)> = headers
         .iter()
-        .filter(|(name, _)| !HANDSHAKE_HEADERS.contains(&name.to_lowercase().as_str()));
-    own.map(|(name, value)| (name.clone(), value.clone())).collect()
+        .map(|(name, value)| (name.to_lowercase(), value.as_str()))
+        .filter(|(name, _)| !HANDSHAKE_HEADERS.contains(&name.as_str()))
+        .collect();
+    own.sort_by(|(left, _), (right, _)| left.cmp(right));
+    for (name, value) in own {
+        match lines.last_mut() {
+            Some((last, joined)) if *last == name && name != "set-cookie" => {
+                joined.push_str(", ");
+                joined.push_str(value);
+            }
+            _ => lines.push((name, value.to_owned())),
+        }
+    }
+    lines.into_iter().collect()
 }
 
 fn text_of<'j>(value: &'j Json, key: &str) -> Option<&'j str> {

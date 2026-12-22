@@ -399,6 +399,33 @@ fn settled(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// How every UUID starts that the TypeScript server drew, which counted them.
+const DRAWN_UUID: &str = "0000";
+
+/// The UUIDs that follow from what was asked, such as the ones an upstream
+/// tells sessions apart by. Without the ones of a session that was drawn.
+fn derived_uuids(sent: &str) -> Vec<&str> {
+    let bytes = sent.as_bytes();
+    let uuids = (0..bytes.len()).filter(|at| {
+        let starts = *at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
+        starts && bytes.get(at + 8) == Some(&b'-') && id_length(&bytes[*at..]) == Some(36)
+    });
+    let uuids: Vec<(usize, &str)> = uuids.map(|at| (at, &sent[at..at + 36])).collect();
+    let version = |uuid: &str| uuid.as_bytes()[14];
+    let names_session = |at: usize| {
+        let before = &bytes[at.saturating_sub(24)..at];
+        before.windows(7).any(|part| part == b"session") || before.windows(6).any(|part| part == b"thread")
+    };
+    let is_drawn = uuids
+        .iter()
+        .any(|(at, uuid)| version(uuid) == b'7' && names_session(*at));
+    let is_derived = |uuid: &&str| match version(uuid) {
+        b'4' => !uuid.starts_with(DRAWN_UUID),
+        version => version == b'5' && !is_drawn,
+    };
+    uuids.into_iter().map(|(_, uuid)| uuid).filter(is_derived).collect()
+}
+
 /// What depends on how fast the machine is: only whether it is there.
 const TIMES: [&str; 8] = [
     "ttft_ms",
@@ -803,6 +830,15 @@ async fn replay(vectors: &str) {
         let turns = case.exchanges.into_iter().map(|turn| (turn.sent, turn.answer));
         let (outside, upstream): (Vec<_>, Vec<_>) = turns.partition(|(sent, _)| is_outside(&sent.url));
         let mut sent: Vec<_> = upstream.iter().map(|(sent, _)| settled(&format!("{sent:?}"))).collect();
+        let mut derived: Vec<_> = upstream
+            .iter()
+            .flat_map(|(sent, _)| {
+                derived_uuids(&format!("{sent:?}"))
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         let mut outside_sent: Vec<_> = outside.iter().map(|(sent, _)| format!("{sent:?}")).collect();
         outside_sent.sort();
         *server.script.answers.lock().unwrap() = upstream.into();
@@ -870,6 +906,8 @@ async fn replay(vectors: &str) {
         };
         let wire = wire(&server).await;
         let asked = std::mem::take(&mut *server.script.sent.lock().unwrap());
+        let told = asked.iter().map(|sent| format!("{sent:?}")).collect::<String>();
+        derived.retain(|uuid| !told.contains(uuid.as_str()));
         let mut asked: Vec<_> = asked.iter().map(|sent| settled(&format!("{sent:?}"))).collect();
         // Hosted tools call upstreams side by side, in an order of their own.
         if case.request.path.contains("/responses") {
@@ -902,6 +940,7 @@ async fn replay(vectors: &str) {
             compare("body", &shown(&received), &shown(&expected), &label),
             compare("failure", &json!(failed), &json!(theirs.failed), &label),
             compare("sent", &json!(asked), &json!(sent), &label),
+            compare("missing derived ids", &json!([]), &json!(derived), &label),
             compare("sent to the web", &json!(outside), &json!(outside_sent), &label),
             compare(
                 "rows",
@@ -1019,6 +1058,11 @@ async fn vertex_upstreams_serve_alike() {
 #[tokio::test]
 async fn kimi_code_upstreams_serve_alike() {
     replay(include_str!("kimi-code.generated.json")).await;
+}
+
+#[tokio::test]
+async fn chatgpt_upstreams_serve_alike() {
+    replay(include_str!("chatgpt.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

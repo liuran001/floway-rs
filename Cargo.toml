@@ -34,6 +34,7 @@ floway-translate = { path = "crates/libs/translate" }
 floway-upstream-azure = { path = "crates/upstreams/azure/runtime" }
 floway-upstream-cloudflare = { path = "crates/upstreams/cloudflare/runtime" }
 floway-upstream-custom = { path = "crates/upstreams/custom/runtime" }
+floway-upstream-chatgpt = { path = "crates/upstreams/chatgpt/runtime" }
 floway-upstream-kimi-code = { path = "crates/upstreams/kimi-code/runtime" }
 floway-upstream-ollama = { path = "crates/upstreams/ollama/runtime" }
 floway-upstream-runtime = { path = "crates/upstreams/core/runtime" }

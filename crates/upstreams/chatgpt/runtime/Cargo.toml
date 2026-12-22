@@ -1,0 +1,26 @@
+[package]
+name = "floway-upstream-chatgpt"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+floway-http.workspace = true
+floway-json.workspace = true
+floway-pricing.workspace = true
+floway-protocols.workspace = true
+floway-upstream-runtime.workspace = true
+floway-upstream-shared.workspace = true
+futures-util.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

@@ -7,11 +7,13 @@ import { chance, chunked, many, oneOf, some, type Answer, type Model, type Sent,
 import { images } from './images.mts';
 import { search } from './search.mts';
 import { text } from './text.mts';
+import { config as chatgptConfig, controlEvent, quotaHeaders, state as chatgptState, told } from '../upstreams/chatgpt.mts';
 import { accountAnswer as kimiAccountAnswer, state as kimiState } from '../upstreams/kimi-code.mts';
 import { accountAnswer } from '../upstreams/ollama.mts';
 import { credentials, tokenAnswer } from '../upstreams/vertex.mts';
 
 type Any = any;
+type Made = ReturnType<Suite['request']>;
 
 export interface Vendor {
   registration: Any;
@@ -21,10 +23,14 @@ export interface Vendor {
   known: (url: string) => string;
   /** What is not as usual about a model of the vendor's. */
   vary?: (model: Model) => object;
-  /** Whether it serves nothing but generation. */
-  isGeneration?: boolean;
+  /** The suites besides generation that it serves, if not all. */
+  others?: Suite[];
+  /** What clients of the vendor's own add to a request. */
+  client?: (made: Made) => void;
   /** What the vendor sends instead of the answer that a suite made. */
-  reshaped?: (url: string, answer: Answer) => Answer;
+  reshaped?: (url: string, answer: Answer, sent: Sent) => Answer;
+  /** The headers of an upstream that lets a WebSocket open. */
+  upgraded?: () => [string, string][];
   /** Answers to what the vendor asks on its own. */
   aside?: (sent: Sent) => Answer | undefined;
 }
@@ -144,17 +150,76 @@ const kimiCode: Vendor = {
     const upstreamData = oneOf<object>([lanes, lanes, { standardModelId: id }, { fastModelId: lanes.fastModelId }]);
     return { upstreamData, endpoints: served.length > 0 ? Object.fromEntries(served) : { [oneOf(KIMI)]: {} } };
   },
-  isGeneration: true,
+  others: [],
   aside: kimiAccountAnswer,
 };
 
-const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode };
+const SERVED = ['openaiResponses', 'openaiImagesGenerations', 'openaiImagesEdits'];
+const denied = (error: unknown): Answer => ({ status: 401, headers: [['content-type', typeof error === 'string' ? 'text/plain' : 'application/json'], ['x-request-id', 'r']], chunks: chunked(typeof error === 'string' ? error : JSON.stringify(error)) });
+const DENIALS = [
+  { error: { code: 'token_invalidated', message: 'Your session has ended.' } }, { error: { code: 'token_expired', message: 'Expired.' } }, { error: { code: 'token_expired', message: 'Expired.' } }, { error: 'token_revoked' }, { detail: 'Unauthorized' },
+  { type: 'error', code: 'token_invalidated', message: 'Gone' }, 'Unauthorized',
+];
+const turnMetadata = () => chance(90) ? JSON.stringify(some({
+  session_id: [40, () => 'turn-session'], thread_id: [40, () => oneOf(['turn-thread', ' '])], turn_id: [40, () => 'turn-1'], window_id: [40, () => 'turn-window:3'], installation_id: [40, () => 'turn-installation'], request_kind: [30, () => 'own'], compaction: [20, () => ({ trigger: 'auto' })],
+  sandbox: [50, () => 'none'], tool_namespaces_info: [40, () => [{ name: 'functions' }]], n: [30, () => 1.5],
+})) : oneOf(['[1]', 'x', '', 'null']);
+const chatgpt: Vendor = {
+  registration: (await ts('../upstreams/chatgpt/runtime/src/index.ts')).chatgptUpstreamRegistration,
+  upstream: id => {
+    const account = oneOf([`acc-${id}`, `acc-${id}`, `acc-${id}`, null]);
+    return { config: chatgptConfig(account), state: chatgptState(`-${id}`, 96, chance(98) ? account : 'other') };
+  },
+  known: url => url,
+  vary: ({ endpoints }) => {
+    const served = Object.entries(endpoints as object).filter(([key]) => SERVED.includes(key));
+    return { ...chance(85) ? { upstreamData: { useResponsesLite: chance(50) } } : {}, endpoints: served.length > 0 ? Object.fromEntries(served) : { openaiResponses: {} } };
+  },
+  others: [images, search],
+  client: made => {
+    if (chance(40)) return;
+    const headers = some({
+      'session-id': [30, () => oneOf(['header-session', ' '])], session_id: [20, () => 'older-session'], 'thread-id': [30, () => 'header-thread'], 'x-client-request-id': [30, () => 'client-request'], 'x-codex-window-id': [30, () => 'header-window:1'], 'x-codex-turn-metadata': [40, turnMetadata],
+      originator: [30, () => oneOf(['codex_vscode', ''])], 'x-codex-image-turn-id': [30, () => 'image-turn'],
+    }) as Record<string, string>;
+    const known = new Set((made.headers ?? []).map(([key]) => key.toLowerCase()));
+    made.headers = [...made.headers ?? [], ...Object.entries(headers).filter(([key]) => !known.has(key))];
+    const body = made.body as Any;
+    if (chance(60) || body === null || typeof body !== 'object' || body instanceof Uint8Array || !('input' in body)) return;
+    body.client_metadata = some({
+      session_id: [30, () => oneOf<unknown>(['client-session', '', 5])], thread_id: [30, () => 'client-thread'], turn_id: [30, () => 'client-turn'], 'x-codex-window-id': [30, () => 'client-window:2'], 'x-codex-installation-id': [30, () => ' client-installation '], 'x-codex-turn-metadata': [50, turnMetadata],
+      ws_request_header_x_openai_internal_codex_responses_lite: [20, () => 'true'], own: [40, () => oneOf<unknown>(['x', { a: 1 }])],
+    });
+  },
+  aside: sent => {
+    const answer = told(sent);
+    return answer?.chunks === undefined ? answer : { ...answer, chunks: answer.chunks.map(chunk => Buffer.from(chunk).toString('base64')) };
+  },
+  reshaped: (url, answer, { headers }) => {
+    const isSocket = headers.length === 0;
+    if (!isSocket && chance(10)) return denied(oneOf<unknown>(DENIALS));
+    let { headers: told = [], chunks } = answer;
+    if ((answer.status ?? 200) === 200 && chunks !== undefined && url.endsWith('/responses')) {
+      chunks = chunked(respelled(textOf(answer), event => {
+        const output = event?.response?.output;
+        if (chance(50) && Array.isArray(output) && /^response\.(completed|incomplete|failed)$/.test(event.type)) event.response.output = output.filter(() => chance(50));
+      }).split('\n').flatMap(line => isSocket && line.startsWith('data: {') && chance(6) ? [`data: ${JSON.stringify(controlEvent())}`, '', line] : [line]).join('\n'));
+      if (chance(25)) told = told.filter(([key]) => key !== 'content-type');
+      else if (chance(5)) told = told.map(([key, value]) => [key, key === 'content-type' ? ' ' : value]);
+    }
+    if (chance(50)) told = [...told, ...quotaHeaders()];
+    return { ...answer, headers: told, ...chunks === undefined ? {} : { chunks } };
+  },
+  upgraded: () => [...chance(50) ? quotaHeaders() : [], ...chance(40) ? [['x-codex-websocket-max-message-bytes', oneOf(['2000', '0', 'x', ' 16777216 '])]] as [string, string][] : []],
+};
+
+const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode, chatgpt };
 /** What the upstream of a vendor answers, by the suite that asked. */
 const answered = (vendor: Vendor, suite: Suite, sent: Parameters<Suite['answer']>[0], body: Any) => {
   const aside = vendor.aside?.(sent);
   if (aside !== undefined) return aside;
   const answer = suite.answer({ ...sent, url: vendor.known(sent.url) }, body);
-  return vendor.reshaped?.(sent.url, answer) ?? answer;
+  return vendor.reshaped?.(sent.url, answer, sent) ?? answer;
 };
 
 /** Messages on a client's WebSocket to the same upstreams. */
@@ -163,7 +228,12 @@ export const connectedVendor = (name: string): Suite => {
   const suite = connected();
   const other = VENDORS[name === 'custom' ? 'azure' : 'custom']!;
   return {
-    ...suite, registrations: registrations!, upstream: upstream!,
+    ...suite, registrations: registrations!, upstream: upstream!, upgraded: () => VENDORS[name]!.upgraded?.() ?? [],
+    request: () => {
+      const made = suite.request();
+      VENDORS[name]!.client?.(made);
+      return made;
+    },
     vary: model => ({ options: { openaiResponsesCompaction: 'native' }, ...suite.vary?.(model), ...VENDORS[name]!.vary?.(model) }),
     answer: (sent, body) => sent.url.startsWith('https://u4.') ? suite.answer({ ...sent, url: other.known(sent.url) }, body) : answered(VENDORS[name]!, suite, sent, body),
   };
@@ -171,9 +241,9 @@ export const connectedVendor = (name: string): Suite => {
 
 /** Requests of every suite to one set of upstreams, all but the last of which are the vendor's. */
 export const vendor = (name: string): Suite => {
-  const { registration, upstream, vary, isGeneration = false } = VENDORS[name]!;
+  const { registration, upstream, vary, client, others = [text, images, audio, rerank, decision, search] } = VENDORS[name]!;
   const other = name === 'custom' ? 'azure' : 'custom';
-  const suites = [generation('openaiChatCompletions'), generation('anthropicMessages'), generation('geminiGenerateContent'), generation('openaiResponses'), ...isGeneration ? [] : [text, images, audio, rerank, decision, search]];
+  const suites = [generation('openaiChatCompletions'), generation('anthropicMessages'), generation('geminiGenerateContent'), generation('openaiResponses'), ...others];
   const owners = new Map<string, Suite>();
   const models: Model[] = [];
   for (const suite of suites) {
@@ -192,7 +262,11 @@ export const vendor = (name: string): Suite => {
       asked = oneOf(suites);
       return asked.before?.() ?? [];
     },
-    request: () => asked.request(),
+    request: () => {
+      const made = asked.request();
+      client?.(made);
+      return made;
+    },
     received: response => asked.received?.(response),
     answer: (sent, body) => answered(VENDORS[sent.url.startsWith('https://u4.') ? other : name]!, asked, sent, body),
     registrations: [registration, VENDORS[other]!.registration],

@@ -213,7 +213,7 @@ impl Check {
             repo: world.clone(),
         };
         let result = outcome(work(access).await);
-        self.alike(what, &result, &asked.result);
+        self.alike(what, &unworded(result), &unworded(asked.result));
         let own = std::mem::take(&mut *world.sent.lock().unwrap());
         self.alike(&format!("{what}, sent"), &json!(own), &json!(sent));
         let state = world.record.lock().unwrap().state.clone();
@@ -224,7 +224,7 @@ impl Check {
 }
 
 /// Without the wording of why a text is no JSON, which engines tell in their
-/// own way and vendors keep as the error of a probe.
+/// own way and vendors tell or keep as the error of a probe.
 fn unworded(state: Value) -> Value {
     match state {
         Value::String(text) if text.contains("JSON") || text.contains(" at line ") => "not JSON".into(),
@@ -316,6 +316,11 @@ async fn vertex() {
 #[tokio::test]
 async fn kimi_code() {
     replay(include_str!("kimi-code.generated.json")).await;
+}
+
+#[tokio::test]
+async fn chatgpt() {
+    replay(include_str!("chatgpt.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

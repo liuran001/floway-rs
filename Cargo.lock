@@ -876,6 +876,7 @@ dependencies = [
  "floway-http",
  "floway-platform",
  "floway-upstream-azure",
+ "floway-upstream-chatgpt",
  "floway-upstream-cloudflare",
  "floway-upstream-custom",
  "floway-upstream-kimi-code",
@@ -973,6 +974,7 @@ dependencies = [
  "floway-proxy",
  "floway-translate",
  "floway-upstream-azure",
+ "floway-upstream-chatgpt",
  "floway-upstream-cloudflare",
  "floway-upstream-custom",
  "floway-upstream-kimi-code",
@@ -1325,6 +1327,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-upstream-chatgpt"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-http",
+ "floway-json",
+ "floway-pricing",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "parking_lot",
+ "rand 0.10.5",
+ "serde_json",
+ "sha1 0.11.0",
+ "thiserror",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "floway-upstream-cloudflare"
 version = "0.1.0"
 dependencies = [
@@ -1407,7 +1430,6 @@ dependencies = [
  "floway-upstream-shared",
  "futures-util",
  "http",
- "parking_lot",
  "rand 0.10.5",
  "serde",
  "serde_json",
