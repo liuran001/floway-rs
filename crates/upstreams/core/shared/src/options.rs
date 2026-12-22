@@ -3,7 +3,8 @@
 //! to each upstream package, not here.
 
 use floway_json::string::{compare_code_units, length, trim};
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::ValidationError;
@@ -66,9 +67,156 @@ pub fn upstream_option_spec(id: &str) -> Option<UpstreamOptionSpec> {
 
 /// `UpstreamOptionOverrides`: a sparse layer. An absent key inherits; a
 /// present key pins the option, even to the inherited value.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct UpstreamOptionOverrides(pub Map<String, Value>);
+
+/// Reads a stored layer: an id of another version stays and says nothing, an
+/// option this version knows must hold one of its values.
+impl<'de> Deserialize<'de> for UpstreamOptionOverrides {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let entries = Map::deserialize(deserializer)?;
+        for (id, value) in &entries {
+            let reason = upstream_option_spec(id).and_then(|spec| describe_option_value_error(spec, value));
+            if let Some(reason) = reason {
+                return Err(D::Error::custom(format!("{id} {reason}")));
+            }
+        }
+        Ok(Self(entries))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VendorDialect {
+    #[default]
+    Standard,
+    Deepseek,
+    Qwen,
+    Mistral,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CachedTokensAccounting {
+    #[default]
+    Auto,
+    Exclusive,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InstructionRole {
+    #[default]
+    Preserve,
+    System,
+    Developer,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InlineSystem {
+    #[default]
+    Keep,
+    RewriteDisallowed,
+    RewriteAll,
+}
+
+/// Whether the upstream does it itself or Floway stands in for it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Support {
+    #[default]
+    Native,
+    Shim,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ResponsesCompaction {
+    #[default]
+    Native,
+    NativeDecrypt,
+    Shim,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ResponsesStore {
+    #[default]
+    Preserve,
+    ForceFalse,
+}
+
+/// `{ preset }` or `{ value }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PersistentEffort {
+    Preset(EffortPreset),
+    Value(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EffortPreset {
+    Off,
+    Default,
+    Highest,
+}
+
+impl Default for PersistentEffort {
+    fn default() -> Self {
+        Self::Preset(EffortPreset::Off)
+    }
+}
+
+/// `UpstreamOptionValues`: every option with its value, in the order the JSON
+/// has. An option missing from a stored row leaves the traffic alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpstreamOptionValues {
+    pub anthropic_messages_strip_billing_attribution: bool,
+    pub anthropic_messages_web_search: Support,
+    pub empty_tools_tool_choice_none: bool,
+    pub gemini_generate_content_url_context: Support,
+    pub gemini_generate_content_web_search: Support,
+    pub inline_system: InlineSystem,
+    pub instruction_role: InstructionRole,
+    pub openai_chat_completions_custom_tools: Support,
+    pub openai_responses_agent_messages: Support,
+    pub openai_responses_collaboration: Support,
+    pub openai_responses_compaction: ResponsesCompaction,
+    pub openai_responses_custom_tools: Support,
+    pub openai_responses_image_generation: Support,
+    pub openai_responses_null_unresolved_function_call_namespace: bool,
+    pub openai_responses_persistent_effort: PersistentEffort,
+    pub openai_responses_standalone_tool_output: Support,
+    pub openai_responses_store: ResponsesStore,
+    pub openai_responses_web_search: Support,
+    pub strip_prompt_cache_key: bool,
+    pub usage_cached_tokens_accounting: CachedTokensAccounting,
+    pub vendor_dialect: VendorDialect,
+}
+
+impl UpstreamOptionValues {
+    /// `resolveEffectiveOptions`, `self` being the upstream's defaults. The
+    /// order is the operator's layer for the upstream, then the layer of the
+    /// model, so a technical necessity of a model outlives an operator's
+    /// upstream-wide choice.
+    pub fn resolve<'l>(
+        &self,
+        layers: impl IntoIterator<Item = Option<&'l UpstreamOptionOverrides>>,
+    ) -> Result<Self, ValidationError> {
+        let mut values = serde_json::to_value(self).expect("options serialize");
+        let resolved = values.as_object_mut().expect("options are an object");
+        for (id, value) in layers.into_iter().flatten().flat_map(|layer| &layer.0) {
+            if resolved.contains_key(id) {
+                resolved.insert(id.clone(), value.clone());
+            }
+        }
+        serde_json::from_value(values).map_err(|error| ValidationError(format!("Invalid upstream options: {error}")))
+    }
+}
 
 /// `describeOptionValueError`: why `value` violates `spec`, if it does.
 pub fn describe_option_value_error(spec: UpstreamOptionSpec, value: &Value) -> Option<String> {

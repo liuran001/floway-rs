@@ -87,7 +87,19 @@ const upstream = (id: string, over: Record<string, unknown> = {}) => ({
   hue: 0,
   ...over,
 });
-const upstreamModel = (id: string, over: Record<string, unknown> = {}) => ({ id, upstreamModelId: `raw-${id}`, kind: 'generation', endpoints: { openaiResponses: {} }, limits: {}, options: {}, ...over });
+const OPTIONS = {
+  ...Object.fromEntries(['anthropicMessagesStripBillingAttribution', 'emptyToolsToolChoiceNone', 'openaiResponsesNullUnresolvedFunctionCallNamespace', 'stripPromptCacheKey'].map(id => [id, false])),
+  ...Object.fromEntries([
+    'anthropicMessagesWebSearch', 'geminiGenerateContentUrlContext', 'geminiGenerateContentWebSearch', 'openaiChatCompletionsCustomTools', 'openaiResponsesAgentMessages',
+    'openaiResponsesCollaboration', 'openaiResponsesCompaction', 'openaiResponsesCustomTools', 'openaiResponsesImageGeneration', 'openaiResponsesStandaloneToolOutput', 'openaiResponsesWebSearch',
+  ].map(id => [id, 'shim'])),
+  inlineSystem: 'keep', instructionRole: 'preserve', openaiResponsesPersistentEffort: { preset: 'off' }, openaiResponsesStore: 'preserve', usageCachedTokensAccounting: 'auto', vendorDialect: 'standard',
+};
+const ENDPOINTS: Record<string, string> = { generation: 'openaiResponses', embedding: 'openaiEmbeddings', rerank: 'rerank', transcription: 'openaiAudioTranscriptions', decision: 'decision' };
+const upstreamModel = (id: string, over: Record<string, unknown> = {}) => ({
+  id, upstreamModelId: `raw-${id}`, kind: 'generation', endpoints: { openaiResponses: {} }, limits: {}, opaqueBlobCompatibilityScope: { bindToUpstream: false }, options: OPTIONS, ...over,
+});
+const manualRow = (upstreamModelId: string, kind: string, over: Record<string, unknown> = {}) => ({ upstreamModelId, kind, endpoints: { [ENDPOINTS[kind]!]: {} }, ...over });
 const auto = (id: string, over: Record<string, unknown> = {}) => ({ source: 'auto', model: upstreamModel(id, over) });
 const manual = (id: string, over: Record<string, unknown> = {}) => ({ source: 'manual', model: upstreamModel(id, over) });
 const fresh = (models: unknown[], revision = 1) => ({ models, cacheAction: { kind: 'set-fresh', revision, fetchedAt: START } });
@@ -672,7 +684,7 @@ export const scenarios: Scenario[] = [
       { call: 'upstreams.insert', args: [{ upstream: upstream('u0', { sortOrder: 0, createdAt: '2026-01-02T00:00:00.000Z', optionOverrides: { stripPromptCacheKey: true, instructionRole: 'system' }, disabledPublicModelIds: [' m1 ', 'm1', 'm2', ''], proxyFallbackList: [{ id: 'p1', colos: ['hkg', 'HKG '] }, { id: 'p1' }, { id: 'direct_fetch', colos: [] }], modelPrefix: both }) }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('ua', { sortOrder: 0, createdAt: '2026-01-02T00:00:00.000Z', config: null, modelPrefix: { prefix: 'x/', addressable: ['prefixed'], listed: [] } }) }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('uc', { sortOrder: -5, modelPrefix: { prefix: 'y/', addressable: ['unprefixed'], listed: ['unprefixed'] } }) }] },
-      { call: 'upstreams.insertAtEnd', args: [{ upstream: upstream('u1', { name: 'dup' }), manualModels: [{ upstreamModelId: 'm', kind: 'generation' }], modelsWrite: fresh([auto('dup')]) }] },
+      { call: 'upstreams.insertAtEnd', args: [{ upstream: upstream('u1', { name: 'dup' }), manualModels: [manualRow('m', 'generation')], modelsWrite: fresh([auto('dup')]) }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('bad', { modelPrefix: { prefix: 'nope', addressable: ['prefixed'], listed: [] } }) }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('bad', { optionOverrides: { bogus: 1 } }) }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('bad', { hue: 360 }) }] },
@@ -703,7 +715,7 @@ export const scenarios: Scenario[] = [
         call: 'upstreams.insert',
         args: [{
           upstream: upstream('u1', { state: { a: 1 }, disabledPublicModelIds: ['m2'] }),
-          manualModels: [{ upstreamModelId: 'x', kind: 'generation', endpoints: { b: {}, a: {} } }, { upstreamModelId: 'y', publicModelId: ' why ', kind: 'embedding' }],
+          manualModels: [manualRow('x', 'generation', { endpoints: { openaiResponses: {}, anthropicMessages: {} } }), manualRow('y', 'embedding', { publicModelId: ' why ' })],
           modelsWrite: fresh([auto('m1'), auto('m1', { upstreamModelId: 'second' }), auto(''), manual('m2'), auto('m1', { kind: 'embedding' })], 3),
         }],
       },
@@ -718,7 +730,7 @@ export const scenarios: Scenario[] = [
       { call: '$replaceUpstream', args: ['u1', { name: 'rolled back' }, { modelsWrite: fresh([auto('m1', { display_name: 'New' })]) }] },
       { call: '$sql', args: ['DROP TRIGGER no_model_update'] },
       { call: 'upstreams.getById', args: ['u1'] },
-      { call: '$replaceUpstream', args: ['u1', {}, { modelsWrite: fresh([manual('m1'), auto('m2', { upstreamModelId: 'z' }), auto('m3', { limits: { b: 1, a: 2.5 } })], 5) }] },
+      { call: '$replaceUpstream', args: ['u1', {}, { modelsWrite: fresh([manual('m1'), auto('m2', { upstreamModelId: 'z' }), auto('m3', { limits: { max_prompt_tokens: 1, max_output_tokens: 2.5 } })], 5) }] },
       { call: 'upstreamModels.listByUpstream', args: ['u1'] },
       // A concurrent state write survives unless this replace changes the state.
       { call: '$sql', args: ["UPDATE upstreams SET state_json = '{\"rotated\":true}'"] },
@@ -733,7 +745,7 @@ export const scenarios: Scenario[] = [
       { call: '$replaceUpstream', args: ['u1', { kind: 'custom', enabled: false, sortOrder: 4, hue: 12, usageRefreshIntervalMinutes: 5, config: { q: 1 }, optionOverrides: { vendorDialect: 'qwen' }, proxyFallbackList: [{ id: ' p ' }], modelPrefix: both }] },
       { call: '$replaceUpstream', args: ['u1', {}, { modelsWrite: { cacheAction: { kind: 'mark-stale' } } }] },
       { call: 'upstreams.recordModelsRefreshFailure', args: [{ id: 'u1', version: { $version: 'u1' }, error: { message: 'x', at: START } }] },
-      { call: '$replaceUpstream', args: ['u1', {}, { modelsWrite: { cacheAction: { kind: 'clear-cache' } }, manualModels: [{ upstreamModelId: 'n', kind: 'rerank' }] }] },
+      { call: '$replaceUpstream', args: ['u1', {}, { modelsWrite: { cacheAction: { kind: 'clear-cache' } }, manualModels: [manualRow('n', 'rerank')] }] },
       { call: '$replaceUpstream', args: ['u1', { modelPrefix: { ...both, addressable: ['unprefixed'] } }] },
       { call: 'upstreamModels.listByUpstream', args: ['u1'] },
       { call: '$replaceUpstream', args: ['u1', {}, { modelsWrite: { models: [], cacheAction: { kind: 'preserve' } }, manualModels: [] }] },
@@ -814,7 +826,7 @@ export const scenarios: Scenario[] = [
     name: 'upstreamModels: resolve, catalog, counts',
     steps: [
       { call: 'upstreams.insert', args: [{ upstream: upstream('bare', { sortOrder: 2 }), modelsWrite: fresh([auto('gpt'), auto('or/gpt'), auto('emb', { kind: 'embedding' }), auto('gpt', { kind: 'embedding' })]) }] },
-      { call: 'upstreams.insert', args: [{ upstream: upstream('both', { sortOrder: 1, modelPrefix: both, disabledPublicModelIds: ['off'] }), manualModels: [{ upstreamModelId: 'gpt', kind: 'generation' }, { upstreamModelId: 'a', kind: 'rerank' }], modelsWrite: fresh([manual('gpt'), auto('off'), auto('x/y'), auto('or/gpt')]) }] },
+      { call: 'upstreams.insert', args: [{ upstream: upstream('both', { sortOrder: 1, modelPrefix: both, disabledPublicModelIds: ['off'] }), manualModels: [manualRow('gpt', 'generation'), manualRow('a', 'rerank')], modelsWrite: fresh([manual('gpt'), auto('off'), auto('x/y'), auto('or/gpt')]) }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('pre', { sortOrder: 0, modelPrefix: { prefix: 'or/x/', addressable: ['prefixed'], listed: ['prefixed'] } }), modelsWrite: fresh([auto('y'), auto('gpt')]) }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('unp', { sortOrder: 3, modelPrefix: { prefix: 'or/', addressable: ['unprefixed'], listed: [] } }), modelsWrite: fresh([auto('gpt'), auto('z', { kind: 'rerank' }), auto('z')]) }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('off', { sortOrder: -1, enabled: false }), modelsWrite: fresh([auto('gpt')]) }] },
@@ -869,7 +881,7 @@ export const scenarios: Scenario[] = [
   {
     name: 'upstreams: orderings the rows alone do not give',
     steps: [
-      { call: 'upstreams.insert', args: [{ upstream: upstream('u1', { sortOrder: 1, modelPrefix: both }), manualModels: [{ upstreamModelId: 'x', kind: 'rerank' }, { upstreamModelId: 'a', kind: 'generation' }], modelsWrite: { models: [auto('p', { kind: 'rerank' }), auto('or/p', { kind: 'rerank' }), auto('or/p', { kind: 'embedding' }), auto('p', { kind: 'embedding' }), auto('q', { kind: 'embedding' })], cacheAction: { kind: 'preserve' } } }] },
+      { call: 'upstreams.insert', args: [{ upstream: upstream('u1', { sortOrder: 1, modelPrefix: both }), manualModels: [manualRow('x', 'rerank'), manualRow('a', 'generation')], modelsWrite: { models: [auto('p', { kind: 'rerank' }), auto('or/p', { kind: 'rerank' }), auto('or/p', { kind: 'embedding' }), auto('p', { kind: 'embedding' }), auto('q', { kind: 'embedding' })], cacheAction: { kind: 'preserve' } } }] },
       { call: 'upstreams.insert', args: [{ upstream: upstream('u2', { sortOrder: 2 }), modelsWrite: fresh([auto('a', { kind: 'rerank' }), auto('b', { kind: 'embedding' })]) }] },
       { call: 'upstreamModels.resolve', args: [{ modelIds: ['or/p'], upstreamIds: ['u1'] }] },
       { call: 'upstreamModels.resolve', args: [{ modelIds: ['or/p'], upstreamIds: null }] },

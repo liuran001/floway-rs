@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use floway_json::string::compare_code_units;
 use floway_upstream_shared::endpoints::ModelKind;
-use floway_upstream_shared::model::{UpstreamModel, UpstreamModelConfig};
+use floway_upstream_shared::model::UpstreamModel;
+use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::model_prefix::{AddressableForm, MODEL_PREFIX_MAX_LENGTH};
 use rusqlite::{Row, params, params_from_iter};
 use serde::Serialize;
 
 use super::json::canonical_json;
-use super::records::{UPSTREAM_COLUMNS, decode_json, read_hue, read_kind, read_model_prefix, to_upstream_record};
+use super::records::{UPSTREAM_COLUMNS, decode_model_json, read_hue, read_kind, read_model_prefix, to_upstream_record};
 use super::types::*;
 use crate::ctx::Ctx;
 
@@ -21,11 +22,11 @@ fn encode<T: Serialize + ?Sized>(value: &T) -> String {
 }
 
 fn decode_model(raw: &str, upstream_id: &str) -> anyhow::Result<UpstreamModel> {
-    decode_json(raw, "model JSON", upstream_id).map(UpstreamModel)
+    decode_model_json(raw, "model JSON", upstream_id)
 }
 
 fn decode_manual_model(raw: &str, upstream_id: &str) -> anyhow::Result<UpstreamModelConfig> {
-    decode_json(raw, "manual model JSON", upstream_id).map(UpstreamModelConfig)
+    decode_model_json(raw, "manual model JSON", upstream_id)
 }
 
 /// `dedupeModelsForStorage`: the first entry of each (id, kind); entries
@@ -34,7 +35,7 @@ fn dedupe_models(entries: &[UpstreamModelEntry]) -> Vec<&UpstreamModelEntry> {
     let mut seen = HashSet::new();
     entries
         .iter()
-        .filter(|entry| !entry.model.id().is_empty() && seen.insert((entry.model.id(), entry.model.kind())))
+        .filter(|entry| !entry.model.id.is_empty() && seen.insert((&entry.model.id, entry.model.kind)))
         .collect()
 }
 
@@ -50,8 +51,8 @@ pub(super) fn replace_models(ctx: &Ctx<'_>, upstream_id: &str, models: &[Upstrea
     let keys: Vec<_> = models
         .iter()
         .map(|entry| Key {
-            m: entry.model.id(),
-            k: entry.model.kind(),
+            m: &entry.model.id,
+            k: entry.model.kind.as_str(),
         })
         .collect();
     ctx.run(
@@ -85,11 +86,11 @@ pub(super) fn replace_models(ctx: &Ctx<'_>, upstream_id: &str, models: &[Upstrea
                 OR upstream_models.model_json != excluded.model_json",
             params![
                 upstream_id,
-                model.id(),
-                model.upstream_model_id(),
-                model.kind(),
+                model.id,
+                model.upstream_model_id,
+                model.kind.as_str(),
                 source.as_str(),
-                canonical_json(&model.0),
+                canonical_json(&serde_json::to_value(model)?),
             ],
         )?;
     }
@@ -349,8 +350,8 @@ impl UpstreamModels<'_> {
         )?;
         for (_, models) in &mut models_by_upstream {
             let mut ids = HashSet::new();
-            if !models.iter().all(|model| ids.insert(model.id())) {
-                models.sort_by(|a, b| compare_code_units(a.kind(), b.kind()));
+            if !models.iter().all(|model| ids.insert(model.id.as_str())) {
+                models.sort_by(|a, b| compare_code_units(a.kind.as_str(), b.kind.as_str()));
             }
         }
         Ok(UpstreamCatalog {

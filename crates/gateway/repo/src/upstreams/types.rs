@@ -2,7 +2,8 @@
 
 use std::ops::Deref;
 
-use floway_upstream_shared::model::{UpstreamModel, UpstreamModelConfig};
+use floway_upstream_shared::model::UpstreamModel;
+use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::model_prefix::{AddressableForm, ModelPrefixConfig};
 use floway_upstream_shared::record::UpstreamRecord;
 use serde::{Deserialize, Serialize};

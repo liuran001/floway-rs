@@ -7,7 +7,7 @@ use floway_upstream_shared::disabled_public_models::{
 };
 use floway_upstream_shared::hue::normalize_upstream_hue;
 use floway_upstream_shared::metrics::normalize_upstream_metric_identity;
-use floway_upstream_shared::model::UpstreamModelConfig;
+use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::model_prefix::normalize_model_prefix;
 use floway_upstream_shared::options::{
     UPSTREAM_OPTION_SPECS, UpstreamOptionSpec, normalize_option_overrides, parse_option_overrides_wire,
@@ -87,11 +87,10 @@ fn model_prefixes() {
 #[test]
 fn public_model_ids() {
     for case in cases("publicModelId") {
-        assert_eq!(
-            UpstreamModelConfig(case[0].clone()).public_model_id(),
-            case[1],
-            "{case}"
-        );
+        let mut row = case[0].clone();
+        row["kind"] = json!("generation");
+        let row: UpstreamModelConfig = serde_json::from_value(row).unwrap();
+        assert_eq!(row.public_model_id(), case[1], "{case}");
     }
 }
 

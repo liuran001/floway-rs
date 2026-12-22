@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 floway-json.workspace = true
+floway-pricing.workspace = true
+floway-protocols.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

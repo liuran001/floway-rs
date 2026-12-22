@@ -13,7 +13,7 @@ use floway_upstream_shared::disabled_public_models::{
     normalize_disabled_public_model_ids, normalize_disabled_public_model_ids_json,
 };
 use floway_upstream_shared::hue::normalize_upstream_hue;
-use floway_upstream_shared::model::UpstreamModelConfig;
+use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::model_prefix::{AddressableForm, ModelPrefixConfig};
 use floway_upstream_shared::options::{UpstreamOptionOverrides, normalize_option_overrides};
 use floway_upstream_shared::proxy_fallback_list::{ProxyFallbackEntry, normalize_proxy_fallback_list};
@@ -74,6 +74,12 @@ pub(super) fn decode_json(raw: &str, what: &str, id: &str) -> anyhow::Result<Val
 
 fn decode_typed<T: DeserializeOwned>(raw: &str, what: &str, id: &str) -> anyhow::Result<T> {
     serde_json::from_str(raw).with_context(|| format!("Malformed upstream {what} for {id}"))
+}
+
+/// A model row, its numbers as JavaScript reads them.
+pub(super) fn decode_model_json<T: DeserializeOwned>(raw: &str, what: &str, id: &str) -> anyhow::Result<T> {
+    let value = decode_json(raw, what, id)?;
+    serde_json::from_value(value).with_context(|| format!("Malformed upstream {what} for {id}"))
 }
 
 /// `parseUpstreamKind`.
@@ -294,10 +300,10 @@ fn replace_manual_models(ctx: &Ctx<'_>, upstream_id: &str, models: &[UpstreamMod
             params![
                 upstream_id,
                 position,
-                model.upstream_model_id(),
+                model.upstream_model_id,
                 model.public_model_id(),
-                model.kind(),
-                canonical_json(&model.0),
+                model.kind.as_str(),
+                canonical_json(&serde_json::to_value(model)?),
             ],
         )?;
     }

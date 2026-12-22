@@ -330,14 +330,15 @@ pub fn parse_selector_key(key: &str) -> Result<PricingSelector, PricingError> {
 }
 
 /// One pricing entry as authored: an optional selector and its rates.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PricingEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selector: Option<Value>,
     pub rates: PriceVector,
 }
 
 /// Per-model pricing as flat entries; `{ rates }` is the unique base entry.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ModelPricing {
     pub entries: Vec<PricingEntry>,
 }

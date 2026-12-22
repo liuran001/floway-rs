@@ -944,6 +944,8 @@ name = "floway-upstream-shared"
 version = "0.1.0"
 dependencies = [
  "floway-json",
+ "floway-pricing",
+ "floway-protocols",
  "serde",
  "serde_json",
  "thiserror",

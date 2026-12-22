@@ -5,11 +5,14 @@ pub mod disabled_public_models;
 pub mod endpoints;
 pub mod error;
 pub mod hue;
+mod js_number;
 pub mod metrics;
 pub mod model;
+pub mod model_config;
 pub mod model_prefix;
 pub mod options;
 pub mod proxy_fallback_list;
 pub mod record;
+pub mod url;
 
 pub use error::ValidationError;
