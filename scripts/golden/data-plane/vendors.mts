@@ -7,6 +7,7 @@ import { chance, chunked, many, oneOf, some, type Answer, type Model, type Sent,
 import { images } from './images.mts';
 import { search } from './search.mts';
 import { text } from './text.mts';
+import { accountAnswer as kimiAccountAnswer, state as kimiState } from '../upstreams/kimi-code.mts';
 import { accountAnswer } from '../upstreams/ollama.mts';
 import { credentials, tokenAnswer } from '../upstreams/vertex.mts';
 
@@ -20,6 +21,8 @@ export interface Vendor {
   known: (url: string) => string;
   /** What is not as usual about a model of the vendor's. */
   vary?: (model: Model) => object;
+  /** Whether it serves nothing but generation. */
+  isGeneration?: boolean;
   /** What the vendor sends instead of the answer that a suite made. */
   reshaped?: (url: string, answer: Answer) => Answer;
   /** Answers to what the vendor asks on its own. */
@@ -130,7 +133,22 @@ const vertex: Vendor = {
   reshaped: (_, answer) => chance(10) ? { status: 401, headers: [['content-type', 'application/json'], ['x-request-id', 'r']], chunks: chunked('{"error":{"code":401,"message":"Request had invalid authentication credentials.","status":"UNAUTHENTICATED"}}') } : answer,
 };
 
-const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex };
+const KIMI = ['openaiChatCompletions', 'openaiResponses', 'anthropicMessages'];
+const kimiCode: Vendor = {
+  registration: (await ts('../upstreams/kimi-code/runtime/src/index.ts')).kimiCodeUpstreamRegistration,
+  upstream: id => ({ config: { region: oneOf(['china', 'overseas']), apiKey: chance(80) ? `key-${id}` : ` key-${id}\n` }, state: kimiState() }),
+  known: url => url,
+  vary: ({ id, endpoints }) => {
+    const served = Object.entries(endpoints as object).filter(([key]) => KIMI.includes(key));
+    const lanes = { standardModelId: id, fastModelId: `${id}-highspeed` };
+    const upstreamData = oneOf<object>([lanes, lanes, { standardModelId: id }, { fastModelId: lanes.fastModelId }]);
+    return { upstreamData, endpoints: served.length > 0 ? Object.fromEntries(served) : { [oneOf(KIMI)]: {} } };
+  },
+  isGeneration: true,
+  aside: kimiAccountAnswer,
+};
+
+const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode };
 /** What the upstream of a vendor answers, by the suite that asked. */
 const answered = (vendor: Vendor, suite: Suite, sent: Parameters<Suite['answer']>[0], body: Any) => {
   const aside = vendor.aside?.(sent);
@@ -153,9 +171,9 @@ export const connectedVendor = (name: string): Suite => {
 
 /** Requests of every suite to one set of upstreams, all but the last of which are the vendor's. */
 export const vendor = (name: string): Suite => {
-  const { registration, upstream, vary } = VENDORS[name]!;
+  const { registration, upstream, vary, isGeneration = false } = VENDORS[name]!;
   const other = name === 'custom' ? 'azure' : 'custom';
-  const suites = [generation('openaiChatCompletions'), generation('anthropicMessages'), generation('geminiGenerateContent'), generation('openaiResponses'), text, images, audio, rerank, decision, search];
+  const suites = [generation('openaiChatCompletions'), generation('anthropicMessages'), generation('geminiGenerateContent'), generation('openaiResponses'), ...isGeneration ? [] : [text, images, audio, rerank, decision, search]];
   const owners = new Map<string, Suite>();
   const models: Model[] = [];
   for (const suite of suites) {

@@ -80,7 +80,7 @@ pub async fn send_http(
     let request = FetchRequest {
         url,
         method: method.to_owned(),
-        headers: headers.to_wire(),
+        headers: headers.to_request(),
         body,
     };
     let dial_started_at = Some(Instant::now());

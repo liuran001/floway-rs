@@ -5,11 +5,12 @@
 //! <https://github.com/ollama/ollama/blob/eab97e9f92b9a25c2d52d2cc6c1b1c99bd9fae21/docs/api/cloud-usage.mdx>
 //! <https://github.com/ollama/ollama/blob/eab97e9f92b9a25c2d52d2cc6c1b1c99bd9fae21/docs/api/balance.mdx>
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Result;
 use floway_http::Fetcher;
+use floway_upstream_runtime::probes::RunningProbes;
 use floway_upstream_runtime::registry::{UpstreamAccess, is_usage_refresh_due};
 use floway_upstream_runtime::services::{UpstreamRuntimeRepo, UpstreamServices, record_upstream_metrics};
 use floway_upstream_shared::record::{UpstreamRecord, UpstreamSnapshot};
@@ -43,20 +44,7 @@ pub struct Probes {
     /// The upstreams whose accounts could not be read lately. The state has no
     /// place for that, and requests must not ask again each.
     account_failures: Mutex<HashMap<String, Failure>>,
-    /// The upstreams, by id and version, that requests are having read. TS lets
-    /// requests that end meanwhile ask once more.
-    running: Mutex<HashSet<(String, i64)>>,
-}
-
-struct Running<'p> {
-    probes: &'p Probes,
-    upstream: (String, i64),
-}
-
-impl Drop for Running<'_> {
-    fn drop(&mut self) {
-        self.probes.running.lock().remove(&self.upstream);
-    }
+    running: RunningProbes,
 }
 
 /// `resolvePersistVersion`: the version of the stored upstream that a reading
@@ -254,13 +242,8 @@ impl Probes {
         config: &OllamaUpstreamConfig,
         services: &UpstreamServices,
     ) -> Result<()> {
-        let running = (upstream.id.clone(), upstream.version);
-        if !self.running.lock().insert(running.clone()) {
+        let Some(_running) = self.running.start(upstream, "account") else {
             return Ok(());
-        }
-        let _running = Running {
-            probes: self,
-            upstream: running,
         };
         let repo = &*services.repo;
         let id = upstream.id.as_str();

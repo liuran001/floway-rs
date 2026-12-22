@@ -22,7 +22,7 @@ pub use lazy_text::{
     ExternalBlobEncoding, ExternalBlobRef, InlineDataUrlMatch, LazyText, LazyTextChunk, Text,
     match_inline_data_url_prefix,
 };
-pub use number::{is_raw_token, js_number, js_number_string, normalize_as_js_numbers, read_finite};
+pub use number::{is_raw_token, js_number, js_number_string, normalize_as_js_numbers, read_finite, to_number};
 pub use object::{is_array_index, normalize_js_key_order};
 pub use parse::{ParseError, parse};
 pub use partial::parse_partial;

@@ -119,6 +119,15 @@ impl HttpHeaders {
             .collect()
     }
 
+    /// [`HttpHeaders::to_wire`] of a request. As a `Headers` object does, it
+    /// drops the blanks around values, such as those of a pasted key.
+    /// <https://fetch.spec.whatwg.org/#concept-header-value-normalize>
+    pub fn to_request(&self) -> Vec<(String, String)> {
+        let blanks = [' ', '\t', '\r', '\n'];
+        let line = |entry: &HeaderEntry| (entry.name.clone(), entry.value.trim_matches(blanks).to_owned());
+        self.0.iter().map(line).collect()
+    }
+
     /// `headersFromWebHeaders`: a response's headers as iterating a `Headers`
     /// object lists them, by name with repeated ones joined, and the cookies
     /// as separate lines behind them.

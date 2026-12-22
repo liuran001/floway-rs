@@ -17,6 +17,7 @@ floway-protocols.workspace = true
 floway-translate.workspace = true
 floway-upstream-shared.workspace = true
 futures-util.workspace = true
+parking_lot.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true

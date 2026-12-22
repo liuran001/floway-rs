@@ -149,7 +149,7 @@ impl Script {
 }
 
 /// What vendors ask of accounts besides requests of clients.
-const ASIDE: [&str; 3] = ["/api/usage", "/api/balance", "/api/me"];
+const ASIDE: [&str; 5] = ["/api/usage", "/api/balance", "/api/me", "/v1/usages", "/v1/me"];
 
 /// Whether the request goes to the web, not to an upstream, or is beside
 /// those of clients.
@@ -617,6 +617,7 @@ pub fn vendors() -> Vec<Arc<dyn Upstream>> {
         Arc::new(floway_upstream_azure::AzureUpstream::default()),
         Arc::new(floway_upstream_cloudflare::CloudflareUpstream::default()),
         Arc::new(floway_upstream_custom::CustomUpstream::default()),
+        Arc::new(floway_upstream_kimi_code::KimiCodeUpstream::default()),
         Arc::new(floway_upstream_ollama::OllamaUpstream::default()),
         Arc::new(floway_upstream_vertex::VertexUpstream::default()),
     ]

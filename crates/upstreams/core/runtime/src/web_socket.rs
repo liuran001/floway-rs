@@ -190,7 +190,7 @@ impl WebSocketSlot {
             }
         }
         self.drop_active("switching outbound websocket", |_| true);
-        let connection = Arc::new(dialer.connect(url.to_owned(), headers.to_wire()).await?);
+        let connection = Arc::new(dialer.connect(url.to_owned(), headers.to_request()).await?);
         if self.lock().is_closed {
             connection.close(CLOSE_NORMAL, "inbound websocket closed during dial");
             return Err(closed());

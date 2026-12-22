@@ -217,9 +217,22 @@ impl Check {
         let own = std::mem::take(&mut *world.sent.lock().unwrap());
         self.alike(&format!("{what}, sent"), &json!(own), &json!(sent));
         let state = world.record.lock().unwrap().state.clone();
-        self.alike(&format!("{what}, state"), &state, &asked.state);
+        self.alike(&format!("{what}, state"), &unworded(state), &unworded(asked.state));
         let metrics = std::mem::take(&mut *world.metrics.lock().unwrap());
         self.alike(&format!("{what}, metrics"), &json!(metrics), &json!(asked.metrics));
+    }
+}
+
+/// Without the wording of why a text is no JSON, which engines tell in their
+/// own way and vendors keep as the error of a probe.
+fn unworded(state: Value) -> Value {
+    match state {
+        Value::String(text) if text.contains("JSON") || text.contains(" at line ") => "not JSON".into(),
+        Value::Object(fields) => {
+            let fields = fields.into_iter().map(|(name, value)| (name, unworded(value)));
+            Value::Object(fields.collect())
+        }
+        other => other,
     }
 }
 
@@ -298,6 +311,11 @@ async fn ollama() {
 #[tokio::test]
 async fn vertex() {
     replay(include_str!("vertex.generated.json")).await;
+}
+
+#[tokio::test]
+async fn kimi_code() {
+    replay(include_str!("kimi-code.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

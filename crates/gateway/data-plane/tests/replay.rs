@@ -449,6 +449,7 @@ fn settled_value(value: &mut Value, varies: Varies) {
             // A body that a client or an upstream was sent.
             if (text.starts_with("eyJ") || text.starts_with("LS"))
                 && let Some(body) = floway_json::decode_canonical_base64(text)
+                && (body.starts_with(b"{") || body.windows(2).any(|part| part == b"\r\n"))
             {
                 *text = settled(&String::from_utf8_lossy(&body));
                 return;
@@ -1013,6 +1014,11 @@ async fn ollama_upstreams_serve_alike() {
 #[tokio::test]
 async fn vertex_upstreams_serve_alike() {
     replay(include_str!("vertex.generated.json")).await;
+}
+
+#[tokio::test]
+async fn kimi_code_upstreams_serve_alike() {
+    replay(include_str!("kimi-code.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.
