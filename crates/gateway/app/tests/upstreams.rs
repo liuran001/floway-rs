@@ -279,6 +279,11 @@ async fn azure() {
     replay(include_str!("azure.generated.json")).await;
 }
 
+#[tokio::test]
+async fn cloudflare() {
+    replay(include_str!("cloudflare.generated.json")).await;
+}
+
 /// Vectors of another seed or size, for a check by hand.
 #[tokio::test]
 async fn others() {

@@ -985,6 +985,11 @@ async fn azure_upstreams_serve_web_sockets_alike() {
     replay(include_str!("azure-websocket.generated.json")).await;
 }
 
+#[tokio::test]
+async fn cloudflare_upstreams_serve_alike() {
+    replay(include_str!("cloudflare.generated.json")).await;
+}
+
 /// Vectors of another seed or size, for a check by hand.
 #[tokio::test]
 async fn other_vectors_are_served_alike() {

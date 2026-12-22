@@ -3,7 +3,7 @@
 import { ts } from '../translate/setup.mts';
 import { connected, generation } from './chat.mts';
 import { audio, decision, rerank } from './dialects.mts';
-import { chance, many, oneOf, some, type Model, type Suite } from './harness.mts';
+import { chance, chunked, many, oneOf, some, type Answer, type Model, type Suite } from './harness.mts';
 import { images } from './images.mts';
 import { search } from './search.mts';
 import { text } from './text.mts';
@@ -16,7 +16,11 @@ export interface Vendor {
   upstream: (id: string) => { config: unknown; [more: string]: unknown };
   /** The address of a request as suites know it, which tell operations by its end. */
   known: (url: string) => string;
+  /** What the vendor sends instead of the answer that a suite made. */
+  reshaped?: (url: string, answer: Answer) => Answer;
 }
+
+const textOf = ({ chunks = [] }: Answer) => Buffer.concat(chunks.map(chunk => Buffer.from(chunk, 'base64'))).toString();
 
 const RULES = [
   { key: 'x-thing', value: null }, { key: 'User-Agent', value: null }, { key: 'x-thing', value: 'own' }, { key: 'x-other', value: ' caf\u00e9\t' }, { key: 'anthropic-version', value: '2020-01-01' },
@@ -59,23 +63,70 @@ const azure: Vendor = {
   known: url => url.replace(/\?api-version=.*$/, ''),
 };
 
-const VENDORS: Record<string, Vendor> = { custom, azure };
+/** The events of a stream, each by its line. */
+const respelled = (text: string, respell: (event: Any) => void) => text.split('\n').map(line => {
+  if (!line.startsWith('data:') || !line.includes('{')) return line;
+  try {
+    const event = JSON.parse(line.slice(5));
+    respell(event);
+    return `data: ${JSON.stringify(event)}`;
+  } catch { return line; }
+}).join('\n');
+const cloudflare: Vendor = {
+  registration: (await ts('../upstreams/cloudflare/runtime/src/index.ts')).cloudflareUpstreamRegistration,
+  upstream: id => ({ config: { accountId: oneOf([id, ` ${id}_A-1 `]), apiKey: `key-${id}` } }),
+  known: url => url.replace(/\/client\/v4\/accounts\/[^/]*\/ai/, '').replace(/\/run\/.*$/, '/audio/transcriptions'),
+  reshaped: (url, answer) => {
+    if ((answer.status ?? 200) !== 200 || answer.chunks === undefined) return answer;
+    const text = textOf(answer);
+    if (url.endsWith('/chat/completions')) {
+      let count = 0;
+      return { ...answer, chunks: chunked(respelled(text, event => {
+        if (chance(70) && Array.isArray(event.choices)) event.usage = chance(10) ? null : { prompt_tokens: 3, completion_tokens: ++count, total_tokens: 3 + count };
+        for (const { delta } of event.choices ?? []) {
+          for (const field of ['content', 'reasoning_content', 'reasoning']) if (delta?.[field] !== undefined && chance(30)) delta[field] = oneOf<unknown>([1, 2.5, true, -0, 1e21, delta[field]]);
+        }
+      })) };
+    }
+    if (url.endsWith('/responses') && chance(85)) {
+      const last = text.split('\n').filter(line => line.startsWith('data:') && line.includes('"response":')).at(-1);
+      if (last === undefined) return answer;
+      let whole: string;
+      try { whole = JSON.stringify(JSON.parse(last.slice(5)).response); } catch { return answer; }
+      const type = oneOf(['application/json', 'application/json; charset=utf-8', 'text/plain', '']);
+      return { ...answer, headers: [...type === '' ? [] : [['content-type', type]] as [string, string][], ...(answer.headers ?? []).filter(([name]) => name !== 'content-type')], chunks: chunked(whole) };
+    }
+    if (url.includes('/run/') && chance(70)) {
+      let result: unknown;
+      try { result = JSON.parse(text); } catch { return answer; }
+      return { ...answer, chunks: chunked(JSON.stringify({ result: chance(90) ? result : oneOf<unknown>([null, 'text', { text: 5 }, []]), success: true, errors: [], messages: [] })) };
+    }
+    return answer;
+  },
+};
+
+const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare };
+/** What the upstream of a vendor answers, by the suite that asked. */
+const answered = (vendor: Vendor, suite: Suite, sent: Parameters<Suite['answer']>[0], body: Any) => {
+  const answer = suite.answer({ ...sent, url: vendor.known(sent.url) }, body);
+  return vendor.reshaped?.(sent.url, answer) ?? answer;
+};
 
 /** Messages on a client's WebSocket to the same upstreams. */
 export const connectedVendor = (name: string): Suite => {
   const { upstream, registrations } = vendor(name);
   const suite = connected();
-  const known = (url: string) => VENDORS[name === 'custom' ? 'azure' : 'custom']!.known(VENDORS[name]!.known(url));
+  const other = VENDORS[name === 'custom' ? 'azure' : 'custom']!;
   return {
     ...suite, registrations: registrations!, upstream: upstream!,
     vary: model => ({ options: {}, ...suite.vary?.(model) }),
-    answer: (sent, body) => suite.answer({ ...sent, url: known(sent.url) }, body),
+    answer: (sent, body) => sent.url.startsWith('https://u4.') ? suite.answer({ ...sent, url: other.known(sent.url) }, body) : answered(VENDORS[name]!, suite, sent, body),
   };
 };
 
 /** Requests of every suite to one set of upstreams, all but the last of which are the vendor's. */
 export const vendor = (name: string): Suite => {
-  const { registration, upstream, known } = VENDORS[name]!;
+  const { registration, upstream } = VENDORS[name]!;
   const other = name === 'custom' ? 'azure' : 'custom';
   const suites = [generation('openaiChatCompletions'), generation('anthropicMessages'), generation('geminiGenerateContent'), generation('openaiResponses'), text, images, audio, rerank, decision, search];
   const owners = new Map<string, Suite>();
@@ -98,7 +149,7 @@ export const vendor = (name: string): Suite => {
     },
     request: () => asked.request(),
     received: response => asked.received?.(response),
-    answer: (sent, body) => asked.answer({ ...sent, url: VENDORS[name]!.known === known && !sent.url.startsWith('https://u4.') ? known(sent.url) : VENDORS[other]!.known(sent.url) }, body),
+    answer: (sent, body) => answered(VENDORS[sent.url.startsWith('https://u4.') ? other : name]!, asked, sent, body),
     registrations: [registration, VENDORS[other]!.registration],
     upstream: id => id === 'u4' ? { kind: other, ...VENDORS[other]!.upstream(id) } : { kind: name, ...upstream(id) },
   };

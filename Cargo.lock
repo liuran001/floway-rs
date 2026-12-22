@@ -876,6 +876,7 @@ dependencies = [
  "floway-http",
  "floway-platform",
  "floway-upstream-azure",
+ "floway-upstream-cloudflare",
  "floway-upstream-custom",
  "floway-upstream-runtime",
  "floway-upstream-shared",
@@ -969,6 +970,7 @@ dependencies = [
  "floway-proxy",
  "floway-translate",
  "floway-upstream-azure",
+ "floway-upstream-cloudflare",
  "floway-upstream-custom",
  "floway-upstream-runtime",
  "floway-upstream-shared",
@@ -1314,6 +1316,22 @@ dependencies = [
  "floway-upstream-shared",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "floway-upstream-cloudflare"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "bytes",
+ "floway-http",
+ "floway-json",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "serde_json",
 ]
 
 [[package]]
