@@ -6,8 +6,6 @@
 //! other way. So each of the four protocols is ported once as either, and any
 //! two compose.
 
-#![allow(dead_code)] // until every protocol is here
-
 mod compose;
 pub mod decision;
 mod error;

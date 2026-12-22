@@ -71,10 +71,6 @@ pub(crate) fn present(value: Option<&Json>) -> Option<&Json> {
     value.filter(|value| !value.is_null())
 }
 
-pub(crate) fn text(value: &str) -> Json {
-    Json::text(value)
-}
-
 /// `requireTokenCount`.
 pub(crate) fn token_count(name: &str, value: &Json) -> Result<u64, TokenCountError> {
     value.as_index().ok_or_else(|| {

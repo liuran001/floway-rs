@@ -704,7 +704,7 @@ impl Writer {
                 let event = unit.text_delta(path, text.clone().into(), output);
                 self.emit(event, context.out);
             }
-            (UnitKind::Message, Record::Annotations(path) | Record::Annotation(path, _)) => {
+            (UnitKind::Message, Record::Annotations(path) | Record::Annotation(path)) => {
                 let Cited { seen, written } = unit.cited.get(&path).copied().unwrap_or_default();
                 let annotations = unit.annotations(output, path, seen)?;
                 unit.cited(path, written, annotations.len(), output);

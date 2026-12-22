@@ -158,6 +158,33 @@ fn translates_conversations() {
     failures.finish(checked);
 }
 
+/// Stored Responses items come with their long texts in files.
+#[test]
+fn translates_spilled_texts() {
+    let directory = tempfile::tempdir().unwrap();
+    let files = FileStore::open(directory.path()).unwrap();
+    let vectors = common::vectors("FLOWAY_TRANSLATE_VECTORS", include_str!("translate.generated.json"));
+    let mut failures = Failures::default();
+    let mut checked = 0;
+    let cases = list(&vectors, "translations").iter().enumerate();
+    for (index, case) in cases.filter(|(_, case)| text(case, "source") == "openaiResponses") {
+        let pair = Pair::new(case, &files);
+        for (turn, entry) in list(case, "turns").iter().enumerate() {
+            let payload = common::spill_input(entry.get("payload").unwrap(), &files);
+            checked += usize::from(payload.contains_lazy_text());
+            let result = match &pair.translate(&payload) {
+                Ok(translation) => json_object! { "payload": common::unspill(&translation.payload, &files) },
+                Err(error) => describe(error),
+            };
+            let expected = entry.get("result").unwrap();
+            let name = format!("{index}/{turn} openaiResponses to {}", pair.target.name());
+            failures.check(&name, &told_like(result.into(), expected), expected);
+        }
+    }
+    assert!(checked > 0, "no text was spilled");
+    failures.finish(checked);
+}
+
 #[test]
 fn translates_errors() {
     let directory = tempfile::tempdir().unwrap();

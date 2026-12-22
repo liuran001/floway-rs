@@ -69,3 +69,28 @@ fn lowers_and_restores() {
     }
     failures.finish(vectors.len());
 }
+
+/// Stored Responses items come with their long texts in files.
+#[test]
+fn lowers_spilled_texts() {
+    let directory = tempfile::tempdir().unwrap();
+    let files = FileStore::open(directory.path()).unwrap();
+    let vectors = common::vectors("FLOWAY_LOWERING_VECTORS", include_str!("lowering.generated.json"));
+    let mut failures = Failures::default();
+    let mut checked = 0;
+    let cases = vectors.as_array().unwrap().iter().enumerate();
+    for (index, case) in cases.filter(|(_, case)| text(case, "kind") != "chatCustomTools") {
+        let payload = common::spill_input(case.get("payload").unwrap(), &files);
+        checked += usize::from(payload.contains_lazy_text());
+        let result = match lower(text(case, "kind"), &payload, &files) {
+            Ok(None) => Json::Null,
+            Ok(Some((payload, _))) => json_object! { "payload": common::unspill(&payload, &files) }.into(),
+            Err(error) => describe(&error).into(),
+        };
+        let expected = case.get("result").unwrap();
+        let name = format!("{index} {}", text(case, "kind"));
+        failures.check(&name, &told_like(result, expected), expected);
+    }
+    assert!(checked > 0, "no text was spilled");
+    failures.finish(checked);
+}

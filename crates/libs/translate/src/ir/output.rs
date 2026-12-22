@@ -258,11 +258,8 @@ pub(crate) enum Record<'r> {
     CallName(ItemPath),
     /// All of a part's annotations.
     Annotations(PartPath),
-    Annotation(PartPath, usize),
-    LogprobGroup {
-        choice: usize,
-        group: usize,
-    },
+    Annotation(PartPath),
+    LogprobGroup(usize),
     Logprob {
         choice: usize,
         group: usize,
@@ -289,11 +286,11 @@ impl Record<'_> {
     pub(crate) fn written_choice(&self) -> Option<usize> {
         match self {
             Self::ItemStart(item) | Self::CallId(item) | Self::CallName(item) => Some(item.choice),
-            Self::PartStart(part) | Self::Annotations(part) | Self::Annotation(part, _) => Some(part.choice),
+            Self::PartStart(part) | Self::Annotations(part) | Self::Annotation(part) => Some(part.choice),
             Self::TextStart(at) | Self::Append { at, .. } => Some(at.item().choice),
             Self::ChoiceStart(choice)
             | Self::Other(choice)
-            | Self::LogprobGroup { choice, .. }
+            | Self::LogprobGroup(choice)
             | Self::Logprob { choice, .. } => Some(*choice),
             _ => None,
         }
@@ -302,7 +299,7 @@ impl Record<'_> {
     /// The part the record belongs to.
     pub(crate) fn part(&self) -> Option<PartPath> {
         match self {
-            Self::PartStart(part) | Self::Annotations(part) | Self::Annotation(part, _) | Self::PartEnd(part) => {
+            Self::PartStart(part) | Self::Annotations(part) | Self::Annotation(part) | Self::PartEnd(part) => {
                 Some(*part)
             }
             Self::TextStart(at) | Self::Append { at, .. } => at.part(),
@@ -740,8 +737,7 @@ impl Ir {
             } = &mut self.output.part_mut(path).content
         {
             annotations.push(citation);
-            let index = annotations.len() - 1;
-            self.show(Record::Annotation(path, index));
+            self.show(Record::Annotation(path));
         }
     }
 
@@ -781,7 +777,7 @@ impl Ir {
             scope,
             tokens: Vec::new(),
         });
-        self.show(Record::LogprobGroup { choice, group });
+        self.show(Record::LogprobGroup(choice));
         group
     }
 
