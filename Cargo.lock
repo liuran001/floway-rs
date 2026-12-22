@@ -1528,6 +1528,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-webauthn"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "floway-json",
+ "floway-platform",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "url",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
