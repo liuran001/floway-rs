@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { connected, generation } from './data-plane/chat.mts';
 import { audio, decision, rerank } from './data-plane/dialects.mts';
+import { dumps } from './data-plane/dumps.mts';
 import { createHarness, type Suite } from './data-plane/harness.mts';
 import { images } from './data-plane/images.mts';
 import { models } from './data-plane/models.mts';
@@ -21,7 +22,9 @@ import { repoRoot } from './translate/setup.mts';
 const SUITES: Record<string, Suite> = { text, models, search, images, audio, rerank, decision, chat: generation('openaiChatCompletions'), messages: generation('anthropicMessages'), gemini: generation('geminiGenerateContent'), responses: generation('openaiResponses'), websocket: connected(), ...Object.fromEntries(vendors.flatMap(name => [[name, vendor(name)], [`${name}-websocket`, connectedVendor(name)]])) };
 
 const [name = '', count = '200', seed = '7', file = join(repoRoot, `crates/gateway/data-plane/tests/${name}.generated.json`)] = process.argv.slice(2);
-const suite = SUITES[name];
+const { FLOWAY_DUMPS } = process.env;
+if (name === 'dumps' && (FLOWAY_DUMPS === undefined || process.argv[5] === undefined)) throw new Error('dumps are private: name their file in FLOWAY_DUMPS, and a file for the vectors');
+const suite = name === 'dumps' ? dumps(FLOWAY_DUMPS!) : SUITES[name];
 if (suite === undefined) throw new Error(`no such suite: ${name}; there are ${Object.keys(SUITES).join(', ')}`);
 reseed(Number(seed));
 const { setup, run, close } = await createHarness(suite);
