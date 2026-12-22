@@ -2,7 +2,7 @@
 
 import { PIXEL, type ProtocolCases, SCHEMAS, type Tool, chance, many, oneOf, pick, pieces, prose, raw, some, word } from './random.mts';
 
-const ARGUMENTS = [{ city: 'Paris' }, { a: raw('1.0'), b: ['p', 'q'] }, {}, { text: 'The quick brown fox jumps over the lazy dog, twice.', deep: { n: [1, 2, { x: null }] } }, { big: raw('12345678901234567890'), e: raw('1e400') }, null];
+export const ARGUMENTS: any[] = [{ city: 'Paris' }, { a: raw('1.0'), b: ['p', 'q'] }, {}, { text: 'The quick brown fox jumps over the lazy dog, twice.', deep: { n: [1, 2, { x: null }] } }, { big: raw('12345678901234567890'), e: raw('1e400') }, null];
 const text = () => ({ text: prose() });
 const inlineData = () => oneOf<any>([
   { mimeType: 'image/png', data: PIXEL }, { mimeType: 'image/png', data: PIXEL }, { mimeType: 'application/pdf', data: 'JVBERi0x' },
@@ -120,7 +120,7 @@ const candidateOf = (tools: readonly Tool[], truncated: boolean): any[] => {
   const call = () => {
     const tool = oneOf(tools.length === 0 ? [{ name: 'f', kind: 'function' as const }] : tools);
     // TypeScript fails on arguments of null.
-    const plain = oneOf(ARGUMENTS.slice(0, -1));
+    const plain = oneOf(ARGUMENTS.filter(args => args !== null));
     const args = tool.kind === 'custom' ? { input: chance(95) ? prose() : 5 } : tool.kind === 'enveloped' && chance(90) ? { arguments: chance(90) ? plain : oneOf<unknown>([5, [1], 'x']) } : plain;
     out.push({ parts: [{ functionCall: { ...some({ id: [50, () => chance(95) ? `call_up_${++answers}` : ''] }), name: chance(99) ? tool.name : '', ...chance(95) ? { args } : {} }, ...some({ thoughtSignature: [40, () => 'opaque'] }) }] });
   };

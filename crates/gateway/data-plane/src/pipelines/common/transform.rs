@@ -21,6 +21,12 @@ pub trait Transform<T = Json>: Send + 'static {
         Ok(())
     }
 
+    /// The stream failed, but Floway did not. What is added to `out` goes
+    /// before the failure.
+    fn broke_off(&mut self, _out: &mut Vec<T>) -> Result<(), StreamFailure> {
+        Ok(())
+    }
+
     /// What else comes means nothing. It is still read, so that whoever
     /// measures the stream sees its end.
     fn is_finished(&self) -> bool {
@@ -68,7 +74,8 @@ impl<T, X: Transform<T>> Stream for Transformed<T, X> {
             let is_finished = this.by.is_finished();
             let made = match ready!(events.poll_next_unpin(cx)) {
                 Some(Ok(event)) if !is_finished => this.by.event(event, &mut this.made),
-                Some(Err(failure)) if !is_finished => Err(failure),
+                Some(Err(failure @ StreamFailure::Internal(_))) if !is_finished => Err(failure),
+                Some(Err(failure)) if !is_finished => this.by.broke_off(&mut this.made).and(Err(failure)),
                 Some(_) => Ok(()),
                 None => {
                     this.events = None;

@@ -11,6 +11,8 @@ use crate::hosts::http::Route;
 use crate::pipelines::chat::anthropic_messages::anthropic_messages;
 use crate::pipelines::chat::anthropic_messages::count_tokens::anthropic_messages_count_tokens;
 use crate::pipelines::chat::anthropic_messages::errors::render_host_error as render_anthropic_messages_host_error;
+use crate::pipelines::chat::gemini_generate_content::errors::render_host_error as render_gemini_host_error;
+use crate::pipelines::chat::gemini_generate_content::gemini_generate_content;
 use crate::pipelines::chat::openai_chat_completions::openai_chat_completions;
 use crate::pipelines::common::openai_errors::render_openai_host_error;
 use crate::pipelines::common::services::Environment;
@@ -47,6 +49,10 @@ pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
     mount(
         &["/v1/messages/count_tokens", "/messages/count_tokens"],
         route!(anthropic_messages_count_tokens, render_anthropic_messages_host_error),
+    );
+    mount(
+        &["/v1/models/{*action}", "/v1beta/models/{*action}"],
+        route!(gemini_generate_content, render_gemini_host_error),
     );
     mount(
         &["/v1/embeddings", "/embeddings"],

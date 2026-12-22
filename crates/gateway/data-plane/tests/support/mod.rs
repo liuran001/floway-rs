@@ -19,6 +19,7 @@ use floway_http::{
     BoxFuture, FetchRequest, Fetcher, HttpError, HttpHeaders, HttpRequest, HttpResponse, RequestBody, ResponseBody,
     WebSocketConnection, read_replayable_body,
 };
+use floway_images::{ImageDimensions, ImageProcessor};
 use floway_json::{Json, JsonObject, ObjectExt};
 use floway_platform::FileStore;
 use floway_protocols::common::HttpRequestBody;
@@ -86,6 +87,15 @@ pub fn unbase64(text: &str) -> Vec<u8> {
 pub struct Script {
     pub answers: Mutex<VecDeque<Answer>>,
     pub sent: Mutex<Vec<Sent>>,
+    /// What the web answers. Requests to it may come in any order.
+    pub outside: Mutex<Vec<(Sent, Answer)>>,
+    pub sent_outside: Mutex<Vec<Sent>>,
+}
+
+/// Whether the request goes to the web, not to an upstream.
+pub fn is_outside(url: &str) -> bool {
+    let hosts = ["https://api.tavily.com/", "https://img.example/", "http://img.example/"];
+    hosts.iter().any(|host| url.starts_with(host))
 }
 
 async fn wait(seconds: u64) {
@@ -128,6 +138,30 @@ impl Answer {
     }
 }
 
+fn missing() -> Answer {
+    Answer {
+        status: Some(404),
+        chunks: Some(Vec::new()),
+        ..Answer::default()
+    }
+}
+
+/// `imageProcessor` of `harness.mts`.
+struct MockImages;
+
+impl ImageProcessor for MockImages {
+    fn compress_to_webp(&self, input: Bytes, target: Option<ImageDimensions>) -> BoxFuture<'_, anyhow::Result<Bytes>> {
+        Box::pin(async move {
+            anyhow::ensure!(
+                !input.windows(6).any(|part| part == b"broken"),
+                "unsupported image format"
+            );
+            let target = target.map_or("orig".into(), |size| format!("{}x{}", size.width, size.height));
+            Ok(format!("webp {target} {}", floway_platform::sha256_hex(&input)).into())
+        })
+    }
+}
+
 impl Transport for Script {
     fn direct_fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
         Box::pin(async move {
@@ -145,12 +179,22 @@ impl Transport for Script {
                 name.make_ascii_lowercase();
             }
             headers.sort();
-            self.sent.lock().unwrap().push(Sent {
+            let sent = Sent {
                 url: request.url,
                 method: request.method,
                 headers,
                 body: String::from_utf8(body.to_vec()).unwrap(),
-            });
+            };
+            if is_outside(&sent.url) {
+                let answer = {
+                    let mut outside = self.outside.lock().unwrap();
+                    let found = outside.iter().position(|(known, _)| *known == sent);
+                    found.map(|at| outside.remove(at).1)
+                };
+                self.sent_outside.lock().unwrap().push(sent);
+                return answer.unwrap_or_else(missing).respond().await;
+            }
+            self.sent.lock().unwrap().push(sent);
             let answer = self.answers.lock().unwrap().pop_front();
             answer.expect("an answer to every request").respond().await
         })
@@ -273,6 +317,21 @@ fn mock_pipelines() -> UpstreamPipelines {
             },
             |request| beta_header(&request.anthropic_beta),
         ),
+        gemini_generate_content: call::<ops::GeminiGenerateContent>(|payload, model| {
+            let path = format!("/models/{}:streamGenerateContent?alt=sse", model.upstream_model_id);
+            (path, HttpRequestBody::Json(payload.clone()))
+        }),
+        gemini_generate_content_count_tokens: call::<ops::GeminiGenerateContentCountTokens>(|payload, model| {
+            let model = &model.upstream_model_id;
+            let mut request = payload.as_object().unwrap().clone();
+            request.set("model", format!("models/{model}"));
+            let mut body = JsonObject::new();
+            body.set("generateContentRequest", request);
+            (
+                format!("/models/{model}:countTokens"),
+                HttpRequestBody::Json(body.into()),
+            )
+        }),
         openai_completions: call::<ops::OpenAICompletions>(|payload, model| {
             (
                 "/completions".into(),
@@ -313,20 +372,15 @@ impl Upstream for MockUpstream {
     }
 }
 
-/// Only web search is there outside.
+/// Only what `is_outside` is there outside.
 struct Outside(Arc<Script>);
 
 impl Fetcher for Outside {
     fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
-        if request.url.starts_with("https://api.tavily.com/") {
+        if is_outside(&request.url) {
             return self.0.direct_fetch(request);
         }
-        let answer = Answer {
-            status: Some(404),
-            chunks: Some(Vec::new()),
-            ..Answer::default()
-        };
-        Box::pin(answer.respond())
+        Box::pin(missing().respond())
     }
 }
 
@@ -370,6 +424,8 @@ impl Server {
                 runtime_location: Some("LOCAL".into()),
             },
             external: Arc::new(Outside(script.clone())),
+            external_resources: Arc::new(Outside(script.clone())),
+            images: Arc::new(MockImages),
             dumps: dumps.clone(),
             runtime_location: "LOCAL".into(),
         }));

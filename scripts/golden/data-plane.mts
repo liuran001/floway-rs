@@ -13,7 +13,7 @@ import { text } from './data-plane/text.mts';
 import { reseed } from './translate/random.mts';
 import { repoRoot } from './translate/setup.mts';
 
-const SUITES: Record<string, Suite> = { text, chat: generation('openaiChatCompletions'), messages: generation('anthropicMessages') };
+const SUITES: Record<string, Suite> = { text, chat: generation('openaiChatCompletions'), messages: generation('anthropicMessages'), gemini: generation('geminiGenerateContent') };
 
 const [name = '', count = '200', seed = '7', file = join(repoRoot, `crates/gateway/data-plane/tests/${name}.generated.json`)] = process.argv.slice(2);
 const suite = SUITES[name];

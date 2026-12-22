@@ -26,6 +26,7 @@ use tower::ServiceExt as _;
 
 use floway_gateway_contracts::is_gateway_path;
 use floway_gateway_runtime::negotiate_content_encoding;
+use floway_http::decode_uri_component;
 
 pub(crate) struct EmbeddedAsset {
     pub path: &'static str,
@@ -323,25 +324,6 @@ fn is_not_modified(headers: &HeaderMap, etag: &str, modified: Option<SystemTime>
     };
     let modified_secs = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     modified_secs <= since
-}
-
-/// `decodeURIComponent`: `%XX` escapes must be well formed and decode to UTF-8.
-fn decode_uri_component(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hi = (*bytes.get(i + 1)? as char).to_digit(16)?;
-            let lo = (*bytes.get(i + 2)? as char).to_digit(16)?;
-            out.push(u8::try_from(hi * 16 + lo).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// `relative(root, resolve(root, '.' + pathname))` under POSIX path rules,

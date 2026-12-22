@@ -10,6 +10,7 @@ pub mod anthropic_messages;
 pub mod completeness;
 pub mod count_tokens;
 pub mod first_output;
+pub mod gemini_generate_content;
 pub mod opaque_json;
 pub mod openai_chat_completions;
 pub mod serialize;
@@ -126,7 +127,8 @@ async fn call_target(attempt: Attempt<'_>, target: Protocol, payload: Json) -> O
             };
             anthropic_messages::target(attempt, request).await
         }
-        Protocol::OpenAiResponses | Protocol::GeminiGenerateContent => {
+        Protocol::GeminiGenerateContent => gemini_generate_content::target(attempt, payload).await,
+        Protocol::OpenAiResponses => {
             let message = format!("The target of {} is not served yet", target.name());
             Err(OperationError::Internal(anyhow::anyhow!(message)))
         }

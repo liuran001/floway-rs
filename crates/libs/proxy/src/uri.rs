@@ -1,6 +1,7 @@
 //! `parseProxyUri`: `libs/proxy/shared/src/url.ts`. URLs are read with the
 //! WHATWG URL Standard (the `url` crate), as `new URL()` reads them.
 
+use floway_http::decode_uri_component;
 use url::Url;
 
 use crate::config::{ProxyConfig, Ss2022Method, SsMethod};
@@ -13,29 +14,6 @@ pub struct ProxyUriError(pub String);
 
 fn fail<T>(message: impl Into<String>) -> Result<T, ProxyUriError> {
     Err(ProxyUriError(message.into()))
-}
-
-/// `decodeURIComponent`: every `%` must start a two-digit escape and the
-/// escapes must spell UTF-8.
-fn decode_uri_component(value: &str) -> Option<String> {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = bytes.get(i + 1..i + 3)?;
-            let text = std::str::from_utf8(hex).ok()?;
-            if !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            out.push(u8::from_str_radix(text, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 fn pct_decode(value: &str, field: &str) -> Result<String, ProxyUriError> {

@@ -13,6 +13,7 @@ use floway_gateway_repo::openai_responses::{StoredUpstreamResponsesState, openai
 use floway_gateway_runtime::{ApiKeyCaller, Auth};
 use floway_gateway_web_search::WebSearchService;
 use floway_http::{BoxFuture, FetchRequest, Fetcher, HttpError, HttpResponse, WebSocketConnection, WebSocketDialer};
+use floway_images::ImageProcessor;
 use floway_json::Json;
 use floway_platform::FileStore;
 use floway_protocols::openai_responses::content_hash::OpenAIResponsesHasher;
@@ -35,8 +36,12 @@ pub struct Environment {
     pub auth: Auth,
     pub upstreams: UpstreamRegistry,
     pub dial: DialEnvironment,
-    /// Reaches hosts that a request or a model names, and web search backends.
+    /// Reaches web search backends.
     pub external: Arc<dyn Fetcher>,
+    /// Reaches hosts that a request or a model names, and does not follow
+    /// redirects.
+    pub external_resources: Arc<dyn Fetcher>,
+    pub images: Arc<dyn ImageProcessor>,
     pub dumps: Dumps,
     pub runtime_location: String,
 }

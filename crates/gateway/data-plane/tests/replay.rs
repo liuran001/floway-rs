@@ -14,7 +14,7 @@ use futures_util::StreamExt;
 use rusqlite::types::ValueRef;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use support::{Answer, Sent, Server, unbase64};
+use support::{Answer, Sent, Server, is_outside, unbase64};
 
 #[derive(Deserialize)]
 struct Vectors {
@@ -74,6 +74,10 @@ fn id_length(text: &[u8]) -> Option<usize> {
     if text.starts_with(b"msg_") || text.starts_with(b"req_") {
         return id_length_of(&text[4..], 24).map(|length| length + 4);
     }
+    // The hosted tools of Gemini.
+    if [b"gs_", b"gi_", b"uc_"].iter().any(|prefix| text.starts_with(*prefix)) {
+        return id_length_of(&text[3..], 16).map(|length| length + 3);
+    }
     let is_hex = |byte: &u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
     let is_id = |length: usize, is_part: &dyn Fn(usize, &u8) -> bool| {
         let id = text.get(..length)?;
@@ -121,6 +125,27 @@ fn internals(text: &[u8], quote: usize) -> Option<(usize, usize)> {
     Some((opening.len(), at - 1))
 }
 
+/// The same for an error of Google's: its last two details.
+fn stack_entries(text: &[u8], quote: usize) -> Option<(usize, usize)> {
+    let delimiter = format!("{}\"", "\\".repeat(quote));
+    let opening = r#""stackEntries":["#.replace('"', &delimiter);
+    let rest = text.strip_prefix(opening.as_bytes())?;
+    let end = b"}}]}}";
+    let length = rest.windows(end.len()).position(|part| part == end)?;
+    Some((opening.len(), opening.len() + length))
+}
+
+/// Where the ID of a Gemini response is that Floway made.
+fn response_id(text: &[u8], quote: usize) -> Option<(usize, usize)> {
+    let delimiter = format!("{}\"", "\\".repeat(quote));
+    let opening = r#""responseId":""#.replace('"', &delimiter);
+    let rest = text.strip_prefix(opening.as_bytes())?;
+    let length = rest
+        .windows(delimiter.len())
+        .position(|part| part == delimiter.as_bytes())?;
+    (length == 22).then_some((opening.len(), opening.len() + length))
+}
+
 /// Of the API keys of the vectors.
 static CODECS: LazyLock<Vec<AffinityCodec>> = LazyLock::new(|| {
     let secrets = (0..7).map(|key| format!("a{key}").repeat(32));
@@ -134,6 +159,15 @@ const CARRIERS: [&str; 5] = [
     "anthropic-messages.redacted_thinking.data",
     "gemini-generate-content.part.thoughtSignature",
 ];
+
+/// What a sidecar holds, without the digests at its start and end: they cover
+/// the ids that Floway makes. The vectors of `floway-translate` have them.
+fn without_digests(sidecar: &str) -> Option<String> {
+    let bytes = floway_json::base_encoding::decode_forgiving_base64(sidecar).ok()?;
+    let name = b"sourceTurnDigest";
+    let at = bytes.windows(name.len()).position(|part| part == name)?;
+    Some(String::from_utf8_lossy(bytes.get(32..at)?).into_owned())
+}
 
 /// How long the carrier is that `text` starts with, and what is in it. The
 /// ciphertext is another one each time.
@@ -151,7 +185,14 @@ fn carrier(text: &[u8]) -> Option<(usize, String)> {
         .flat_map(|(key, codec)| CARRIERS.map(|domain| (key, codec, domain)))
         .find_map(|(key, codec, domain)| match codec.unwrap(value, domain).unwrap() {
             Carried::Foreign => None,
-            Carried::Owned(owned) => Some((length, format!("<{domain} of key {key}: {owned:?}>"))),
+            Carried::Owned(mut owned) => {
+                if let Some(value) = &mut owned.value
+                    && let Some(shown) = without_digests(value)
+                {
+                    *value = shown;
+                }
+                Some((length, format!("<{domain} of key {key}: {owned:?}>")))
+            }
         })
 }
 
@@ -196,6 +237,8 @@ fn settled(text: &str) -> String {
             at += length;
         } else if rest.get(quote) == Some(&b'"')
             && let Some((start, end)) = internals(rest, quote)
+                .or_else(|| stack_entries(rest, quote))
+                .or_else(|| response_id(rest, quote))
         {
             out.extend_from_slice(&rest[..start]);
             at += end;
@@ -254,8 +297,14 @@ fn settled_value(value: &mut Value, has_stack: bool) {
         }
         Value::Array(items) => items.iter_mut().for_each(|item| settled_value(item, has_stack)),
         Value::Object(entries) => {
-            if entries.contains_key("stack") {
+            let is_internal = entries.get("type").and_then(Value::as_str) == Some("internal_error");
+            if is_internal || entries.contains_key("stack") || entries.contains_key("stackEntries") {
                 entries.clear();
+            }
+            if let Some(Value::String(id)) = entries.get_mut("responseId")
+                && id.len() == 22
+            {
+                *id = "#".to_owned();
             }
             // How far ahead of a failure the upstream was read.
             if has_stack && entries.contains_key("complete") {
@@ -283,7 +332,8 @@ fn settled_json(text: &str, has_stack: bool) -> Value {
 
 fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
     if has_stack {
-        rows.retain(|table, _| !table.starts_with("usage") && !table.starts_with("performance"));
+        let varies = ["usage", "performance", "search_usage"];
+        rows.retain(|table, _| !varies.iter().any(|name| table.starts_with(name)));
     }
     for row in rows.values_mut().flatten() {
         for (name, value) in row.iter_mut() {
@@ -292,6 +342,24 @@ fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
                 && is_json(text)
             {
                 *value = settled_json(text, has_stack);
+            }
+        }
+    }
+    // Which bucket a sample is in depends on how fast the machine is.
+    if let Some(buckets) = rows.get_mut("performance_buckets") {
+        for mut row in std::mem::take(buckets) {
+            row["lower"] = json!("some");
+            row["upper"] = json!("some");
+            let count = row.insert("count".into(), json!(0)).unwrap().as_u64().unwrap();
+            let of_same = |known: &&mut serde_json::Map<String, Value>| {
+                known.iter().all(|(name, value)| name == "count" || row[name] == *value)
+            };
+            match buckets.iter_mut().find(of_same) {
+                Some(known) => known["count"] = json!(known["count"].as_u64().unwrap() + count),
+                None => {
+                    row["count"] = json!(count);
+                    buckets.push(row);
+                }
             }
         }
     }
@@ -380,8 +448,13 @@ async fn replay(vectors: &str) {
     for (at, case) in vectors.cases.into_iter().enumerate() {
         server.env.now.store(case.at, Ordering::Relaxed);
         server.sql(case.before.join(";")).await;
-        let (sent, answers): (Vec<_>, Vec<_>) = case.exchanges.into_iter().map(|turn| (turn.sent, turn.answer)).unzip();
+        let turns = case.exchanges.into_iter().map(|turn| (turn.sent, turn.answer));
+        let (outside, upstream): (Vec<_>, Vec<_>) = turns.partition(|(sent, _)| is_outside(&sent.url));
+        let (sent, answers): (Vec<_>, Vec<_>) = upstream.into_iter().unzip();
+        let mut outside_sent: Vec<_> = outside.iter().map(|(sent, _)| format!("{sent:?}")).collect();
+        outside_sent.sort();
         *server.script.answers.lock().unwrap() = answers.into();
+        *server.script.outside.lock().unwrap() = outside;
         let body = unbase64(&case.request.body);
         let label = format!(
             "request {at}: {} {}",
@@ -415,9 +488,17 @@ async fn replay(vectors: &str) {
         let wire = wire(&server).await;
         let asked = std::mem::take(&mut *server.script.sent.lock().unwrap());
         let asked: Vec<_> = asked.iter().map(|sent| format!("{sent:?}")).collect();
+        let outside = std::mem::take(&mut *server.script.sent_outside.lock().unwrap());
+        let mut outside: Vec<_> = outside.iter().map(|sent| format!("{sent:?}")).collect();
+        outside.sort();
         let theirs = &case.response;
         let expected = unbase64(&theirs.body);
-        let has_stack = String::from_utf8_lossy(&expected).contains("\"stack\":");
+        let expected_text = String::from_utf8_lossy(&expected);
+        let has_stack = expected_text.contains("\"stack\":") || expected_text.contains("\"stackEntries\":");
+        // A search ends with the response, maybe before it was sent.
+        if has_stack {
+            outside_sent.retain(|sent| outside.contains(sent));
+        }
         let same = [
             compare("status", &json!(status), &json!(theirs.status), &label),
             compare("headers", &json!(headers), &json!(theirs.headers), &label),
@@ -429,6 +510,7 @@ async fn replay(vectors: &str) {
                 &json!(sent.iter().map(|sent| format!("{sent:?}")).collect::<Vec<_>>()),
                 &label,
             ),
+            compare("sent to the web", &json!(outside), &json!(outside_sent), &label),
             compare(
                 "rows",
                 &settled_rows(recorded(&server).await, has_stack),
@@ -460,6 +542,11 @@ async fn chat_completions_are_served_alike() {
 #[tokio::test]
 async fn messages_are_served_alike() {
     replay(include_str!("messages.generated.json")).await;
+}
+
+#[tokio::test]
+async fn gemini_generate_content_is_served_alike() {
+    replay(include_str!("gemini.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

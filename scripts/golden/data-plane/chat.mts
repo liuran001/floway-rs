@@ -3,8 +3,8 @@
 
 import { anthropic } from '../translate/anthropic.mts';
 import { chat } from '../translate/chat.mts';
-import { gemini } from '../translate/gemini.mts';
-import { ARGUMENTS, type ProtocolCases } from '../translate/random.mts';
+import { ARGUMENTS as OBJECT_ARGUMENTS, gemini } from '../translate/gemini.mts';
+import { ARGUMENTS, PIXEL, type ProtocolCases, realize } from '../translate/random.mts';
 import { responses } from '../translate/responses.mts';
 import { answerEvents, answerJson, chance, many, oneOf, OPENAI_ERRORS, pick, prose, refusal, some, sse, type Answer, type Received, type Suite } from './harness.mts';
 
@@ -141,10 +141,70 @@ const PROTOCOLS: Record<string, Protocol> = {
       if (texts.length === found.length) texts.forEach((text: Any, at: number) => { if (found[at]!.length > 0) text.citations = found[at]; });
     },
   },
+  geminiGenerateContent: {
+    cases: gemini,
+    serves: url => /:(streamGenerateContent\?alt=sse|countTokens)$/.test(url),
+    counts: url => url.endsWith(':countTokens') ? () => oneOf<unknown>([{ totalTokens: 12 }, { totalTokens: 0, cachedContentTokenCount: 1 }, {}, { totalTokens: '5' }]) : undefined,
+    done: false,
+    season: events => {
+      const broken = events.findIndex(event => event.error !== undefined);
+      if (broken >= 0) events.splice(broken + 1);
+      // Floway's metering in TS fails on this.
+      for (const { usageMetadata } of events) if (usageMetadata?.cachedContentTokenCount === null) delete usageMetadata.cachedContentTokenCount;
+      const parts = events.flatMap(event => event.candidates ?? []).flatMap(candidate => candidate.content?.parts ?? []);
+      for (const part of parts) if (chance(12)) part.thoughtSignature = oneOf(OPAQUE);
+      if (chance(4)) events.splice(pick(events.length), 0, { candidates: [{ index: 0, finishReason: oneOf(['', 'FINISH_REASON_UNSPECIFIED']) }] });
+    },
+    request: ({ model = 'to-all', stream, ...payload }) => {
+      if (chance(1)) return { path: `/v1beta/models/${oneOf(['x', ':generateContent', 'x:', 'x:odd', 'models/:generateContent', '%zz:generateContent'])}`, body: payload };
+      hostTools(payload);
+      const named = oneOf([model, model, model, `models/${model}`, `models%2F${model}`, encodeURIComponent(model)]);
+      const at = `${oneOf(['/v1beta', '/v1beta', '/v1'])}/models/${named}`;
+      if (chance(12)) {
+        const body = oneOf<unknown>([payload, { generateContentRequest: { model: `models/${model}`, ...payload } }, { contents: payload.contents }, { ...payload, contents: undefined }]);
+        return { path: `${at}${oneOf([':', '%3A', ':'])}countTokens`, body };
+      }
+      return { path: `${at}:${stream === undefined ? `streamGenerateContent${oneOf(['?alt=sse', ''])}` : 'generateContent'}`, body: chance(5) ? { model: 'other', ...payload } : payload };
+    },
+    unroll: body => [body],
+    carry: () => {},
+  },
+};
+
+const TIMES = ['2025-01-01T00:00:00Z', '2025-06-01T12:00:00.5+08:00', '2026-01-01', '2024-02-31T00:00:00z'];
+const DOMAINS = ['a.example', ' HTTPS://B.example/x ', 'a.example', '*.c.example', '', 'not a domain', 'http://'];
+const googleSearch = () => some({
+  excludeDomains: [30, () => many(pick(4), () => oneOf(DOMAINS))], timeRangeFilter: [30, () => some({ startTime: [70, () => oneOf(TIMES)], endTime: [70, () => oneOf(TIMES)] })],
+  searchTypes: [40, () => some({ webSearch: [60, () => ({})], imageSearch: [60, () => ({})] })],
+  ...chance(4) ? { [oneOf(['excludeDomains', 'timeRangeFilter', 'searchTypes'])]: [100, () => oneOf<unknown>([5, [7], null, { startTime: 'soon' }, { startTime: ' ' }, { endTime: 5 }])] } : {},
+});
+/** Has the request use Google's own tools. */
+const hostTools = (payload: Any) => {
+  if (!Array.isArray(payload.contents) || chance(55)) return;
+  const groups = [
+    ...chance(65) ? [chance(90) ? { googleSearch: chance(98) ? googleSearch() : 5 } : { googleSearchRetrieval: chance(90) ? {} : 'x' }] : [],
+    ...chance(50) ? [{ urlContext: chance(98) ? {} : null }] : [],
+  ];
+  const tools = (payload.tools ?? []).filter((group: Any) => group.googleSearch === undefined && group.googleSearchRetrieval === undefined && group.urlContext === undefined);
+  if (chance(8)) tools.push({ functionDeclarations: [{ name: oneOf(['google_search', 'google_browse']) }] });
+  if (chance(25) && groups.length > 0) payload.tools = [...tools, Object.assign({}, ...groups)];
+  else payload.tools = chance(50) ? [...tools, ...groups] : [...groups, ...tools];
+  if (chance(70)) payload.toolConfig = { ...payload.toolConfig, ...some({
+    includeServerSideToolInvocations: [80, () => chance(95)],
+    retrievalConfig: [40, () => some({ languageCode: [70, () => oneOf(['de', 'zh-CN', ' ', 'en_US'])], latLng: [50, () => some({ latitude: [90, () => 48.5], longitude: [90, () => 2] })] })],
+  }) };
+  // What other servers did, or what was lost.
+  if (chance(12)) {
+    const toolType = oneOf(['GOOGLE_SEARCH_WEB', 'GOOGLE_SEARCH_IMAGE', 'URL_CONTEXT', 'GOOGLE_MAPS']);
+    const id = chance(80) ? { id: `srv_${pick(3)}` } : {};
+    const call = { toolCall: { toolType, ...id, ...some({ args: [80, () => ({ queries: ['old'] })] }) } };
+    const response = { toolResponse: { toolType, ...id, ...some({ response: [70, () => ({ was: 'found' })] }) }, ...some({ thoughtSignature: [30, () => 'opaque'] }) };
+    payload.contents.splice(pick(payload.contents.length), 0, { role: 'model', parts: oneOf<unknown[]>([[call, response, { text: 'so' }], [call], [response], [call, { text: 'so' }, response]]) });
+  }
 };
 /** Those that Rust serves so far. */
 const PORTED = Object.keys(PROTOCOLS);
-void [gemini, responses];
+void [responses];
 
 const events = (text: string): Any[] => text.split('\n\n').flatMap(block => {
   const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
@@ -161,6 +221,8 @@ const OPTIONS = {
   openaiChatCompletionsCustomTools: [40, () => 'shim'],
   anthropicMessagesWebSearch: [40, () => 'shim'],
   anthropicMessagesStripBillingAttribution: [40, () => true],
+  geminiGenerateContentWebSearch: [60, () => 'shim'],
+  geminiGenerateContentUrlContext: [60, () => 'shim'],
 } satisfies Record<string, [number, () => unknown]>;
 
 const options = () => {
@@ -174,9 +236,31 @@ const some10 = (values: readonly string[]) => values.filter(() => chance(30)).jo
 
 /** A search for what the model asks. */
 const QUERIES = ['{"query":"weather in Paris"}', '{"query":" wörld "}', '{"query":"x"}', '{"query":""}', `{"query":"${'long '.repeat(201)}"}`, '{"query":5}'];
-const searchAnswer = (): Answer => {
+// How a number is spelled, which TS forgets, is for the vectors of translate.
+OBJECT_ARGUMENTS.forEach((call, index) => { OBJECT_ARGUMENTS[index] = JSON.parse(realize(call)); });
+const GOOGLE_QUERIES = [
+  { queries: ['weather in Paris', ' wörld '] }, { queries: ['x'] }, { queries: ['x', 'x', '', 5] }, { query: 'one' }, { queries: [] }, { q: 1 }, { queries: ['a', 'b', 'c'] },
+  { urls: ['https://a.example/p', 'https://b.example/#x'] }, { urls: ['https://a.example/p'] }, { url: 'HTTPS://b.example/' }, { urls: ['ftp://x', 'nothing'] }, { urls: many(12, index => `https://a.example/${index}`) },
+];
+const GOOGLE_TOOLS = ['Search the web for relevant information when', 'Searches for images based on a list', 'Extract all content from the given list of URLs'];
+const imageUrl = () => oneOf(['https://img.example/1', 'https://img.example/2', 'http://img.example/3#x', 'https://u:p@img.example/', 'ftp://img.example/', 'https://img.example/4']);
+/** What the web has at `url`. */
+const outside = (url: string, body: Any): Answer => {
+  if (url.startsWith('https://img.example/') || url.startsWith('http://img.example/')) {
+    const type = (): [string, string][] => chance(80) ? [['content-type', oneOf(['image/png', 'image/jpeg; x=1', 'text/html'])]] : [];
+    const bytes = () => oneOf([Buffer.from(PIXEL, 'base64'), Buffer.from('GIF89a\x00\x10\x00\x08rest', 'latin1'), Buffer.from('broken'), Buffer.from('odd'), Buffer.alloc(0)]);
+    return oneOf<() => Answer>([
+      () => ({ headers: type(), chunks: [bytes().toString('base64')] }), () => ({ headers: type(), chunks: [bytes().toString('base64')] }), () => ({ status: 404, chunks: [] }), () => ({ fails: 'fetch failed' }),
+      () => ({ status: oneOf([301, 307]), headers: chance(90) ? [['location', oneOf(['/2', 'https://img.example/4', 'ftp://x'])]] : [], chunks: [] }),
+      () => ({ headers: [...type(), ['content-length', '10485761']], chunks: ['eA=='] }),
+    ])();
+  }
+  if (!url.endsWith('/extract') || chance(15)) return searchAnswer(body?.include_images);
+  return answerJson({ results: body.urls.filter(() => chance(75)).map((url: string) => ({ url, ...some({ raw_content: [95, () => chance(95) ? prose() : 'long '.repeat(14_000)], title: [60, () => prose()] }) })), failed_results: body.urls.filter(() => chance(20)).map((url: string) => ({ url, ...some({ error: [70, () => 'gone'] }) })) });
+};
+const searchAnswer = (images?: boolean): Answer => {
   if (chance(15)) return refusal([{ detail: { error: 'no key' } }, { error: 'x' }]);
-  return answerJson({ results: many(pick(4), () => ({ title: prose(), url: `https://${oneOf(['a', 'b'])}.example/`, ...some({ content: [90, () => prose()], published_date: [40, () => '2026-01-01'] }) })) });
+  return answerJson({ results: many(pick(4), () => ({ title: prose(), url: `https://${oneOf(['a', 'b'])}.example/`, ...some({ content: [90, () => prose()], published_date: [40, () => '2026-01-01'], ...images ? { images: [50, () => many(pick(4), () => chance(50) ? imageUrl() : { url: imageUrl(), ...some({ description: [60, () => prose()] }) })] } : {} }) })), ...images ? { images: many(pick(6), imageUrl) } : {} });
 };
 const SEARCH_CONFIGS = ["backend = 'tavily', tavily_api_key = 'key-search'", "backend = 'tavily', tavily_api_key = ''", "backend = 'disabled'"];
 const settings = () => {
@@ -198,6 +282,8 @@ export const generation = (name: string): Suite => {
   const conversations: { next: Any; credentials: [string, string][]; turns: number }[] = [];
   let isFirst = true;
   let asked: { payload: Any; turns: number } | undefined;
+  /** Searches at the same time may come in any order. */
+  const found = new Map<string, Answer>();
   return {
     models,
     vary: () => ({
@@ -219,6 +305,7 @@ export const generation = (name: string): Suite => {
     },
     request: () => {
       asked = undefined;
+      found.clear();
       if (name === 'anthropicMessages' && chance(5)) return { ...request({ ...probe(), model: oneOf(targets).id }), headers: [['user-agent', 'claude-cli/2.1.0 (external, cli)']] };
       if (chance(3)) return { ...request({}), body: oneOf(BAD) };
       const at = pick(conversations.length + 1);
@@ -227,7 +314,7 @@ export const generation = (name: string): Suite => {
       payload.model = chance(95) ? oneOf([...targets.map(({ id }) => id), 'to-all', 'to-all', 'alias', 'alias']) : oneOf(['to-image', 'to-none', 'gone']);
       if (chance(35)) payload.stream = oneOf([false, false, null]);
       const made = request(payload);
-      if (!made.path.endsWith('/count_tokens')) asked = { payload, turns: open?.turns ?? 0 };
+      if (!/count_?tokens$/i.test(made.path)) asked = { payload, turns: open?.turns ?? 0 };
       return { ...made, ...(open !== undefined && chance(95) ? { credentials: open.credentials } : {}) };
     },
     received: ({ status, text, credentials }: Received) => {
@@ -240,7 +327,11 @@ export const generation = (name: string): Suite => {
       conversations.push({ next, credentials, turns: asked.turns + 1 });
     },
     answer: (sent, body): Answer => {
-      if (sent.url.startsWith('https://api.tavily.com/')) return searchAnswer();
+      if (/^https?:\/\/(api\.tavily\.com|img\.example)\//.test(sent.url)) {
+        const key = `${sent.url} ${sent.body}`;
+        if (!found.has(key)) found.set(key, outside(sent.url, body));
+        return found.get(key)!;
+      }
       const target = Object.values(PROTOCOLS).find(({ serves }) => serves(sent.url));
       if (target === undefined) throw new Error(`no protocol serves ${sent.url}`);
       if (chance(14)) return refusal(chance(50) ? OPENAI_ERRORS : target.cases.errors);
@@ -250,10 +341,15 @@ export const generation = (name: string): Suite => {
       const isSearching = sent.body.includes('returns up-to-date information from web sources');
       const queries = isSearching ? many(60, () => oneOf(QUERIES)) : [];
       ARGUMENTS.push(...queries);
+      const calls = GOOGLE_TOOLS.some(tool => sent.body.includes(tool)) ? many(40, () => oneOf(GOOGLE_QUERIES)) : [];
+      ARGUMENTS.push(...calls.map(call => JSON.stringify(call)));
+      OBJECT_ARGUMENTS.push(...calls);
       const tools = target.cases.tools(body);
-      const searches = isSearching && chance(75) ? tools.filter(tool => tool.name === 'web_search') : tools;
+      const isOwn = ({ name }: Any) => name === 'web_search' || /^google_(search|image_search|browse)/.test(name);
+      const searches = (isSearching || calls.length > 0) && chance(75) ? tools.filter(isOwn) : tools;
       const frames = target.cases.stream(body, searches, name);
-      ARGUMENTS.length -= queries.length;
+      ARGUMENTS.length -= queries.length + calls.length;
+      OBJECT_ARGUMENTS.length -= calls.length;
       const events: Any[] = frames.filter(frame => frame.type === 'event').map(frame => frame.event);
       target.season(events);
       if (chance(3)) events.splice(pick(events.length + 1), 0, oneOf<unknown>([': comment\n\n', 'data: nonsense\n\n']));

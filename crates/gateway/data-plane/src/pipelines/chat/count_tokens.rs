@@ -1,12 +1,14 @@
 //! Counting the tokens of a request with an upstream of another protocol. Port
 //! of `common/lib/translated-count-tokens.ts`.
 
-use floway_json::Json;
+use floway_json::{Json, ObjectExt};
 use floway_translate::InputError;
 use floway_upstream_runtime::ops::{MessagesRequest, OperationOk, OperationResult};
 use floway_upstream_runtime::{OperationError, ResponseHead};
 
-use super::{Attempt, Protocol, anthropic_messages, max_output_tokens, target_api, translated};
+use super::{
+    Attempt, Protocol, anthropic_messages, gemini_generate_content, max_output_tokens, target_api, translated,
+};
 use crate::pipelines::common::translation::{FallbackError, translate_upstream_error};
 use crate::pipelines::common::{Attempted, TranslationRecord};
 use crate::shared::usage::number;
@@ -31,6 +33,7 @@ async fn call_target(attempt: Attempt<'_>, target: Protocol, payload: Json) -> O
             };
             anthropic_messages::count_tokens::target(attempt, request).await
         }
+        Protocol::GeminiGenerateContent => gemini_generate_content::count_tokens::target(attempt, payload).await,
         target => {
             let message = format!("The target of {} is not served yet", target.name());
             Err(OperationError::Internal(anyhow::anyhow!(message)))
@@ -51,9 +54,16 @@ fn token_count(target: Protocol, body: &Json) -> Option<f64> {
 pub async fn call_translated_count(
     attempt: Attempt<'_>,
     target: Protocol,
-    payload: Json,
+    mut payload: Json,
     route: CountTokens,
 ) -> Attempted<Json> {
+    // Requests are only translated as ones for a stream. Gemini's say so in
+    // their path.
+    if route.source != Protocol::GeminiGenerateContent
+        && let Some(payload) = payload.as_object_mut()
+    {
+        payload.set("stream", true);
+    }
     let is_messages = target == Protocol::AnthropicMessages;
     let limit = max_output_tokens(attempt.candidate).filter(|_| is_messages);
     let mut translation = match translated(attempt, route.source, target, payload, limit, route.refuse).await {

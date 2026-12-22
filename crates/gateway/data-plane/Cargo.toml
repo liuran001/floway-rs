@@ -19,6 +19,7 @@ floway-gateway-repo.workspace = true
 floway-gateway-runtime.workspace = true
 floway-gateway-web-search.workspace = true
 floway-http.workspace = true
+floway-images.workspace = true
 floway-json.workspace = true
 floway-platform.workspace = true
 floway-pricing.workspace = true
@@ -40,6 +41,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["rt"] }
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 floway-proxy.workspace = true

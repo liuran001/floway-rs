@@ -19,14 +19,14 @@ use hyper_util::client::legacy::connect::{Connected, Connection};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tower_service::Service;
-use url::Url;
+use url::{Host, Url};
 
 use crate::body::{ReplayableBody, RequestBody, ResponseBody};
 use crate::client::HttpResponse;
 use crate::decode::decode_content_encoding;
 use crate::error::HttpError;
 use crate::io::BoxedIo;
-use crate::socket::{connect_tcp, normalize_dial_host};
+use crate::socket::{NOT_PUBLIC, connect_tcp, connect_tcp_public, is_public, normalize_dial_host};
 use crate::tls::{TlsOptions, start_tls};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -77,7 +77,9 @@ impl Connection for Pooled {
 
 /// Opens the pool's connections as a direct dial does.
 #[derive(Clone)]
-struct Connector;
+struct Connector {
+    only_public: bool,
+}
 
 impl Service<Uri> for Connector {
     type Response = TokioIo<Pooled>;
@@ -89,11 +91,16 @@ impl Service<Uri> for Connector {
     }
 
     fn call(&mut self, uri: Uri) -> Self::Future {
+        let only_public = self.only_public;
         Box::pin(async move {
             let tls = uri.scheme_str() == Some("https");
             let host = normalize_dial_host(uri.host().unwrap_or_default()).to_owned();
             let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-            let mut stream: BoxedIo = Box::new(connect_tcp(&host, port).await?);
+            let connected = match only_public {
+                true => connect_tcp_public(&host, port).await?,
+                false => connect_tcp(&host, port).await?,
+            };
+            let mut stream: BoxedIo = Box::new(connected);
             if tls {
                 let options = TlsOptions {
                     host,
@@ -111,11 +118,50 @@ type OutgoingBody = UnsyncBoxBody<Bytes, HttpError>;
 
 /// The runtime's `fetch`. Clones share the pool.
 #[derive(Clone)]
-pub struct PooledFetcher(Client<Connector, OutgoingBody>);
+pub struct PooledFetcher {
+    client: Client<Connector, OutgoingBody>,
+    follows_redirects: bool,
+}
+
+impl PooledFetcher {
+    fn new(only_public: bool, follows_redirects: bool) -> Self {
+        let client = Client::builder(TokioExecutor::new()).build(Connector { only_public });
+        Self {
+            client,
+            follows_redirects,
+        }
+    }
+}
 
 impl Default for PooledFetcher {
     fn default() -> Self {
-        Self(Client::builder(TokioExecutor::new()).build(Connector))
+        Self::new(false, true)
+    }
+}
+
+/// `createNodeExternalResourceFetcher`: fetches what a request or a model
+/// names, so it reaches nothing but the public internet. Redirects are left to
+/// the caller. Clones share the pool.
+#[derive(Clone)]
+pub struct PublicFetcher(PooledFetcher);
+
+impl Default for PublicFetcher {
+    fn default() -> Self {
+        Self(PooledFetcher::new(true, false))
+    }
+}
+
+impl Fetcher for PublicFetcher {
+    fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+        let host = Url::parse(&request.url).ok().and_then(|url| match url.host()? {
+            Host::Domain(_) => None,
+            Host::Ipv4(address) => Some(address.into()),
+            Host::Ipv6(address) => Some(address.into()),
+        });
+        if host.is_some_and(|address| !is_public(address)) {
+            return Box::pin(async { Err(HttpError::transport(NOT_PUBLIC)) });
+        }
+        self.0.fetch(request)
     }
 }
 
@@ -215,8 +261,8 @@ impl PooledFetcher {
             if let Some(body) = &body {
                 sent.headers_mut().insert(CONTENT_LENGTH, body.content_length().into());
             }
-            let response = self.0.request(sent).await.map_err(failed)?;
-            let Some(next) = redirect(&url, &response) else {
+            let response = self.client.request(sent).await.map_err(failed)?;
+            let Some(next) = redirect(&url, &response).filter(|_| self.follows_redirects) else {
                 return to_response(response);
             };
             let next = next?;

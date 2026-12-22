@@ -13,8 +13,8 @@ use anyhow::{Result, bail};
 use floway_gateway_repo::server_secret::{ServerSecretDomain, derive_server_secret_subkey};
 use floway_json::string::{lone_surrogate, wtf8};
 use floway_json::{
-    JsonNumber, base_encoding::decode_forgiving_base64, decode_canonical_base64, decode_canonical_base64url,
-    encode_base64, encode_base64url,
+    Json, JsonNumber, JsonObject, base_encoding::decode_forgiving_base64, decode_canonical_base64,
+    decode_canonical_base64url, encode_base64, encode_base64url,
 };
 use floway_translate::{SidecarCodec, SidecarValue};
 use hmac::{Hmac, KeyInit, Mac};
@@ -264,6 +264,40 @@ fn from_wtf8(bytes: &[u8]) -> String {
         }
     }
     text
+}
+
+/// JSON as a sidecar holds it.
+pub fn from_json(value: &Json) -> Result<SidecarValue> {
+    Ok(match value {
+        Json::Null => SidecarValue::Null,
+        Json::Bool(value) => SidecarValue::Bool(*value),
+        Json::Number(value) => SidecarValue::Number(value.clone()),
+        Json::Text(_) => match value.as_str() {
+            Some(text) => SidecarValue::Text(text.into()),
+            None => bail!("A text that was spilled into a file cannot be put into a sidecar"),
+        },
+        Json::Array(items) => SidecarValue::Array(items.iter().map(from_json).collect::<Result<_>>()?),
+        Json::Object(fields) => {
+            let fields = fields.iter().map(|(name, value)| Ok((name.clone(), from_json(value)?)));
+            SidecarValue::Map(fields.collect::<Result<_>>()?)
+        }
+    })
+}
+
+/// What [`from_json`] put into a sidecar.
+pub fn to_json(value: SidecarValue) -> Result<Json> {
+    Ok(match value {
+        SidecarValue::Null => Json::Null,
+        SidecarValue::Bool(value) => value.into(),
+        SidecarValue::Number(value) => Json::Number(value),
+        SidecarValue::Text(text) => (*text).into(),
+        SidecarValue::Array(items) => items.into_iter().map(to_json).collect::<Result<Vec<_>>>()?.into(),
+        SidecarValue::Map(fields) => {
+            let fields = fields.into_iter().map(|(name, value)| Ok((name, to_json(value)?)));
+            fields.collect::<Result<JsonObject>>()?.into()
+        }
+        SidecarValue::Bytes(_) | SidecarValue::Tagged(..) => bail!("The sidecar holds more than JSON"),
+    })
 }
 
 /// The sidecars of one API key: `createSidecarCodecFactory`.

@@ -3,6 +3,7 @@
 // written down of it.
 
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +19,6 @@ const { FsFileStore } = await ts('../platforms/node/src/fs-file-store.ts');
 const { nodeHttpContentDecoders } = await ts('../platforms/node/src/http-content-decoders.ts');
 const { nodeHttpContentEncoders } = await ts('../platforms/node/src/http-content-encoders.ts');
 const { SqliteImageCacheStore } = await ts('../platforms/node/src/sqlite-image-cache-store.ts');
-const { createSharpImageProcessor } = await ts('../platforms/node/src/sharp-image-processor.ts');
 const { isReplayableBody, readReplayableBody } = await ts('http/src/index.ts');
 const platform = await ts('platform/src/index.ts');
 const { SqlRepo } = await ts('../gateway/repo/src/sql.ts');
@@ -104,6 +104,14 @@ const TABLES = [
 ];
 const RECORDED = ['search_usage', 'usage', 'usage_requests', 'performance_summary', 'performance_buckets', 'request_logs', 'dump_records', 'upstream_metrics'];
 
+/** Names what it would have made, unless the image is `broken`. */
+const imageProcessor = {
+  compressToWebp: async (input: Uint8Array, target: { width: number; height: number } | null) => {
+    if (Buffer.from(input).includes('broken')) throw new Error('Input buffer contains unsupported image format');
+    return new TextEncoder().encode(`webp ${target === null ? 'orig' : `${target.width}x${target.height}`} ${createHash('sha256').update(input).digest('hex')}`);
+  },
+};
+
 const literal = (value: unknown) => value === null ? 'NULL' : typeof value === 'string' ? `'${value.replaceAll("'", "''")}'` : String(value);
 const base64 = (bytes: Uint8Array | string) => Buffer.from(bytes as Any).toString('base64');
 
@@ -174,8 +182,8 @@ export const createHarness = async (suite: Suite) => {
   initDumpStore(dumps);
   initDumpBroker(broker);
   const bindings = {
-    repo, fileStore: files, imageProcessor: createSharpImageProcessor(images), dumpStore: dumps, dumpBroker: broker,
-    externalResourceFetcher: async () => new Response(null, { status: 404 }),
+    repo, fileStore: files, imageProcessor, dumpStore: dumps, dumpBroker: broker,
+    externalResourceFetcher: async (url: URL) => answerFetch(url, { method: 'GET' }),
   };
   initGatewayRuntimeBindingsResolver(() => bindings);
   initBackgroundSchedulerResolver(() => trackBackground);

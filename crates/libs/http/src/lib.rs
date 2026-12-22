@@ -14,6 +14,7 @@ mod parser;
 mod request;
 mod socket;
 mod tls;
+mod uri;
 mod ws;
 mod ws_client;
 
@@ -23,11 +24,12 @@ pub use error::{
     BoxError, DialStage, DisplayChain, HttpError, ProtocolErrorCode, find_body_source_error,
     is_failover_transport_error,
 };
-pub use fetch::{BoxFuture, FetchRequest, Fetcher, PooledFetcher};
+pub use fetch::{BoxFuture, FetchRequest, Fetcher, PooledFetcher, PublicFetcher};
 pub use headers::{HeaderEntry, HttpHeaders};
 pub use io::{BoxedIo, Io, PrefixedIo};
 pub use request::HttpRequest;
 pub use socket::{connect_tcp, normalize_dial_host};
 pub use tls::{TlsOptions, start_tls};
+pub use uri::decode_uri_component;
 pub use ws::{RandomSource, WsUpgradeOptions, ws_upgrade_and_frame};
 pub use ws_client::{WebSocketCloseInfo, WebSocketConnection, WebSocketDialer, WebSocketMessage, ws_connect_on_stream};

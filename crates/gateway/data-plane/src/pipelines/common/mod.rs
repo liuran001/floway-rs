@@ -3,6 +3,7 @@
 pub mod collect;
 pub mod early_stream;
 pub mod errors;
+pub mod external_image;
 pub mod failover;
 pub mod gemini_errors;
 pub mod metering;

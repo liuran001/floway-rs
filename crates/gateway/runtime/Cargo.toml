@@ -11,6 +11,7 @@ axum.workspace = true
 brotli.workspace = true
 floway-gateway-contracts.workspace = true
 floway-gateway-repo.workspace = true
+floway-images.workspace = true
 floway-json.workspace = true
 floway-platform.workspace = true
 futures-util.workspace = true

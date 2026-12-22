@@ -22,6 +22,7 @@ floway-gateway-scheduled = { path = "crates/gateway/scheduled" }
 floway-gateway-web-search = { path = "crates/gateway/web-search" }
 floway-platform = { path = "crates/libs/platform" }
 floway-http = { path = "crates/libs/http" }
+floway-images = { path = "crates/libs/images" }
 floway-json = { path = "crates/libs/json" }
 floway-poly-hash = { path = "crates/libs/poly-hash" }
 floway-pricing = { path = "crates/libs/pricing" }
