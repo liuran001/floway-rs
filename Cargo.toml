@@ -13,6 +13,7 @@ floway-gateway-agent-setup = { path = "crates/gateway/agent-setup" }
 floway-gateway-contracts = { path = "crates/gateway/contracts" }
 floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
 floway-gateway-dial = { path = "crates/gateway/dial" }
+floway-gateway-dump = { path = "crates/gateway/dump" }
 floway-gateway-repo = { path = "crates/gateway/repo" }
 floway-gateway-runtime = { path = "crates/gateway/runtime" }
 floway-platform = { path = "crates/libs/platform" }

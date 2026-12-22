@@ -1,7 +1,12 @@
 //! Recorded usage. Port of the storage shapes in
 //! `gateway/contracts/src/usage-metrics.ts`.
 
-use floway_pricing::{BillingMetric, DecimalString, PricingError, PricingSelector, parse_non_negative_decimal_string};
+use std::collections::BTreeMap;
+
+use floway_pricing::{
+    BillingMetric, DecimalString, PriceVector, PricingError, PricingSelector, add_decimal_strings,
+    decimal_string_to_number, parse_non_negative_decimal_string, rate,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::web_search::WebSearchBackendName;
@@ -74,6 +79,93 @@ pub fn usage_metric_rows(record: &UsageRecord) -> Result<&[UsageMetricRecord], U
         }
     }
     Ok(&record.metrics)
+}
+
+/// `UsageQuantities`: what a request used, in catalog order.
+pub type UsageQuantities = BTreeMap<BillingMetric, DecimalString>;
+
+/// `TokenUsage`: disjoint token counts as a protocol reports them. An absent
+/// one is zero.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TokenUsage {
+    pub input: Option<u64>,
+    pub input_cache_read: Option<u64>,
+    pub input_cache_write: Option<u64>,
+    pub input_cache_write_1h: Option<u64>,
+    pub input_image: Option<u64>,
+    pub output: Option<u64>,
+    pub output_image: Option<u64>,
+    /// The upstream's normalized service tier, for pricing only.
+    pub tier: Option<String>,
+}
+
+/// `tokenUsageQuantities`.
+pub fn token_usage_quantities(tokens: &TokenUsage) -> UsageQuantities {
+    [
+        (BillingMetric::InputTokens, tokens.input),
+        (BillingMetric::InputCacheReadTokens, tokens.input_cache_read),
+        (BillingMetric::InputCacheWriteTokens, tokens.input_cache_write),
+        (BillingMetric::InputCacheWrite1hTokens, tokens.input_cache_write_1h),
+        (BillingMetric::InputImageTokens, tokens.input_image),
+        (BillingMetric::OutputTokens, tokens.output),
+        (BillingMetric::OutputImageTokens, tokens.output_image),
+    ]
+    .into_iter()
+    .filter_map(|(metric, count)| Some((metric, count?.to_string())))
+    .collect()
+}
+
+/// `usageMetrics`: the quantities with the price of each.
+pub fn usage_metrics(quantities: &UsageQuantities, rates: Option<&PriceVector>) -> Vec<UsageMetricRecord> {
+    quantities
+        .iter()
+        .map(|(metric, quantity)| UsageMetricRecord {
+            metric: *metric,
+            quantity: quantity.clone(),
+            unit_price: rates.and_then(|rates| rate(rates, *metric)),
+        })
+        .collect()
+}
+
+const INPUT_TOKEN_METRICS: [BillingMetric; 6] = [
+    BillingMetric::InputTokens,
+    BillingMetric::InputCacheReadTokens,
+    BillingMetric::InputCacheWriteTokens,
+    BillingMetric::InputCacheWrite1hTokens,
+    BillingMetric::InputImageTokens,
+    BillingMetric::InputAudioTokens,
+];
+
+/// `sumInputTokenQuantities`.
+pub fn sum_input_token_quantities(quantities: &UsageQuantities) -> Result<Option<f64>, PricingError> {
+    let mut total = None;
+    for quantity in INPUT_TOKEN_METRICS.iter().filter_map(|metric| quantities.get(metric)) {
+        *total.get_or_insert(0.0) += decimal_string_to_number(quantity)?;
+    }
+    Ok(total)
+}
+
+/// `outputTokenQuantity`.
+pub fn output_token_quantity(quantities: &UsageQuantities) -> Result<Option<f64>, PricingError> {
+    quantities
+        .get(&BillingMetric::OutputTokens)
+        .map(|quantity| decimal_string_to_number(quantity))
+        .transpose()
+}
+
+/// `mergeUsageQuantities`.
+pub fn merge_usage_quantities<'q>(
+    entries: impl IntoIterator<Item = &'q UsageQuantities>,
+) -> Result<UsageQuantities, PricingError> {
+    let mut totals = UsageQuantities::new();
+    for (metric, quantity) in entries.into_iter().flatten() {
+        let total = match totals.get(metric) {
+            Some(total) => add_decimal_strings(total, quantity)?,
+            None => quantity.clone(),
+        };
+        totals.insert(*metric, total);
+    }
+    Ok(totals)
 }
 
 /// The dimensions a usage overview groups by, `None` being the total.

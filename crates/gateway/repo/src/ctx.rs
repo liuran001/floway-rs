@@ -123,6 +123,16 @@ impl Repo {
         self.env.as_ref()
     }
 
+    pub fn now_ms(&self) -> i64 {
+        self.env.now_ms()
+    }
+
+    pub fn random_bytes<const N: usize>(&self) -> [u8; N] {
+        let mut bytes = [0u8; N];
+        self.env.fill_random(&mut bytes);
+        bytes
+    }
+
     pub fn files(&self) -> &FileStore {
         &self.files
     }

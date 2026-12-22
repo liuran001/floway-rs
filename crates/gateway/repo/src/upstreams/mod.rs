@@ -8,6 +8,5 @@ mod types;
 
 pub use metrics::{UPSTREAM_METRICS_INTERVAL_MS, UpstreamMetricRecord, UpstreamMetrics};
 pub use models::UpstreamModels;
-pub use records::{UPSTREAM_STATE_WRITE_ATTEMPTS, Upstreams};
-pub(crate) use records::{read_hue_column, read_kind_column};
+pub use records::{UPSTREAM_STATE_WRITE_ATTEMPTS, Upstreams, read_hue_column, read_kind_column};
 pub use types::*;

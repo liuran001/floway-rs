@@ -111,6 +111,36 @@ pub fn to_well_formed(s: &str) -> Cow<'_, str> {
         .into()
 }
 
+/// JSON text with the escapes of unpaired surrogates replaced by that of
+/// U+FFFD, or `None` if it has none.
+pub(crate) fn without_lone_escapes(json: &str) -> Option<String> {
+    let unit = |at: usize| -> Option<u16> {
+        let digits = json.get(at..at + 6)?.strip_prefix("\\u")?;
+        u16::from_str_radix(digits, 16).ok()
+    };
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut at = 0;
+    while let Some(offset) = memchr::memchr(b'\\', &json.as_bytes()[at..]) {
+        at += offset;
+        at += match unit(at) {
+            None => 2,
+            Some(0xd800..=0xdbff) if matches!(unit(at + 6), Some(0xdc00..=0xdfff)) => 12,
+            Some(0xd800..=0xdfff) => {
+                out.push_str(&json[copied..at]);
+                out.push_str("\\ufffd");
+                copied = at + 6;
+                6
+            }
+            Some(_) => 6,
+        };
+        if at >= json.len() {
+            break;
+        }
+    }
+    (copied > 0).then(|| out + &json[copied..])
+}
+
 /// JavaScript's `<` on strings, and the order of `Array.prototype.sort`
 /// without a comparator: UTF-16 code units, which differs from Rust's order
 /// for characters outside the BMP.
@@ -126,6 +156,20 @@ pub fn length(s: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn halves_of_characters_in_escapes_are_replaced() {
+        let read = crate::from_js_text::<serde_json::Value>;
+        let text = r#"["a\\ud83d","\ud83d\ude00","\ud83d…","\ude00\ud83d\ud83d\ude00\n","\u00e9"]"#;
+        assert_eq!(
+            read(text).unwrap(),
+            serde_json::json!(["a\\ud83d", "😀", "\u{fffd}…", "\u{fffd}\u{fffd}😀\n", "é"])
+        );
+        assert_eq!(without_lone_escapes(r#""\ud83d\ude00""#), None);
+        for broken in ["\"\\", "\"\\ud83d", "\"\\ud8", "\"\\é\"", "\"\\ud83d\\é\""] {
+            assert!(read(broken).is_err());
+        }
+    }
 
     #[test]
     fn trims_what_javascript_trims() {

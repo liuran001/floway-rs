@@ -29,16 +29,25 @@ pub use unspill::{UnspillError, Unspiller};
 pub use value::{Json, JsonNumber, JsonObject, ObjectExt};
 pub use write::{JsonPart, SpilledTextError, escaped_byte_length, write_string, write_string_content};
 
+/// Reads JSON written by JavaScript, whose texts may hold half a surrogate
+/// pair, escaped. serde_json refuses one; here it becomes U+FFFD.
+pub fn from_js_text<T: serde::de::DeserializeOwned>(text: &str) -> serde_json::Result<T> {
+    serde_json::from_str(text).or_else(|error| match string::without_lone_escapes(text) {
+        Some(text) => serde_json::from_str(&text),
+        None => Err(error),
+    })
+}
+
 /// `parseJSONWithRawNumbers`: every number keeps its source token.
 pub fn parse_with_raw_numbers(text: &str) -> serde_json::Result<serde_json::Value> {
-    serde_json::from_str(text)
+    from_js_text(text)
 }
 
 /// A plain `JSON.parse`: numbers become JS numbers and object keys take JS
 /// enumeration order, so `serde_json::to_string` of the result is what
 /// `JSON.stringify` of the parsed value writes.
 pub fn parse_as_js(text: &str) -> serde_json::Result<serde_json::Value> {
-    let mut value = serde_json::from_str(text)?;
+    let mut value = from_js_text(text)?;
     normalize_as_js_numbers(&mut value);
     normalize_js_key_order(&mut value);
     Ok(value)

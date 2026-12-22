@@ -790,6 +790,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-gateway-dump"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "floway-gateway-contracts",
+ "floway-gateway-repo",
+ "floway-http",
+ "floway-json",
+ "floway-platform",
+ "floway-pricing",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "futures-util",
+ "rand",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "floway-gateway-repo"
 version = "0.1.0"
 dependencies = [

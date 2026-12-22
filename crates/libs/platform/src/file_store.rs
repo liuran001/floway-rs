@@ -11,6 +11,9 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use bytes::Bytes;
+use flate2::Compression;
+use flate2::bufread::MultiGzDecoder;
+use flate2::write::GzEncoder;
 use futures_util::{Stream, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -148,6 +151,43 @@ impl FileStore {
             let _ = tokio::fs::remove_file(&path).await;
         }
         result
+    }
+
+    /// Writes what `write` produces through gzip, on the calling thread. A
+    /// failure removes the partial file.
+    pub fn put_gzip_blocking<E: From<FileStoreError>>(
+        &self,
+        key: &str,
+        write: impl FnOnce(&mut dyn io::Write) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let path = self.path_for(key)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(Self::io(key))?;
+        }
+        let file = std::fs::File::create(&path).map_err(Self::io(key))?;
+        let mut encoder = GzEncoder::new(io::BufWriter::new(file), Compression::default());
+        let result = write(&mut encoder).and_then(|()| {
+            encoder
+                .finish()
+                .and_then(|mut file| io::Write::flush(&mut file))
+                .map_err(Self::io(key))?;
+            Ok(())
+        });
+        if result.is_err() {
+            // The causal error wins over a failed cleanup.
+            let _ = std::fs::remove_file(&path);
+        }
+        result
+    }
+
+    /// The content of a gzip file, read on the calling thread; `None` when it
+    /// does not exist.
+    pub fn open_gzip_blocking(&self, key: &str) -> Result<Option<impl io::Read + Send + 'static>, FileStoreError> {
+        match std::fs::File::open(self.path_for(key)?) {
+            Ok(file) => Ok(Some(MultiGzDecoder::new(io::BufReader::new(file)))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Self::io(key)(e)),
+        }
     }
 
     pub async fn get(&self, key: &str) -> Result<Option<Bytes>, FileStoreError> {
