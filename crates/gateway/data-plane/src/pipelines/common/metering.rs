@@ -186,6 +186,11 @@ impl Metered {
         record(&self.services, entries, Some(sample))
     }
 
+    /// `requestOnlyUsageEntry`: records a request that no upstream was asked.
+    pub fn record_request(&self) -> Result<()> {
+        record(&self.services, self.entries(vec![Measured::default()]), None)
+    }
+
     /// `wrapMeteredStream`: records the response when its last event passed,
     /// or when the client is gone. Without `dial_started_at` no timing is
     /// taken.

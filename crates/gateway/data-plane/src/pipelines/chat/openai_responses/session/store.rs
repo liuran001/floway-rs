@@ -287,6 +287,12 @@ impl SessionStore {
         !self.writes.is_empty()
     }
 
+    pub fn writes_durable_state(&self) -> bool {
+        self.writes
+            .iter()
+            .any(|backing| matches!(backing, Backing::Durable { .. }))
+    }
+
     /// Whether a turn that states these takes no state at all.
     pub fn is_idle(&self) -> bool {
         self.reads.is_empty() && self.writes.is_empty()

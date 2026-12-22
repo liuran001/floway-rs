@@ -7,16 +7,18 @@ mod support;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use axum::body::Body;
 use floway_gateway_data_plane::pipelines::chat::affinity::{AffinityCodec, Carried};
 use floway_gateway_data_plane::pipelines::chat::sidecar::{SidecarDomain, Sidecars, to_json};
 use floway_translate::SidecarCodec;
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use rusqlite::types::ValueRef;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use support::{Answer, Sent, Server, is_outside, unbase64};
+use support::{Answer, Connection, Sent, Server, is_outside, unbase64};
+use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Deserialize)]
 struct Vectors {
@@ -41,6 +43,10 @@ struct Request {
     method: String,
     headers: Vec<(String, String)>,
     body: String,
+    /// The WebSocket that it is a message on, if it is one.
+    connection: Option<u32>,
+    #[serde(default, rename = "isBinary")]
+    is_binary: bool,
 }
 
 #[derive(Deserialize)]
@@ -398,7 +404,8 @@ fn settled_value(value: &mut Value, varies: Varies) {
                 && path.starts_with("responses-items/")
                 && let Some((path, _)) = path.rsplit_once('/')
             {
-                let name = name.rsplit_once('-').map_or(name, |(content, _)| content);
+                // The digest of its content comes first.
+                let name = name.get(..64).unwrap_or(name);
                 *text = format!("{path}/#/{name}");
                 return;
             }
@@ -598,7 +605,113 @@ fn compare(what: &str, ours: &Value, theirs: &Value, label: &str) -> bool {
     false
 }
 
+struct Answered {
+    status: u16,
+    headers: Vec<(String, String)>,
+    received: Vec<u8>,
+    failed: Option<String>,
+}
+
+/// Sends a request and waits for what it started.
+async fn ask(server: &Server, request: http::Request<Body>) -> Answered {
+    let response = server.request(request).await;
+    let status = response.status().as_u16();
+    let mut headers = floway_http::HttpHeaders::from_response(response.headers()).to_wire();
+    let length = headers.iter().position(|(name, _)| name == "content-length");
+    // The host of the TypeScript server adds it later.
+    let length = length.map(|at| headers.remove(at).1);
+    let mut chunks = response.into_body().into_data_stream();
+    let (mut received, mut failed) = (Vec::new(), None);
+    while let Some(chunk) = chunks.next().await {
+        match chunk {
+            Ok(chunk) => received.extend_from_slice(&chunk),
+            Err(error) => failed = Some(error.to_string()),
+        }
+    }
+    server.settle().await;
+    assert!(length.is_none_or(|length| length == received.len().to_string()));
+    Answered {
+        status,
+        headers,
+        received,
+        failed,
+    }
+}
+
+/// The same for a message on a WebSocket, which `opens` opens. Its answer is
+/// shown as a stream of events.
+async fn say(
+    server: &Server,
+    connections: &mut BTreeMap<String, (u32, Connection)>,
+    connection: u32,
+    opens: Option<http::Request<Body>>,
+    message: Message,
+) -> Answered {
+    let mut headers = Vec::new();
+    if let Some(request) = opens {
+        // A client has one connection. The one it had is closed.
+        let auth = ["authorization", "x-api-key", "x-goog-api-key"];
+        let client = format!("{:?}", auth.map(|name| request.headers().get(name)));
+        connections.remove(&client);
+        let (response, socket) = server.connect(request).await;
+        headers = floway_http::HttpHeaders::from_response(response.headers()).to_wire();
+        let of_transport = [
+            "connection",
+            "upgrade",
+            "sec-websocket-accept",
+            "date",
+            "content-length",
+        ];
+        headers.retain(|(name, _)| !of_transport.contains(&name.as_str()));
+        let Some(socket) = socket else {
+            let status = response.status().as_u16();
+            let mut chunks = Body::new(response.into_body()).into_data_stream();
+            let mut received = Vec::new();
+            while let Some(chunk) = chunks.next().await {
+                received.extend_from_slice(&chunk.unwrap());
+            }
+            server.settle_but(connections.len()).await;
+            return Answered {
+                status,
+                headers,
+                received,
+                failed: None,
+            };
+        };
+        connections.insert(client, (connection, socket));
+    }
+    let mut open = connections.values_mut();
+    let (_, socket) = open.find(|(id, _)| *id == connection).unwrap();
+    socket.send(message).await.unwrap();
+    let mut received = String::new();
+    let mut is_failing = false;
+    loop {
+        let wait = Duration::from_millis(if is_failing { 100 } else { 10_000 });
+        let event = match tokio::time::timeout(wait, socket.next()).await {
+            Ok(event) => event.unwrap().unwrap().into_text().unwrap(),
+            Err(_) if is_failing => break,
+            Err(_) => panic!("no end of {received}"),
+        };
+        received += &format!("data: {event}\n\n");
+        let event = floway_json::parse(&event).unwrap();
+        match event.get("type").and_then(|kind| kind.as_str()).unwrap() {
+            // After it there may be more, or nothing.
+            "error" if event.get("status").is_none() => is_failing = true,
+            "error" | "response.completed" | "response.incomplete" | "response.failed" => break,
+            _ => {}
+        }
+    }
+    server.settle_but(connections.len()).await;
+    Answered {
+        status: 101,
+        headers,
+        received: received.into_bytes(),
+        failed: None,
+    }
+}
+
 async fn replay(vectors: &str) {
+    let mut connections = BTreeMap::new();
     let vectors: Vectors = serde_json::from_str(vectors).unwrap();
     let server = Server::new(vectors.setup.join(";\n")).await;
     let (mut failures, mut seen, mut ours) = (0, [0; KEPT.len()], BTreeMap::new());
@@ -629,22 +742,24 @@ async fn replay(vectors: &str) {
         for (name, value) in &case.request.headers {
             request = request.header(name, value.trim());
         }
-        let response = server.request(request.body(Body::from(body)).unwrap()).await;
-        let status = response.status().as_u16();
-        let mut headers = floway_http::HttpHeaders::from_response(response.headers()).to_wire();
-        let length = headers.iter().position(|(name, _)| name == "content-length");
-        // The host of the TypeScript server adds it later.
-        let length = length.map(|at| headers.remove(at).1);
-        let mut chunks = response.into_body().into_data_stream();
-        let (mut received, mut failed) = (Vec::new(), None);
-        while let Some(chunk) = chunks.next().await {
-            match chunk {
-                Ok(chunk) => received.extend_from_slice(&chunk),
-                Err(error) => failed = Some(error.to_string()),
+        let answered = match case.request.connection {
+            None => ask(&server, request.body(Body::from(body)).unwrap()).await,
+            Some(connection) => {
+                let opens = case.request.method == "GET";
+                let opens = opens.then(|| request.body(Body::empty()).unwrap());
+                let message = match std::str::from_utf8(&body) {
+                    Ok(text) if !case.request.is_binary => Message::text(text),
+                    _ => Message::binary(body),
+                };
+                say(&server, &mut connections, connection, opens, message).await
             }
-        }
-        server.settle().await;
-        assert!(length.is_none_or(|length| length == received.len().to_string()));
+        };
+        let Answered {
+            status,
+            headers,
+            received,
+            failed,
+        } = answered;
 
         let text = |bytes: &[u8]| settled(&String::from_utf8_lossy(bytes));
         let wire = wire(&server).await;
@@ -728,6 +843,11 @@ async fn images_are_served_alike() {
 #[tokio::test]
 async fn responses_are_served_alike() {
     replay(include_str!("responses.generated.json")).await;
+}
+
+#[tokio::test]
+async fn responses_over_web_sockets_are_served_alike() {
+    replay(include_str!("websocket.generated.json")).await;
 }
 
 #[tokio::test]

@@ -12,24 +12,25 @@ pub mod session;
 mod shape;
 mod stamp;
 mod usage;
+mod websocket;
 
 use std::sync::Arc;
 
 use anyhow::Result;
 use floway_gateway_contracts::metrics::PerformanceOperation;
 use floway_http::HttpHeaders;
-use floway_json::{Json, JsonObject};
+use floway_json::{Json, JsonObject, json};
 use floway_platform::FileStore;
 use floway_protocols::common::HttpRequestBody;
-use floway_protocols::openai_responses::{MISSING_TERMINAL_MESSAGE, canonicalize_payload};
+use floway_protocols::openai_responses::{MISSING_TERMINAL_MESSAGE, canonicalize_payload, opaque_result_to_events};
 use floway_translate::TranslateError;
 use floway_translate::lowering::{
     ResponsesRestorer, lower_agent_messages, lower_responses_custom_tools, lower_standalone_tool_outputs,
 };
-use floway_upstream_runtime::OperationError;
 use floway_upstream_runtime::ops::{
     EventStream, OpenAIResponses, OperationOk, OperationResult, Reply, ResponsesAction, ResponsesRequest,
 };
+use floway_upstream_runtime::{OperationError, ResponseHead};
 use floway_upstream_shared::options::Support;
 
 use super::affinity::compatibility_of;
@@ -43,6 +44,7 @@ use crate::pipelines::common::{
     early_stream, encode_reply, json_response, run_failover, streamed, transform, wrapping,
 };
 use session::{Session, TurnCommitter, store_response};
+pub use websocket::openai_responses_websocket;
 
 const TARGETS: [Protocol; 4] = [
     Protocol::OpenAiResponses,
@@ -56,7 +58,7 @@ const TARGETS: [Protocol; 4] = [
 ///
 /// - <https://github.com/openai/codex/blob/a9b0815167c27ab13719dd12d13b63e02b70d221/codex-rs/codex-api/src/sse/responses.rs#L31-L87>
 /// - <https://github.com/openai/codex/blob/a9b0815167c27ab13719dd12d13b63e02b70d221/codex-rs/codex-api/src/endpoint/responses_websocket.rs#L489-L539>
-const REASONING_INCLUDED: (&str, &str) = ("x-reasoning-included", "true");
+pub const REASONING_INCLUDED: (&str, &str) = ("x-reasoning-included", "true");
 
 fn text<'j>(value: &'j Json, name: &str) -> Option<&'j str> {
     value.get(name)?.as_str()
@@ -173,6 +175,7 @@ async fn ask(
     headers: &Arc<HttpHeaders>,
     model: String,
     request: ResponsesRequest,
+    answers_warmups: bool,
 ) -> OperationResult<EventStream> {
     let codec = &services.chat().affinity;
     let payload = request.payload.as_object().cloned().unwrap_or_default();
@@ -198,7 +201,17 @@ async fn ask(
             if let Some(payload) = request.payload.as_object_mut() {
                 carriers.project(payload, &compatibility_of(&candidate.upstream, &candidate.model));
             }
-            let mut attempted = compact::ask(attempt, request).await;
+            let is_warmup = answers_warmups && request.payload.get("generate").and_then(Json::as_bool) == Some(false);
+            let mut attempted = if is_warmup {
+                let head = ResponseHead {
+                    status: 200,
+                    headers: HttpHeaders::new(),
+                };
+                let events = answer_warmup(attempt).map_err(OperationError::Internal);
+                Attempted::from(events.map(|body| OperationOk { head, body }))
+            } else {
+                compact::ask(attempt, request).await
+            };
             attempted.outcome = attempted.outcome.map(|ok| OperationOk {
                 head: ok.head,
                 body: transform(ok.body, stamp::Stamp::new(services, &candidate)),
@@ -207,6 +220,39 @@ async fn ask(
         }
     };
     run_failover(services, candidates, attempt).await
+}
+
+/// `serializeOpenAIResponsesStreamItemsStage`: one item after the other, for
+/// clients whose settings ask for it.
+fn serialized(services: &Services, events: EventStream) -> EventStream {
+    match services.caller.client_settings.stream_item_serialization.value.as_str() {
+        "always" => serialize_openai_responses(events),
+        _ => events,
+    }
+}
+
+/// `answerOpenAIResponsesWebSocketWarmupStage`: Codex opens every connection
+/// with a request that is to generate nothing. It is answered here; what it
+/// states can be gone on from.
+/// <https://github.com/openai/codex/blob/6989c6548b3737f108e2bb5ae1171b1d2032e30c/codex-rs/core/src/client.rs#L2181-L2184>
+fn answer_warmup(attempt: Attempt<'_>) -> Result<EventStream> {
+    let Attempt {
+        services, candidate, ..
+    } = attempt;
+    Metered::new(services, candidate, PerformanceOperation::Chat).record_request()?;
+    let none = || Json::from(0_u64);
+    let response = json!({
+        "id": "",
+        "object": "response",
+        "model": candidate.model.id.as_str(),
+        "status": "completed",
+        "output": Vec::<Json>::new(),
+        "error": Json::Null,
+        "incomplete_details": Json::Null,
+        "usage": json!({ "input_tokens": none(), "output_tokens": none(), "total_tokens": none() }),
+    });
+    let events = opaque_result_to_events(&response)?;
+    Ok(Box::pin(futures_util::stream::iter(events.into_iter().map(Ok))))
 }
 
 /// A request as its client stated it.
@@ -224,12 +270,12 @@ async fn converse(services: &Services, turn: Turn) -> OperationResult<EventStrea
         headers,
         mut request,
     } = turn;
-    let session = Session::resolve(services, &mut request.payload, None).await?;
+    let session = Session::resolve(services, &mut request.payload, None).await;
+    let session = session.map_err(OperationError::Internal)??;
     let action = request.action;
-    let OperationOk { head, mut body } = ask(services, &headers, model, request).await?;
-    let serialization = &services.caller.client_settings.stream_item_serialization;
-    if action == ResponsesAction::Generate && serialization.value == "always" {
-        body = serialize_openai_responses(body);
+    let OperationOk { head, mut body } = ask(services, &headers, model, request, false).await?;
+    if action == ResponsesAction::Generate {
+        body = serialized(services, body);
     }
     let committer = TurnCommitter::new(session, hex_id("resp_"));
     Ok(OperationOk {

@@ -3,3 +3,4 @@
 
 pub mod http;
 mod multipart;
+pub mod websocket;

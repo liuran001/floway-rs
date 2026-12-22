@@ -26,6 +26,7 @@ use floway_protocols::common::HttpRequestBody;
 use floway_protocols::openai_responses::to_compact_payload;
 use floway_proxy::{ProxyRequestTarget, WebSocketRequest};
 use floway_upstream_runtime::OutboundHttpRequest;
+use floway_upstream_runtime::graceful_interrupt::{InterruptAnswer, InterruptRequest};
 use floway_upstream_runtime::ops::{
     self, EventStream, Handler, OperationOk, ProtocolOp, ResponsesAction, ResponsesRequest, UpstreamCall,
     UpstreamPipelines, decode_response,
@@ -39,7 +40,11 @@ use floway_upstream_shared::options::{ResponsesStore, UpstreamOptionValues};
 use floway_upstream_shared::record::{UpstreamCatalogMode, UpstreamRecord};
 use floway_upstream_shared::url::join_base_and_path;
 use futures_util::StreamExt;
+use hyper_util::rt::TokioIo;
+use hyper_util::service::TowerToHyperService;
 use serde::Deserialize;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::protocol::Role;
 
 /// A clock that tests set, and ids that are never the same.
 #[derive(Default)]
@@ -339,7 +344,7 @@ fn responses() -> Option<Handler<ops::OpenAIResponses>> {
             let retention = config["openaiResponsesRetentionSeconds"].as_i64().unwrap_or(0);
             let is_kept = call.model.options.openai_responses_store != ResponsesStore::ForceFalse;
             let known = &call;
-            manage_responses_session(SessionCall {
+            let mut answered = manage_responses_session(SessionCall {
                 services: &call.services,
                 upstream: &call.upstream,
                 model: &call.model,
@@ -353,8 +358,59 @@ fn responses() -> Option<Handler<ops::OpenAIResponses>> {
                 },
                 send_web_socket: &|_, _| unreachable!(),
             })
-            .await
+            .await;
+            if let (Some(answer), Some(interrupt), Ok(ok)) = (
+                config["interrupted"].as_str(),
+                &call.services.graceful_interrupt,
+                &mut answered.outcome,
+            ) {
+                let body = std::mem::replace(&mut ok.body, Box::pin(futures_util::stream::empty()));
+                ok.body = interruptible(body, interrupt.register(), answer.to_owned());
+            }
+            answered
         })
+    }))
+}
+
+/// `events` of an upstream that can end them early: what it says when it is
+/// asked to is `answer`.
+fn interruptible(
+    mut events: EventStream,
+    mut asked: tokio::sync::oneshot::Receiver<InterruptRequest>,
+    answer: String,
+) -> EventStream {
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                biased;
+                Ok(request) = &mut asked, if !asked.is_terminated() => match answer.as_str() {
+                    "rejected" => request.send(InterruptAnswer::Rejected).unwrap(),
+                    "accepted" => {
+                        request.send(InterruptAnswer::Accepted).unwrap();
+                        wait(2).await;
+                        let event = r#"{"type":"response.incomplete","sequence_number":4,"response":{"id":"up","object":"response","status":"incomplete","output":[],"incomplete_details":{"reason":"interrupted"}}}"#;
+                        let _ = sender.send(Ok(floway_json::parse(event).unwrap())).await;
+                        return;
+                    }
+                    "accepted and forgotten" => request.send(InterruptAnswer::Accepted).unwrap(),
+                    _ => {
+                        wait(100).await;
+                        drop(request);
+                    }
+                },
+                event = events.next() => {
+                    let Some(event) = event else { return };
+                    if sender.send(event).await.is_err() {
+                        return;
+                    }
+                }
+                () = sender.closed() => return,
+            }
+        }
+    });
+    Box::pin(futures_util::stream::unfold(receiver, |mut receiver| async move {
+        Some((receiver.recv().await?, receiver))
     }))
 }
 
@@ -471,6 +527,9 @@ impl Fetcher for Outside {
     }
 }
 
+/// A client's end of a WebSocket.
+pub type Connection = WebSocketStream<TokioIo<hyper::upgrade::Upgraded>>;
+
 pub struct Server {
     pub env: Arc<Env>,
     pub repo: Repo,
@@ -535,10 +594,35 @@ impl Server {
         tower::ServiceExt::oneshot(self.app.clone(), request).await.unwrap()
     }
 
+    /// Opens a WebSocket, unless the server does not want to.
+    pub async fn connect(
+        &self,
+        request: http::Request<Body>,
+    ) -> (http::Response<hyper::body::Incoming>, Option<Connection>) {
+        let (near, far) = tokio::io::duplex(1 << 20);
+        let service = TowerToHyperService::new(self.app.clone());
+        let served = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(far), service);
+        tokio::spawn(served.with_upgrades());
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(near)).await.unwrap();
+        tokio::spawn(connection.with_upgrades());
+        let mut response = sender.send_request(request).await.unwrap();
+        if response.status() != http::StatusCode::SWITCHING_PROTOCOLS {
+            return (response, None);
+        }
+        let upgraded = TokioIo::new(hyper::upgrade::on(&mut response).await.unwrap());
+        let socket = WebSocketStream::from_raw_socket(upgraded, Role::Client, None).await;
+        (response, Some(socket))
+    }
+
     /// Until everything requests started is over.
     pub async fn settle(&self) {
+        self.settle_but(0).await;
+    }
+
+    /// The same while so many connections are open.
+    pub async fn settle_but(&self, connections: usize) {
         let metrics = tokio::runtime::Handle::current().metrics();
-        while metrics.num_alive_tasks() > 0 {
+        while metrics.num_alive_tasks() > connections {
             tokio::time::sleep(std::time::Duration::from_micros(200)).await;
         }
     }

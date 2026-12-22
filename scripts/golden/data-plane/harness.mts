@@ -23,8 +23,9 @@ const { isReplayableBody, readReplayableBody } = await ts('http/src/index.ts');
 const platform = await ts('platform/src/index.ts');
 const { SqlRepo } = await ts('../gateway/repo/src/sql.ts');
 const { initRepo } = await ts('../gateway/repo/src/index.ts');
-const { FileDumpStore, initDumpBroker, initDumpStore } = await ts('../gateway/dump/src/index.ts');
+const { DumpAccumulator, FileDumpStore, initDumpBroker, initDumpStore } = await ts('../gateway/dump/src/index.ts');
 const { initBackgroundSchedulerResolver } = await ts('../gateway/runtime/src/background.ts');
+const { initWebSocketUpgradeResolver } = await ts('../gateway/runtime/src/websocket.ts');
 const { initGatewayRuntimeBindingsResolver } = await ts('../gateway/runtime/src/bindings.ts');
 const { flushBackground, trackBackground } = await ts('../gateway/runtime/__tests__/test-utils/background-tracker.ts');
 const { createMockUpstreamRegistration, installMockUpstreamRegistrations } = await ts('../upstreams/core/runtime/__tests__/mock-upstream.ts');
@@ -68,6 +69,8 @@ export interface Suite {
   request: () => { path: string; body: unknown; credentials?: [string, string][]; headers?: [string, string][] };
   received?: (response: Received) => void;
   answer: (sent: Sent, body: Any) => Answer;
+  /** Requests are messages on WebSockets. */
+  isSocket?: boolean;
 }
 
 const START = Date.UTC(2026, 0, 2, 3, 59, 0);
@@ -189,7 +192,8 @@ export const createHarness = async (suite: Suite) => {
     externalResourceFetcher: async (url: URL) => url.hostname === 'img.example' ? answerFetch(url, { method: 'GET' }) : new Response(null, { status: 404 }),
   };
   initGatewayRuntimeBindingsResolver(() => bindings);
-  initBackgroundSchedulerResolver(() => trackBackground);
+  // A connection registers itself, and does not end before its client leaves.
+  initBackgroundSchedulerResolver(() => suite.isSocket ? () => {} : trackBackground);
   // `copilot` does nothing that a client asks for.
   installMockUpstreamRegistrations([
     createMockUpstreamRegistration({ kind: 'custom' }), createMockUpstreamRegistration({ kind: 'copilot', pipelines: {} }),
@@ -270,6 +274,88 @@ export const createHarness = async (suite: Suite) => {
     ['user-agent', 'client/1'], ['x-forwarded-for', '10.0.0.1, 10.0.0.2'], ['cf-connecting-ip', '::ffff:192.0.2.1'], ['x-real-ip', ' '], ['x-thing', 'plain'],
     ['cookie', 'a=b'], ['accept', '*/*'], ['x-floway-session', ''],
   ];
+  /** The connections that are open, by the credentials of their clients. */
+  const sockets = new Map<string, { id: number; events: Any; frames: string[]; socket: Any }>();
+  let opened = 0;
+  let upgrade: { events: Any; headers: [string, string][] } | null = null;
+  initWebSocketUpgradeResolver((_: Any, events: Any, headers: Any = []) => {
+    upgrade = { events, headers: [...headers] };
+    return new Response(null);
+  });
+  const isLast = (frame: string) => {
+    const { type, status } = JSON.parse(frame);
+    return /^response\.(completed|incomplete|failed)$/.test(type) || type === 'error' && status !== undefined;
+  };
+  if (suite.isSocket) {
+    const { writeCaptured } = DumpAccumulator.prototype;
+    DumpAccumulator.prototype.writeCaptured = function (this: Any, ...args: Any[]) {
+      const written = writeCaptured.apply(this, args);
+      trackBackground(written);
+      return written;
+    };
+  }
+  /** What was written down once nothing more is. */
+  const settled = async () => {
+    const changes = async () => (await db.prepare('SELECT total_changes() AS n').all()).results[0].n;
+    for (let known = -1, quiet = 0; quiet < 20;) {
+      await new Promise(resolve => setTimeout(resolve, 1));
+      await flushBackground();
+      const now = await changes();
+      quiet = now === known ? quiet + 1 : 0;
+      known = now;
+    }
+  };
+  /** Sends a message, on a connection that is opened for it if need be. */
+  const say = async (path: string, headers: [string, string][], own: [string, string][], body: Any) => {
+    const client = JSON.stringify(own);
+    const open = sockets.get(client);
+    const isBinary = chance(10);
+    if (open === undefined || chance(12)) {
+      open?.events.onClose({}, open.socket);
+      sockets.delete(client);
+      upgrade = null;
+      headers.push(['host', 'floway.example'], ['connection', 'upgrade'], ['sec-websocket-version', '13'], ['sec-websocket-key', 'dGhlIHNhbXBsZSBub25jZQ==']);
+      if (chance(97)) headers.push(['upgrade', oneOf(['websocket', 'WebSocket'])]);
+      const response: Response = await app.request(path, { method: 'GET', headers });
+      opened += 1;
+      const request = { path, method: 'GET', headers, body: base64(body), connection: opened, isBinary };
+      if (upgrade === null) return { request, status: response.status, headers: [...response.headers], text: await response.text() };
+      const { events, headers: answered }: Any = upgrade;
+      const frames: string[] = [];
+      const socket = { readyState: 1, send: (text: string) => { frames.push(text); }, close: () => { throw new Error('the server closed the connection'); } };
+      events.onOpen({}, socket);
+      sockets.set(client, { id: opened, events, frames, socket });
+      return { request, status: 101, headers: answered, text: await heard(client, body, isBinary) };
+    }
+    return { request: { path, method: 'WS', headers: [], body: base64(body), connection: open.id, isBinary }, status: 101, headers: [], text: await heard(client, body, isBinary) };
+  };
+  const heard = async (client: string, body: Any, isBinary: boolean) => {
+    const { events, frames, socket } = sockets.get(client)!;
+    events.onMessage({ data: isBinary ? new Uint8Array(Buffer.from(body)) : Buffer.from(body).toString() }, socket);
+    for (let since = performance.now(), known = 0; frames.length === 0 || !isLast(frames.at(-1)!);) {
+      if (frames.length !== known) [since, known] = [performance.now(), frames.length];
+      const waited = performance.now() - since;
+      // After an error there may be more, or nothing.
+      if (waited > 100 && frames.some(frame => JSON.parse(frame).type === 'error')) break;
+      if (waited > 10_000) throw new Error(`no end of the answer to ${body}: ${frames.join('\n')}`);
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    return frames.splice(0).map(frame => `data: ${frame}\n\n`).join('');
+  };
+  const writtenDown = async () => {
+    const [record] = await rows('dump_records');
+    const wire = record === undefined ? null : await new Response(await dumps.openWireStream(record.key_id, record.id)).text();
+    const recorded: Record<string, Any[]> = {};
+    for (const table of RECORDED) {
+      recorded[table] = await rows(table);
+      await db.exec(`DELETE FROM ${table}`);
+    }
+    for (const [table, columns] of Object.entries(KEPT)) {
+      const added = (await db.prepare(`SELECT rowid AS at, ${columns} FROM ${table} WHERE rowid > ? ORDER BY rowid`).bind(seen[table] ?? 0).all()).results;
+      recorded[table] = added.map(({ at, ...row }: Any) => { seen[table] = at; return row; });
+    }
+    return { recorded: Object.fromEntries(Object.entries(recorded).filter(([, found]) => found.length > 0)), wire };
+  };
   const run = async () => {
     clock += oneOf([0, 1, 900, 61_000, 3_600_000]);
     const before = chance(12) ? [`INSERT OR REPLACE INTO site_settings (id, updated_at, request_log_enabled, request_log_record_ip) VALUES (1, 'x', ${pick(2)}, ${pick(2)})`] : [];
@@ -283,6 +369,12 @@ export const createHarness = async (suite: Suite) => {
       ...(chance(1) ? [['x-floway-session', 's']] : []), ...(chance(1) ? [['x-floway-admin-key', 's']] : []),
     ] as [string, string][];
     exchanges = [];
+    if (suite.isSocket) {
+      const { request, text: answer, ...response } = await say(path, headers, own, text);
+      if (response.status === 101) suite.received?.({ status: 200, text: answer, credentials: own });
+      await settled();
+      return { at: clock, before, request, exchanges, response: { ...response, body: base64(answer), failed: null }, ...await writtenDown() };
+    }
     const request = { path, method: 'POST', headers, body: base64(text) };
     const response: Response = await app.request(path, { method: 'POST', headers, body: Buffer.from(text as string) });
     const received: Buffer[] = [];
@@ -296,21 +388,10 @@ export const createHarness = async (suite: Suite) => {
     await flushBackground();
     await new Promise(resolve => setTimeout(resolve, 0));
     await flushBackground();
-    const [record] = await rows('dump_records');
-    const wire = record === undefined ? null : await new Response(await dumps.openWireStream(record.key_id, record.id)).text();
-    const recorded: Record<string, Any[]> = {};
-    for (const table of RECORDED) {
-      recorded[table] = await rows(table);
-      await db.exec(`DELETE FROM ${table}`);
-    }
-    for (const [table, columns] of Object.entries(KEPT)) {
-      const added = (await db.prepare(`SELECT rowid AS at, ${columns} FROM ${table} WHERE rowid > ? ORDER BY rowid`).bind(seen[table] ?? 0).all()).results;
-      recorded[table] = added.map(({ at, ...row }: Any) => { seen[table] = at; return row; });
-    }
     return {
       at: clock, before, request, exchanges,
       response: { status: response.status, headers: [...response.headers], body: base64(Buffer.concat(received)), failed },
-      recorded: Object.fromEntries(Object.entries(recorded).filter(([, found]) => found.length > 0)), wire,
+      ...await writtenDown(),
     };
   };
   return { setup, run, close: () => rmSync(directory, { recursive: true, force: true }) };

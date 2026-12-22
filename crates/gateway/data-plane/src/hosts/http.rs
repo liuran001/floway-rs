@@ -28,7 +28,7 @@ use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use super::multipart::{decode_lossy, decode_strict, parse_multipart};
 use crate::pipelines::common::errors::{contract_violation, filter_response_headers};
 use crate::pipelines::common::response::{ByteStream, InboundBody, body_bytes};
-use crate::pipelines::common::services::{Connection, Environment, Services};
+use crate::pipelines::common::services::{Environment, Services};
 use crate::pipelines::common::{HostError, InboundRequest, InboundResponse};
 
 /// A route, and how its protocol says that Floway failed.
@@ -127,6 +127,15 @@ const FLOWAY_AUTH_HEADERS: [&str; 5] = [
     "x-floway-session",
 ];
 
+/// `stripFlowayAuthHeaders`.
+pub fn strip_floway_auth(mut headers: HttpHeaders) -> HttpHeaders {
+    headers.retain(|name| {
+        let is = |header: &&str| name.eq_ignore_ascii_case(header);
+        !FLOWAY_AUTH_HEADERS.iter().any(is)
+    });
+    headers
+}
+
 /// The status of a client that left before it was answered.
 const CLIENT_CLOSED_REQUEST: u16 = 499;
 
@@ -155,7 +164,7 @@ fn response(status: u16, headers: &[(String, String)], body: Body) -> Result<Res
 }
 
 /// A request nobody keeps a record of.
-fn unrecorded(rendered: InboundResponse) -> Result<Response> {
+pub fn unrecorded(rendered: InboundResponse) -> Result<Response> {
     let InboundBody::Buffered(body) = rendered.body else {
         return Err(anyhow!("an error must be answered with a buffered response"));
     };
@@ -313,7 +322,7 @@ impl Route {
         let is_cut_off = upload_error.is_some();
 
         let settings = environment.repo.call(|repo| repo.site_settings().get()).await?;
-        let mut headers = HttpHeaders::from_response(&parts.headers);
+        let headers = HttpHeaders::from_response(&parts.headers);
         let captures = caller.api_key.dump_retention_seconds.is_some();
         let dump = (captures || settings.request_logs.enabled).then(|| {
             let snapshot = RequestSnapshot {
@@ -344,7 +353,7 @@ impl Route {
             ))
         });
 
-        let services = Services::new(environment, caller, started_at, dump.clone(), Connection::default())?;
+        let services = Services::new(environment, caller, started_at, dump.clone(), None)?;
         let mut unanswered = Unanswered(dump.map(|dump| Record {
             dump,
             services: services.clone(),
@@ -354,14 +363,9 @@ impl Route {
         }
 
         let content_type = headers.get("content-type").map(str::to_owned);
-        headers.retain(|name| {
-            !FLOWAY_AUTH_HEADERS
-                .iter()
-                .any(|header| name.eq_ignore_ascii_case(header))
-        });
         let inbound = InboundRequest {
             uri: parts.uri,
-            headers: Arc::new(headers),
+            headers: Arc::new(strip_floway_auth(headers)),
             body: parse_request_body(&body, content_type.as_deref()),
         };
         drop(body);

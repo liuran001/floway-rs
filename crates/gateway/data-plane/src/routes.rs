@@ -8,6 +8,7 @@ use axum::extract::Request;
 use axum::routing::{MethodFilter, on};
 
 use crate::hosts::http::Route;
+use crate::hosts::websocket::WebSocketRoute;
 use crate::pipelines::alpha_search::alpha_search;
 use crate::pipelines::chat::anthropic_messages::anthropic_messages;
 use crate::pipelines::chat::anthropic_messages::count_tokens::anthropic_messages_count_tokens;
@@ -15,7 +16,9 @@ use crate::pipelines::chat::anthropic_messages::errors::render_host_error as ren
 use crate::pipelines::chat::gemini_generate_content::errors::render_host_error as render_gemini_host_error;
 use crate::pipelines::chat::gemini_generate_content::gemini_generate_content;
 use crate::pipelines::chat::openai_chat_completions::openai_chat_completions;
-use crate::pipelines::chat::openai_responses::{openai_responses, openai_responses_compact};
+use crate::pipelines::chat::openai_responses::{
+    REASONING_INCLUDED, openai_responses, openai_responses_compact, openai_responses_websocket,
+};
 use crate::pipelines::common::openai_errors::render_openai_host_error;
 use crate::pipelines::common::services::Environment;
 use crate::pipelines::completions::openai_completions;
@@ -30,6 +33,12 @@ macro_rules! route {
         }
     };
 }
+
+const RESPONSES_WEBSOCKET: WebSocketRoute = WebSocketRoute {
+    run: openai_responses_websocket,
+    headers: &[REASONING_INCLUDED],
+    render_error: render_openai_host_error,
+};
 
 /// `mountDataPlane`.
 pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
@@ -49,10 +58,8 @@ pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
         &["/v1/chat/completions", "/chat/completions"],
         route!(openai_chat_completions, render_openai_host_error),
     );
-    mount(
-        &["/v1/responses", "/responses"],
-        route!(openai_responses, render_openai_host_error),
-    );
+    let responses = ["/v1/responses", "/responses"];
+    mount(&responses, route!(openai_responses, render_openai_host_error));
     mount(
         &["/v1/responses/compact", "/responses/compact"],
         route!(openai_responses_compact, render_openai_host_error),
@@ -85,5 +92,10 @@ pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
         &["/v1/images/edits", "/images/edits"],
         route!(openai_images_edits, render_openai_host_error),
     );
+    for path in responses {
+        let environment = environment.clone();
+        let serve = move |request: Request| RESPONSES_WEBSOCKET.serve(environment.clone(), request);
+        router = router.route(path, on(MethodFilter::GET, serve));
+    }
     router
 }

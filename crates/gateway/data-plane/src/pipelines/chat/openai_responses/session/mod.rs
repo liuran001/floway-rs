@@ -10,8 +10,8 @@ use anyhow::{Result, ensure};
 use async_stream::stream;
 use floway_json::{Json, JsonObject, ObjectExt};
 use floway_protocols::openai_responses::is_compaction_item;
+use floway_upstream_runtime::StreamFailure;
 use floway_upstream_runtime::ops::EventStream;
-use floway_upstream_runtime::{OperationError, StreamFailure};
 use futures_util::StreamExt;
 
 pub use super::errors::SessionError;
@@ -26,6 +26,7 @@ pub struct Session {
     services: Services,
     store: Arc<Mutex<SessionStore>>,
     writes_state: bool,
+    writes_durable_state: bool,
 }
 
 impl Session {
@@ -43,11 +44,12 @@ impl Session {
         services: &Services,
         payload: &mut Json,
         connection: Option<&ConnectionMemory>,
-    ) -> Result<Self, OperationError> {
-        let store = SessionStore::new(services, payload.get("store"), connection).map_err(OperationError::Internal)?;
+    ) -> Result<Result<Self, SessionError>> {
+        let store = SessionStore::new(services, payload.get("store"), connection)?;
         let session = Self {
             services: services.clone(),
             writes_state: store.writes_state(),
+            writes_durable_state: store.writes_durable_state(),
             store: Arc::new(Mutex::new(store)),
         };
         let mut stated = payload.as_object().cloned().unwrap_or_default();
@@ -59,15 +61,19 @@ impl Session {
             let resolve = move |store: &mut SessionStore| Ok((store.resolve(&mut stated)?, stated));
             session.blocking(resolve).await
         };
-        let (resolved, resolved_payload) = resolved.map_err(OperationError::Internal)?;
-        if let Err(error) = resolved {
-            if let Some(dump) = &services.dump {
-                dump.gateway_error();
-            }
-            return Err(error.into());
+        let (resolved, resolved_payload) = resolved?;
+        if let (Err(_), Some(dump)) = (&resolved, &services.dump) {
+            dump.gateway_error();
         }
-        *payload = resolved_payload.into();
-        Ok(session)
+        Ok(resolved.map(|()| {
+            *payload = resolved_payload.into();
+            session
+        }))
+    }
+
+    /// Whether what this turn brings outlives the client's connection.
+    pub fn writes_durable_state(&self) -> bool {
+        self.writes_durable_state
     }
 
     /// Whether nothing is stored for this turn, so that no work of it blocks.

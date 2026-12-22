@@ -172,10 +172,17 @@ impl ResponsesSessionStore for KeySessions {
 }
 
 /// What a client's own WebSocket keeps between its turns.
-#[derive(Default)]
+#[derive(Clone)]
+pub struct ConnectionServices {
+    pub web_sockets: Arc<WebSocketSlot>,
+    pub dial: Arc<RequestDial>,
+    pub web_search: Arc<WebSearchService>,
+}
+
+/// What a turn on a client's own WebSocket takes of it.
 pub struct Connection {
-    pub web_sockets: Option<Arc<WebSocketSlot>>,
-    pub graceful_interrupt: Option<Arc<GracefulInterrupt>>,
+    pub shared: ConnectionServices,
+    pub graceful_interrupt: Arc<GracefulInterrupt>,
 }
 
 pub struct RequestServices {
@@ -211,13 +218,16 @@ impl Services {
         caller: ApiKeyCaller,
         started_at: i64,
         dump: Option<Arc<DumpAccumulator>>,
-        connection: Connection,
+        connection: Option<Connection>,
     ) -> Result<Self> {
-        let dial = Arc::new(RequestDial::new(environment.dial.clone()));
-        let web_search = Arc::new(WebSearchService::new(
-            environment.repo.clone(),
-            environment.external.clone(),
-        ));
+        let (dial, web_search) = match &connection {
+            Some(connection) => (connection.shared.dial.clone(), connection.shared.web_search.clone()),
+            None => {
+                let web_search = WebSearchService::new(environment.repo.clone(), environment.external.clone());
+                let dial = RequestDial::new(environment.dial.clone());
+                (Arc::new(dial), Arc::new(web_search))
+            }
+        };
         let secret =
             floway_gateway_repo::server_secret::parse_server_secret(&caller.api_key.server_secret, "server secret")?
                 .to_owned();
@@ -254,22 +264,14 @@ impl Services {
     /// exchanges with its upstreams are still recorded.
     pub fn sub_request(&self) -> Self {
         let capture = self.upstream.capture.clone();
-        let (connection, background) = (Connection::default(), self.upstream.background.clone());
+        let background = self.upstream.background.clone();
         let (environment, caller) = (&self.environment, &self.caller);
         Self(Arc::new(RequestServices {
             environment: environment.clone(),
             caller: caller.clone(),
             started_at: environment.repo.now_ms(),
             dump: None,
-            upstream: upstream_services(
-                environment,
-                caller,
-                &self.dial,
-                &self.hasher,
-                capture,
-                connection,
-                background,
-            ),
+            upstream: upstream_services(environment, caller, &self.dial, &self.hasher, capture, None, background),
             web_search: self.web_search.clone(),
             dial: self.dial.clone(),
             hasher: self.hasher.clone(),
@@ -342,16 +344,19 @@ fn upstream_services(
     dial: &Arc<RequestDial>,
     hasher: &Arc<LazyHasher>,
     capture: Option<Arc<dyn HttpCapture>>,
-    connection: Connection,
+    connection: Option<Connection>,
     background: TaskTracker,
 ) -> UpstreamServices {
+    let (web_sockets, graceful_interrupt) = connection
+        .map(|connection| (connection.shared.web_sockets, connection.graceful_interrupt))
+        .unzip();
     UpstreamServices {
         http: Arc::new(RequestHttp(dial.clone())),
         capture,
         repo: Arc::new(UpstreamState(environment.repo.clone())),
         files: environment.files.clone(),
-        web_sockets: connection.web_sockets,
-        graceful_interrupt: connection.graceful_interrupt,
+        web_sockets,
+        graceful_interrupt,
         responses_session: Some(Arc::new(KeySessions {
             repo: environment.repo.clone(),
             api_key_id: caller.api_key.id.clone(),

@@ -187,7 +187,7 @@ fn query_parameter(uri: &Uri, name: &str) -> Option<String> {
 /// The API key a request presents. An empty source counts as absent, so it
 /// does not hide a key further down: some clients send an empty `x-api-key`
 /// next to a real `Authorization`. Surrounding white space is tolerated.
-fn presented_api_key(headers: &HeaderMap, uri: &Uri) -> Option<String> {
+pub fn presented_api_key(headers: &HeaderMap, uri: &Uri) -> Option<String> {
     let header = |name| header_text(headers, name);
     query_parameter(uri, "key")
         .and_then(|key| present(&key))

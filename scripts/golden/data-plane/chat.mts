@@ -553,3 +553,25 @@ export const generation = (name: string): Suite => {
     },
   };
 };
+
+const NO_TURNS = [...BAD, 'x', '7', '{"type":"response.create"}', '{"type":"response.create","model":5,"input":[],"event_id":"e"}', '{"type":"response.cancel"}', '{"type":"response.create","model":"to-all","event_id":7}', '{"type":"response.create","model":"to-all","input":5}'];
+const NO_INTERRUPTS = [
+  { type: 'response.interrupt' }, { type: 'response.interrupt', response_id: 'resp_gone', mode: 'discard_partial_items', event_id: 'i' },
+  { type: 'response.interrupt', response_id: 'resp_gone', event_id: 'i' }, { type: 'response.interrupt', response_id: '', mode: 'discard_partial_items' }, { type: 'response.interrupt', response_id: 5, mode: 'discard_partial_items', event_id: 5 },
+];
+/** Responses over the client's own WebSocket. */
+export const connected = (): Suite => {
+  const suite = generation('openaiResponses');
+  return {
+    ...suite, isSocket: true,
+    before: () => [...suite.before!(), ...chance(6) ? [`UPDATE api_keys SET enabled = ${pick(3) > 0 ? 1 : 0} WHERE id = 'k-user'`] : []],
+    request: () => {
+      const { path, body, headers, credentials } = suite.request();
+      const made = { path: path.replace('/compact', ''), ...(headers === undefined ? {} : { headers }), ...(credentials === undefined ? {} : { credentials }) };
+      if (typeof body === 'string' || chance(3)) return { ...made, body: oneOf(NO_TURNS) };
+      if (chance(4)) return { ...made, body: oneOf(NO_INTERRUPTS) };
+      // TypeScript forgets how the numbers of a message were spelled.
+      return { ...made, body: { type: 'response.create', ...some({ event_id: [30, () => 'event-1'], generate: [15, () => oneOf<unknown>([false, false, false, true, null])] }), ...JSON.parse(realize(body)) } };
+    },
+  };
+};

@@ -81,7 +81,7 @@ pub fn complete_usage(usage: &Json) -> Json {
 pub struct ResourceDefaults {
     request: JsonObject,
     created_at: i64,
-    stored: bool,
+    pub stored: bool,
 }
 
 impl ResourceDefaults {
@@ -111,7 +111,7 @@ impl Complete {
     /// that the upstream leaves out is what the request said, or else the
     /// schema's default.
     /// <https://github.com/openresponses/openresponses/blob/92c12d96d7b61d6d15e2214daa5e9c6000ab6e1c/public/openapi/openapi.json#L2691-L2778>
-    fn response(&self, upstream: &JsonObject, is_over: bool) -> JsonObject {
+    pub fn response(&self, upstream: &JsonObject, is_over: bool) -> JsonObject {
         let request = &self.defaults.request;
         let both = |name: &str| [upstream.get(name), request.get(name)];
         let or = |name: &str, fallback: Json| stated(both(name), || fallback);
@@ -154,10 +154,9 @@ impl Complete {
             },
         }
     }
-}
 
-impl Transform for Complete {
-    fn event(&mut self, mut event: Json, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
+    /// `event`, with what its response has to state.
+    pub fn complete(&self, mut event: Json) -> Json {
         let is_over = is_terminal_event(&event);
         if is_over
             || matches!(
@@ -171,7 +170,13 @@ impl Transform for Complete {
                 event.set("response", response);
             }
         }
-        out.push(event);
+        event
+    }
+}
+
+impl Transform for Complete {
+    fn event(&mut self, event: Json, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
+        out.push(self.complete(event));
         Ok(())
     }
 }
