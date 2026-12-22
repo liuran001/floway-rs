@@ -4,6 +4,7 @@ mod affinity;
 pub mod count_tokens;
 pub mod errors;
 mod hosted_tools;
+mod images;
 mod stamp;
 mod usage;
 
@@ -22,7 +23,7 @@ use floway_protocols::gemini_generate_content::{
 };
 use floway_upstream_runtime::ops::{EventStream, GeminiGenerateContent, OperationOk, OperationResult, Reply};
 use floway_upstream_runtime::{OperationError, ResponseHead, StreamFailure};
-use floway_upstream_shared::endpoints::{ModelEndpoint, ModelKind};
+use floway_upstream_shared::endpoints::{ModelEndpoint, ModelEndpoints, ModelKind};
 use futures_util::StreamExt;
 
 use super::affinity::{compatibility_of, select_candidates};
@@ -266,6 +267,12 @@ fn is_viable(candidate: &GatewayModelCandidate, payload: &Json) -> bool {
     model.supports_text_output() && pick_target(&TARGETS, model.endpoints).is_some()
 }
 
+/// `isGeminiOpenAIImageTarget`: whether the images come from an upstream that
+/// has only OpenAI's image API.
+fn is_made_by_openai(endpoints: ModelEndpoints, payload: &Json) -> bool {
+    wants_image_output(payload) && !endpoints.has(ModelEndpoint::GeminiGenerateContent)
+}
+
 /// `suppressGeminiGenerateContentThoughtsStage`: a client that did not ask for
 /// thoughts sees nothing of the empty ones that hold what a translation has to
 /// carry.
@@ -368,7 +375,11 @@ async fn respond(
             if let Some(payload) = payload.as_object_mut() {
                 carriers.project(payload, &compatibility_of(&candidate.upstream, &candidate.model));
             }
+            let has_signatures = !is_made_by_openai(candidate.model.endpoints, &payload);
             let mut attempted = hosted_tools::ask(attempt, payload).await;
+            if !has_signatures {
+                return attempted;
+            }
             attempted.outcome = attempted.outcome.map(|ok| OperationOk {
                 head: ok.head,
                 body: transform(ok.body, stamp::Stamp::new(services, &candidate)),

@@ -16,7 +16,6 @@ use floway_json::{Json, JsonObject, ObjectExt, encode_hex, json};
 use floway_protocols::common::ProtocolStreamError;
 use floway_protocols::gemini_generate_content::{
     MISSING_TERMINAL_MESSAGE, Parts, has_part_data, is_error_event, is_prompt_block_reason, is_terminal_finish_reason,
-    wants_image_output,
 };
 use floway_translate::SidecarCodec;
 use floway_upstream_runtime::ops::{EventStream, OperationOk};
@@ -27,7 +26,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use self::google_search::Searches;
 use self::grounding::Grounding;
-use super::{TARGETS, ask_target, errors, usage};
+use super::{TARGETS, ask_target, errors, images, is_made_by_openai, usage};
 use crate::pipelines::chat::sidecar::{self, SidecarDomain};
 use crate::pipelines::chat::{Attempt, Protocol, pick_target};
 use crate::pipelines::common::Attempted;
@@ -680,9 +679,8 @@ fn invocation(
 pub async fn ask(attempt: Attempt<'_>, mut payload: Json) -> Attempted<EventStream> {
     let own = Protocol::GeminiGenerateContent;
     let endpoints = attempt.candidate.model.endpoints;
-    if wants_image_output(&payload) && pick_target(&[own], endpoints).is_none() {
-        let error = anyhow!("The image endpoints are not served yet");
-        return Attempted::from(Err(OperationError::Internal(error)));
+    if is_made_by_openai(endpoints, &payload) {
+        return images::ask(attempt, &payload).await;
     }
     let target = pick_target(&TARGETS, endpoints).unwrap_or(own);
     let plan = match Plan::prepare(attempt, target, &payload) {

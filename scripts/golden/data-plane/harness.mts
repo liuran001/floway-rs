@@ -64,7 +64,7 @@ export interface Suite {
   rules?: () => unknown;
   /** What an operator changes before a request. */
   before?: () => string[];
-  /** A request. The body is not yet `realize`d; a string is sent as it is. */
+  /** A request. The body is not yet `realize`d; a string or bytes are sent as they are. */
   request: () => { path: string; body: unknown; credentials?: [string, string][]; headers?: [string, string][] };
   received?: (response: Received) => void;
   answer: (sent: Sent, body: Any) => Answer;
@@ -275,15 +275,15 @@ export const createHarness = async (suite: Suite) => {
     before.push(...suite.before?.() ?? []);
     for (const sql of before) await db.exec(sql);
     const { path, body, credentials: known, headers: more = [] } = suite.request();
-    const text = typeof body === 'string' ? body : realize(body);
+    const text = typeof body === 'string' || body instanceof Uint8Array ? body : realize(body);
     const own = known ?? credentials();
     const headers = [
-      ...own, ...(chance(92) ? [['content-type', chance(90) ? 'application/json' : 'text/plain']] : []), ...CLIENT.filter(([name]) => chance(15) && !more.some(([other]) => other === name)), ...more,
+      ...own, ...(chance(92) ? [['content-type', chance(90) ? 'application/json' : 'text/plain']] : []).filter(() => !more.some(([name]) => name === 'content-type')), ...CLIENT.filter(([name]) => chance(15) && !more.some(([other]) => other === name)), ...more,
       ...(chance(1) ? [['x-floway-session', 's']] : []), ...(chance(1) ? [['x-floway-admin-key', 's']] : []),
     ] as [string, string][];
     exchanges = [];
     const request = { path, method: 'POST', headers, body: base64(text) };
-    const response: Response = await app.request(path, { method: 'POST', headers, body: Buffer.from(text) });
+    const response: Response = await app.request(path, { method: 'POST', headers, body: Buffer.from(text as string) });
     const received: Buffer[] = [];
     let failed: string | null = null;
     try {

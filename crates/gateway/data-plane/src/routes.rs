@@ -20,6 +20,7 @@ use crate::pipelines::common::openai_errors::render_openai_host_error;
 use crate::pipelines::common::services::Environment;
 use crate::pipelines::completions::openai_completions;
 use crate::pipelines::embeddings::openai_embeddings;
+use crate::pipelines::image::{openai_images_edits, openai_images_generations};
 
 macro_rules! route {
     ($run:path, $render_error:path) => {
@@ -75,6 +76,14 @@ pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
     mount(
         &["/v1/completions", "/completions"],
         route!(openai_completions, render_openai_host_error),
+    );
+    mount(
+        &["/v1/images/generations", "/images/generations"],
+        route!(openai_images_generations, render_openai_host_error),
+    );
+    mount(
+        &["/v1/images/edits", "/images/edits"],
+        route!(openai_images_edits, render_openai_host_error),
     );
     router
 }

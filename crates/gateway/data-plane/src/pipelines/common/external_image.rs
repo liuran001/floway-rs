@@ -12,6 +12,8 @@ use futures_util::future::{BoxFuture, FutureExt, Shared};
 use url::Url;
 
 const MAX_REDIRECTS: usize = 5;
+const DEFAULT_MAX_BYTES: usize = 50 * 1024 * 1024;
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// `ExternalImageFetchResult` of a success.
 #[derive(Debug, Clone)]
@@ -114,6 +116,11 @@ impl ExternalImageFetcher {
             timeout,
             requests: Mutex::default(),
         }
+    }
+
+    /// One with the usual limits.
+    pub fn with_defaults(fetcher: Arc<dyn Fetcher>) -> Self {
+        Self::new(fetcher, DEFAULT_MAX_BYTES, DEFAULT_TIMEOUT)
     }
 
     pub async fn fetch(&self, url: &str) -> FetchedImage {

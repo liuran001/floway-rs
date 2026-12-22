@@ -207,6 +207,19 @@ impl FileStore {
         }
     }
 
+    /// The first `length` bytes of a file, or all of a shorter one, read on
+    /// the calling thread.
+    pub fn prefix_blocking(&self, key: &str, length: u64) -> Result<Option<Vec<u8>>, FileStoreError> {
+        let file = match std::fs::File::open(self.path_for(key)?) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(Self::io(key)(e)),
+        };
+        let mut bytes = Vec::new();
+        io::Read::read_to_end(&mut io::Read::take(file, length), &mut bytes).map_err(Self::io(key))?;
+        Ok(Some(bytes))
+    }
+
     /// Streams a file in 64 KiB chunks; `None` when it does not exist.
     pub async fn get_stream(
         &self,

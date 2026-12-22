@@ -5,7 +5,7 @@
 
 /// The `SyntaxError` the TC39 decoders throw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("SyntaxError: invalid {0} input")]
+#[error("invalid {0} input")]
 pub struct DecodeError(&'static str);
 
 #[derive(Clone, Copy, PartialEq, Eq)]

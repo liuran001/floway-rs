@@ -6,6 +6,7 @@ pub mod errors;
 pub mod external_image;
 pub mod failover;
 pub mod gemini_errors;
+pub mod image_bytes;
 pub mod metering;
 pub mod openai_errors;
 pub mod response;

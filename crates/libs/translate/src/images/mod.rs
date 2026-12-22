@@ -240,6 +240,11 @@ impl ImageEvents {
         Ok(())
     }
 
+    /// Whether what follows comes to nothing.
+    pub fn is_finished(&self) -> bool {
+        self.has_ended
+    }
+
     /// Adds what is left at the end of the stream.
     pub fn finish(&mut self, out: &mut Vec<Frame>) -> Result<(), TranslateError> {
         if self.has_ended {

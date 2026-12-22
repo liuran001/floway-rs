@@ -188,7 +188,8 @@ impl Transport for Script {
                 url: request.url,
                 method: request.method,
                 headers,
-                body: String::from_utf8(body.to_vec()).unwrap(),
+                // As TS decodes what it records.
+                body: String::from_utf8_lossy(&body).into_owned(),
             };
             if is_outside(&sent.url) {
                 let answer = {
@@ -408,6 +409,15 @@ fn mock_pipelines() -> UpstreamPipelines {
         }),
         openai_embeddings: call::<ops::OpenAIEmbeddings>(|payload, model| {
             ("/embeddings".into(), HttpRequestBody::Json(json(payload, model).into()))
+        }),
+        openai_images_generations: call::<ops::OpenAIImagesGenerations>(|payload, model| {
+            (
+                "/images/generations".into(),
+                HttpRequestBody::Json(json(payload, model).into()),
+            )
+        }),
+        openai_images_edits: call::<ops::OpenAIImagesEdits>(|request, model| {
+            ("/images/edits".into(), request.serialize(&model.upstream_model_id))
         }),
         ..UpstreamPipelines::default()
     }

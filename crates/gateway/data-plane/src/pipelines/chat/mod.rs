@@ -24,11 +24,8 @@ use floway_gateway_catalog::GatewayModelCandidate;
 use floway_gateway_contracts::dump::DumpTargetApi;
 use floway_http::HttpHeaders;
 use floway_json::{Json, ObjectExt};
-use floway_protocols::common::Frame;
 use floway_translate::lowering::StreamRestorer;
-use floway_translate::{
-    Ambient, EventTranslator, InputError, TranslateError, TranslateOptions, Translation, translate,
-};
+use floway_translate::{Ambient, InputError, TranslateError, TranslateOptions, Translation, translate};
 use floway_upstream_runtime::ops::{
     EventStream, MessagesRequest, OperationOk, OperationResult, ResponsesAction, ResponsesRequest,
 };
@@ -40,7 +37,7 @@ pub use floway_translate::Protocol;
 use affinity::{AffinityCodec, AffinityIdentity, Ranking, select_candidates};
 use sidecar::{SidecarDomain, Sidecars};
 
-use super::common::translation::translate_upstream_error;
+use super::common::translation::{Bridge, translate_upstream_error};
 use super::common::{
     Attempted, CandidateErrors, Services, Transform, TranslationRecord, resolve_candidates, transform,
 };
@@ -159,48 +156,6 @@ impl<R: StreamRestorer + 'static> Transform for Restore<R> {
     }
 }
 
-/// `bridgeTranslatedStream`.
-struct Bridge {
-    services: Services,
-    events: EventTranslator,
-    frames: Vec<Frame>,
-}
-
-impl Bridge {
-    /// Passes the events on that were made, whether or not making more failed.
-    fn pass(&mut self, made: Result<(), TranslateError>, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
-        out.extend(self.frames.drain(..).filter_map(|frame| match frame {
-            Frame::Event(event) => Some(event),
-            Frame::Done => None,
-        }));
-        made.map_err(|error| StreamFailure::Internal(error.into()))
-    }
-
-    fn accept(&mut self, frame: &Frame, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
-        if let Some(dump) = &self.services.dump {
-            dump.upstream_frame(frame);
-        }
-        let made = self.events.accept(frame, &mut self.frames);
-        self.pass(made, out)
-    }
-}
-
-impl Transform for Bridge {
-    fn event(&mut self, event: Json, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
-        self.accept(&Frame::Event(event), out)
-    }
-
-    fn end(&mut self, out: &mut Vec<Json>) -> Result<(), StreamFailure> {
-        self.accept(&Frame::Done, out)?;
-        let made = self.events.finish(&mut self.frames);
-        self.pass(made, out)
-    }
-
-    fn is_finished(&self) -> bool {
-        self.events.is_finished()
-    }
-}
-
 /// Restates `payload` for an upstream of another protocol. `refuse` tells the
 /// client of a request that the other protocol cannot state.
 async fn translated(
@@ -270,11 +225,7 @@ pub async fn call_translated(
     let target_api = target_api(target);
     match Box::pin(call_target(attempt, target, request)).await {
         Ok(OperationOk { head, body }) => {
-            let bridge = Bridge {
-                services: services.clone(),
-                events: translation.events(services.repo().now_ms() / 1000),
-                frames: Vec::new(),
-            };
+            let bridge = Bridge::new(services, translation.events(services.repo().now_ms() / 1000));
             Attempted {
                 outcome: Ok(OperationOk {
                     head,

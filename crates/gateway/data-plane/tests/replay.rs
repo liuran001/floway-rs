@@ -239,9 +239,13 @@ fn carrier(text: &[u8]) -> Option<(usize, String)> {
         })
 }
 
-/// How long is what a parser of JSON said at the start of `text`, which has
+/// How long is what a parser of JSON or base64 said at the start of `text`, which has
 /// other words in each implementation.
 fn syntax_error(text: &[u8]) -> Option<usize> {
+    let of_base64 = ["The base64 input ", "Found a character ", "invalid base64 input"];
+    if of_base64.iter().any(|start| text.starts_with(start.as_bytes())) {
+        return text.iter().position(|byte| b"\"\\".contains(byte));
+    }
     if text.starts_with(b"output IR write targets ") {
         let end = text.windows(5).position(|part| part == b"ended").map(|at| at + 5);
         return end.or_else(|| Some(text.iter().position(|byte| *byte == b']')? + 1));
@@ -294,6 +298,14 @@ fn as_answered_here(body: &str, ours: &BTreeMap<String, String>) -> String {
     text
 }
 
+/// How long the boundary is that `text` starts with, if it follows what
+/// introduces one in a multipart body or its `content-type`.
+fn boundary_length(before: &[u8], text: &[u8]) -> Option<usize> {
+    let is_introduced = before.ends_with(b"boundary=") || before.ends_with(b"--");
+    let length = text.iter().take_while(|byte| byte.is_ascii_hexdigit()).count();
+    (is_introduced && length == 32).then_some(length)
+}
+
 /// Without ids and what only describes the implementation.
 fn settled(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -303,7 +315,7 @@ fn settled(text: &str) -> String {
         let rest = &bytes[at..];
         let starts = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
         let quote = rest.iter().take_while(|byte| **byte == b'\\').count();
-        if starts && let Some(length) = id_length(rest) {
+        if starts && let Some(length) = id_length(rest).or_else(|| boundary_length(&bytes[..at], rest)) {
             out.push(b'#');
             at += length;
         } else if starts && let Some((length, opened)) = carrier(rest).or_else(|| sidecar(rest)) {
@@ -375,7 +387,7 @@ fn settled_value(value: &mut Value, varies: Varies) {
     match value {
         Value::String(text) => {
             // A body that a client or an upstream was sent.
-            if text.starts_with("eyJ")
+            if (text.starts_with("eyJ") || text.starts_with("LS"))
                 && let Some(body) = floway_json::decode_canonical_base64(text)
             {
                 *text = settled(&String::from_utf8_lossy(&body));
@@ -690,6 +702,11 @@ async fn messages_are_served_alike() {
 #[tokio::test]
 async fn gemini_generate_content_is_served_alike() {
     replay(include_str!("gemini.generated.json")).await;
+}
+
+#[tokio::test]
+async fn images_are_served_alike() {
+    replay(include_str!("images.generated.json")).await;
 }
 
 #[tokio::test]

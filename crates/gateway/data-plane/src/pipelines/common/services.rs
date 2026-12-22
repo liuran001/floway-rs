@@ -300,10 +300,15 @@ impl Services {
         payload: &Json,
         work: impl FnOnce(&FileStore) -> T + Send + 'static,
     ) -> T {
-        let files = self.environment.files.clone();
         if !payload.contains_lazy_text() {
-            return work(&files);
+            return work(&self.environment.files);
         }
+        self.read_files(work).await
+    }
+
+    /// Does `work`, which reads files, where it may block.
+    pub async fn read_files<T: Send + 'static>(&self, work: impl FnOnce(&FileStore) -> T + Send + 'static) -> T {
+        let files = self.environment.files.clone();
         let work = self.0.runtime.spawn_blocking(move || work(&files));
         work.await
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic.into_panic()))
