@@ -346,7 +346,7 @@ const GOOGLE_QUERIES = [
 const GOOGLE_TOOLS = ['Search the web for relevant information when', 'Searches for images based on a list', 'Extract all content from the given list of URLs'];
 const imageUrl = () => oneOf(['https://img.example/1', 'https://img.example/2', 'http://img.example/3#x', 'https://u:p@img.example/', 'ftp://img.example/', 'https://img.example/4']);
 /** What the web has at `url`. */
-const outside = (url: string, body: Any): Answer => {
+export const outside = (url: string, body: Any): Answer => {
   if (url.startsWith('https://img.example/') || url.startsWith('http://img.example/')) {
     const type = (): [string, string][] => chance(80) ? [['content-type', oneOf(['image/png', 'image/jpeg; x=1', 'text/html'])]] : [];
     const bytes = () => oneOf([Buffer.from(PIXEL, 'base64'), Buffer.from('GIF89a\x00\x10\x00\x08rest', 'latin1'), Buffer.from('broken'), Buffer.from('odd'), Buffer.alloc(0)]);
@@ -363,7 +363,7 @@ const searchAnswer = (images?: boolean): Answer => {
   if (chance(15)) return refusal([{ detail: { error: 'no key' } }, { error: 'x' }]);
   return answerJson({ results: many(pick(4), () => ({ title: prose(), url: `https://${oneOf(['a', 'b'])}.example/`, ...some({ content: [90, () => prose()], published_date: [40, () => '2026-01-01'], ...images ? { images: [50, () => many(pick(4), () => chance(50) ? imageUrl() : { url: imageUrl(), ...some({ description: [60, () => prose()] }) })] } : {} }) })), ...images ? { images: many(pick(6), imageUrl) } : {} });
 };
-const SEARCH_CONFIGS = ["backend = 'tavily', tavily_api_key = 'key-search'", "backend = 'tavily', tavily_api_key = ''", "backend = 'disabled'"];
+export const SEARCH_CONFIGS = ["backend = 'tavily', tavily_api_key = 'key-search'", "backend = 'tavily', tavily_api_key = ''", "backend = 'disabled'"];
 const settings = (scope: string) => {
   const settings = some({ streamItemSerialization: [40, () => 'always'], anthropicMessagesCacheTtl: [60, () => oneOf(['off', '5m', '1h'])], openaiResponsesRetentionSeconds: [85, () => 2_592_000], openaiResponsesPingKeepAlive: [30, () => true] });
   return `INSERT OR REPLACE INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES (${scope}, '${JSON.stringify(settings)}', 'x')`;

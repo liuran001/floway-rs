@@ -152,5 +152,7 @@ environment must drop them, and the binary refuses to start while
 | Dates in Google Search's `timeRangeFilter` | Whatever `Date.parse` of V8 reads. | ISO 8601 and RFC 3339, as Google's API documents; another date is refused as invalid. | A client of Google's API sends nothing else. |
 | `cachedContentTokenCount: null` in a Gemini upstream's usage, `cached_tokens: null` in a Responses upstream's | Fails the response with an internal error. | Counted as none. | Servers built with Python state an unset field so. |
 | `response.created` without `output` from a Responses upstream | Fails with an internal error (500). | Read as an empty output. | The events that follow state the items. |
+| Whole numbers spelled `2.0` in a Codex search request | Refused ("expected number, received object"), or ignored in a `recency`. | Read as the number. | The same JSON number. |
+| Codex search passed on to an upstream | Known fields first, in the order of the schema. | The order of the client. | Same JSON object. |
 | Recompressed images | sharp (libvips) makes the WebP. | libwebp of the same quality after a Lanczos resize, so other bytes with the same dimensions. Cached images of the Node target stay valid. | The model sees the same picture. |
 | AVIF and SVG images for the model | Recompressed as WebP. | Handled as an image that cannot be read, as a damaged one is. | Image search results are rarely either; decoders for them are large. |

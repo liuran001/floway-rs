@@ -364,6 +364,12 @@ fn streamed(payload: &Json, model: &UpstreamModel) -> HttpRequestBody {
 
 fn mock_pipelines() -> UpstreamPipelines {
     UpstreamPipelines {
+        alpha_search: call::<ops::AlphaSearch>(|payload, model| {
+            (
+                "/alpha/search".into(),
+                HttpRequestBody::Json(json(payload, model).into()),
+            )
+        }),
         openai_chat_completions: call::<ops::OpenAIChatCompletions>(|payload, model| {
             ("/chat/completions".into(), streamed(payload, model))
         }),

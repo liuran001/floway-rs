@@ -8,6 +8,7 @@ use axum::extract::Request;
 use axum::routing::{MethodFilter, on};
 
 use crate::hosts::http::Route;
+use crate::pipelines::alpha_search::alpha_search;
 use crate::pipelines::chat::anthropic_messages::anthropic_messages;
 use crate::pipelines::chat::anthropic_messages::count_tokens::anthropic_messages_count_tokens;
 use crate::pipelines::chat::anthropic_messages::errors::render_host_error as render_anthropic_messages_host_error;
@@ -39,6 +40,10 @@ pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
             router = std::mem::take(&mut router).route(path, on(MethodFilter::POST, serve));
         }
     };
+    mount(
+        &["/v1/alpha/search", "/alpha/search"],
+        route!(alpha_search, render_openai_host_error),
+    );
     mount(
         &["/v1/chat/completions", "/chat/completions"],
         route!(openai_chat_completions, render_openai_host_error),

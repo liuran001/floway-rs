@@ -656,6 +656,11 @@ async fn responses_are_served_alike() {
     replay(include_str!("responses.generated.json")).await;
 }
 
+#[tokio::test]
+async fn codex_searches_are_served_alike() {
+    replay(include_str!("search.generated.json")).await;
+}
+
 /// Vectors of another seed or size, for a check by hand.
 #[tokio::test]
 async fn other_vectors_are_served_alike() {
