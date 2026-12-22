@@ -77,8 +77,6 @@ pub struct TranslateOptions<'a> {
 pub struct Ambient {
     /// Fills the bytes ids are made of.
     pub random: fn(&mut [u8]),
-    /// Seconds since 1970.
-    pub now: fn() -> i64,
 }
 
 impl Ambient {
@@ -136,8 +134,8 @@ impl Translation {
         Some((restated.unwrap_or(status), body))
     }
 
-    /// Translates one response.
-    pub fn events(&self) -> EventTranslator {
+    /// Translates one response, which begins `now`, in seconds since 1970.
+    pub fn events(&self, now: i64) -> EventTranslator {
         let writer = self.source.event_writer(&self.source_payload);
         let round_trip = RoundTrip::new(
             self.source.protocol(),
@@ -145,7 +143,7 @@ impl Translation {
             self.sidecar_codec.clone(),
         );
         EventTranslator {
-            ir: Ir::new(writer, round_trip, self.ambient),
+            ir: Ir::new(writer, round_trip, self.ambient, now),
             reader: self.target.event_reader(&self.context),
         }
     }
@@ -193,6 +191,8 @@ pub(crate) struct WriteContext<'c> {
     pub output: &'c Output,
     pub round_trip: &'c mut RoundTrip,
     pub ambient: &'c Ambient,
+    /// Seconds since 1970 when the response began.
+    pub now: i64,
     pub out: &'c mut Vec<Frame>,
 }
 

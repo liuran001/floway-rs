@@ -804,6 +804,7 @@ dependencies = [
 name = "floway-gateway-data-plane"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "async-stream",
  "axum",
@@ -821,9 +822,11 @@ dependencies = [
  "floway-pricing",
  "floway-protocols",
  "floway-proxy",
+ "floway-translate",
  "floway-upstream-runtime",
  "floway-upstream-shared",
  "futures-util",
+ "hmac",
  "http",
  "httpdate",
  "memchr",
@@ -831,6 +834,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "tokio",

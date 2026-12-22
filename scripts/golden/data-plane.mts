@@ -7,12 +7,13 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { generation } from './data-plane/chat.mts';
 import { createHarness, type Suite } from './data-plane/harness.mts';
 import { text } from './data-plane/text.mts';
 import { reseed } from './translate/random.mts';
 import { repoRoot } from './translate/setup.mts';
 
-const SUITES: Record<string, Suite> = { text };
+const SUITES: Record<string, Suite> = { text, chat: generation('openaiChatCompletions') };
 
 const [name = '', count = '200', seed = '7', file = join(repoRoot, `crates/gateway/data-plane/tests/${name}.generated.json`)] = process.argv.slice(2);
 const suite = SUITES[name];

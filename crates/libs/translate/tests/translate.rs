@@ -108,7 +108,7 @@ fn frame(event: &Json) -> Frame {
 
 /// What a client is sent for the upstream's events.
 fn respond(translation: &Translation, upstream: &[Json]) -> Json {
-    let mut events = translation.events();
+    let mut events = translation.events(1_700_000_000);
     let mut out = Vec::new();
     let failure = upstream
         .iter()

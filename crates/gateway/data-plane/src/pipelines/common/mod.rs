@@ -1,5 +1,6 @@
 //! What the routes share. Port of `pipelines/common`.
 
+pub mod collect;
 pub mod early_stream;
 pub mod errors;
 pub mod failover;
@@ -10,13 +11,17 @@ pub mod response;
 pub mod services;
 pub mod sse;
 pub mod stamp;
+pub mod transform;
+pub mod translation;
 
+pub use collect::{Collector, collect};
 pub use early_stream::{Committed, early_stream};
 pub use failover::{Attempted, CandidateErrors, TranslationRecord, dispatch, resolve_candidates, run_failover};
 pub use metering::{Ending, Measured, Metered, StreamMeter, UsageEntry};
 pub use response::{HostError, InboundRequest, InboundResponse, json_response};
 pub use services::{Environment, Services};
 pub use sse::{SseEncoder, encode_reply, wrapping};
+pub use transform::{Transform, transform};
 
 use floway_json::Json;
 use floway_upstream_runtime::ops::{EventStream, OperationResult, Reply};

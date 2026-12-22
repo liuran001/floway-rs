@@ -142,3 +142,7 @@ environment must drop them, and the binary refuses to start while
 | `Retry-After` with a two-digit year | `Date.parse` rules. | RFC 9110 §5.6.7: at most 50 years ahead. | Only an obsolete date format reaches it. |
 | Multipart bodies with unusual headers | Parsed by undici, which applies `content-transfer-encoding: base64`. | Parsed by the binary, which reads `filename*` and leaves the content as sent. | RFC 7578 §4.7 deprecates the header; no client of these APIs sends it. |
 | Percent-encoded fixed path segments | `/v1/%65mbeddings` finds the route. | 404. | No client encodes unreserved characters. |
+| Chat request without `messages` | Fails with an internal error (500). | Forwarded, for the upstream to refuse. | The client learns what is wrong. |
+| Chat chunk without `choices`, or a choice without `delta` | Fails the response with an internal error. | Read as having none. | Some OpenAI-compatible servers leave the `delta` out of the last chunk. |
+| `cached_tokens: null` in a chat upstream's usage | Fails the response with an internal error. | Counted as none. | Servers built with Python state an unset field so. |
+| Custom tools for a model with the Mistral dialect | Fails with an internal error unless the option to lower them is on. | Forwarded without what Mistral does not know. | The upstream says what it refuses. |

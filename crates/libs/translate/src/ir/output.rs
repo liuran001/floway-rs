@@ -427,6 +427,7 @@ pub(crate) struct Ir {
     pub output: Output,
     pub round_trip: RoundTrip,
     pub ambient: Ambient,
+    now: i64,
     writer: Box<dyn EventWriter>,
     /// What the writer has written since the last [`take`](Self::take).
     frames: Vec<Frame>,
@@ -438,11 +439,12 @@ pub(crate) struct Ir {
 }
 
 impl Ir {
-    pub(crate) fn new(writer: Box<dyn EventWriter>, round_trip: RoundTrip, ambient: Ambient) -> Self {
+    pub(crate) fn new(writer: Box<dyn EventWriter>, round_trip: RoundTrip, ambient: Ambient, now: i64) -> Self {
         Self {
             output: Output::default(),
             round_trip,
             ambient,
+            now,
             writer,
             frames: Vec::new(),
             broken: None,
@@ -495,6 +497,7 @@ impl Ir {
             output: &self.output,
             round_trip: &mut self.round_trip,
             ambient: &self.ambient,
+            now: self.now,
             out: &mut self.frames,
         };
         if let Err(error) = self.writer.record(&mut context, &record) {

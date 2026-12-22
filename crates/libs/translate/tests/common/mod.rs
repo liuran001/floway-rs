@@ -28,7 +28,6 @@ pub const AMBIENT: Ambient = Ambient {
             *byte = (index * 17 + 1) as u8;
         }
     },
-    now: || 1_700_000_000,
 };
 
 pub fn text<'j>(value: &'j Json, key: &str) -> &'j str {

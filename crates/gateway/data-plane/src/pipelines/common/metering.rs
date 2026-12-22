@@ -346,13 +346,41 @@ impl Metered {
         exchange: Exchange<OperationOk<T>>,
         measure: impl FnOnce(&T) -> Result<Vec<Measured>>,
     ) -> OperationResult<T> {
-        let measured = match &exchange.outcome {
-            Ok(ok) => measure(&ok.body).and_then(|measured| self.record(false, measured)),
-            Err(OperationError::Internal(_)) => Ok(()),
-            Err(_) => self.record(true, Vec::new()),
-        };
+        let ok = exchange.outcome.map_err(|error| self.failed(error))?;
+        let measured = measure(&ok.body).and_then(|measured| self.record(false, measured));
         measured.map_err(OperationError::Internal)?;
-        exchange.outcome
+        Ok(ok)
+    }
+
+    /// Records an attempt that answers with events.
+    pub fn events<S: Send + 'static, M: StreamMeter<S> + 'static>(
+        self,
+        exchange: Exchange<OperationOk<EventStream<S>>>,
+        meter: impl FnOnce() -> M,
+    ) -> OperationResult<EventStream<S>> {
+        let Exchange {
+            outcome,
+            dial_started_at,
+        } = exchange;
+        match outcome {
+            Ok(OperationOk { head, body }) => Ok(OperationOk {
+                head,
+                body: self.stream(body, dial_started_at, meter()),
+            }),
+            Err(error) => Err(self.failed(error)),
+        }
+    }
+
+    /// Records an attempt that failed before it had a response, and passes its
+    /// error on.
+    fn failed(&self, error: OperationError) -> OperationError {
+        if matches!(error, OperationError::Internal(_)) {
+            return error;
+        }
+        match self.record(true, Vec::new()) {
+            Ok(()) => error,
+            Err(error) => OperationError::Internal(error),
+        }
     }
 
     /// Records an attempt that may answer with events.
@@ -383,12 +411,7 @@ impl Metered {
                     body: Reply::Body(ok.body),
                 })
             }
-            Err(error) => {
-                if !matches!(error, OperationError::Internal(_)) {
-                    self.record(true, Vec::new()).map_err(OperationError::Internal)?;
-                }
-                Err(error)
-            }
+            Err(error) => Err(self.failed(error)),
         }
     }
 }

@@ -70,7 +70,6 @@ fn main() {
         fallback_model: None,
         ambient: Ambient {
             random: |bytes| bytes.fill(7),
-            now: || 1,
         },
     };
     use Protocol::{AnthropicMessages, GeminiGenerateContent, OpenAiChatCompletions, OpenAiResponses};
@@ -91,7 +90,7 @@ fn main() {
         let translation = translate(source, target, &small, &options).unwrap();
         let stream = read(format!("stream-{}.jsonl", target.name()));
         let (response_ms, response_size) = measure(|| {
-            let mut events = translation.events();
+            let mut events = translation.events(1);
             let mut written = 0;
             let mut write = |out: &mut Vec<Frame>| {
                 for frame in out.drain(..) {
@@ -120,7 +119,7 @@ fn main() {
         });
         let frames: Vec<Json> = stream.lines().map(|line| parse(line).unwrap()).collect();
         let run = || {
-            let mut events = translation.events();
+            let mut events = translation.events(1);
             let mut out = Vec::new();
             for frame in &frames {
                 let frame = match frame {

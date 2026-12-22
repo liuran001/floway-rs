@@ -5,9 +5,11 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
 use axum::body::Body;
+use floway_gateway_data_plane::pipelines::chat::affinity::{AffinityCodec, Carried};
 use futures_util::StreamExt;
 use rusqlite::types::ValueRef;
 use serde::Deserialize;
@@ -108,6 +110,40 @@ fn internals(text: &[u8], quote: usize) -> Option<(usize, usize)> {
     Some((opening.len(), at - 1))
 }
 
+/// Of the API keys of the vectors.
+static CODECS: LazyLock<Vec<AffinityCodec>> = LazyLock::new(|| {
+    let secrets = (0..7).map(|key| format!("a{key}").repeat(32));
+    secrets.map(|secret| AffinityCodec::new(&secret).unwrap()).collect()
+});
+
+const CARRIERS: [&str; 5] = [
+    "openai-chat-completions.reasoning_opaque",
+    "openai-chat-completions.reasoning_details.reasoning.encrypted.data",
+    "anthropic-messages.thinking.signature",
+    "anthropic-messages.redacted_thinking.data",
+    "gemini-generate-content.part.thoughtSignature",
+];
+
+/// How long the carrier is that `text` starts with, and what is in it. The
+/// ciphertext is another one each time.
+fn carrier(text: &[u8]) -> Option<(usize, String)> {
+    let is_part = |byte: &u8| byte.is_ascii_alphanumeric() || b"+/-_".contains(byte);
+    let length = text.iter().take_while(|byte| is_part(byte)).count();
+    if length < 100 {
+        return None;
+    }
+    let padding = text[length..].iter().take_while(|byte| **byte == b'=').count();
+    let length = length + padding;
+    let value = std::str::from_utf8(&text[..length]).ok()?;
+    let codecs = CODECS.iter().enumerate();
+    codecs
+        .flat_map(|(key, codec)| CARRIERS.map(|domain| (key, codec, domain)))
+        .find_map(|(key, codec, domain)| match codec.unwrap(value, domain).unwrap() {
+            Carried::Foreign => None,
+            Carried::Owned(owned) => Some((length, format!("<{domain} of key {key}: {owned:?}>"))),
+        })
+}
+
 /// Without ids and what only describes the implementation.
 fn settled(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -119,6 +155,9 @@ fn settled(text: &str) -> String {
         let quote = rest.iter().take_while(|byte| **byte == b'\\').count();
         if starts && let Some(length) = id_length(rest) {
             out.push(b'#');
+            at += length;
+        } else if starts && let Some((length, opened)) = carrier(rest) {
+            out.extend_from_slice(opened.as_bytes());
             at += length;
         } else if rest.get(quote) == Some(&b'"')
             && let Some((start, end)) = internals(rest, quote)
@@ -163,6 +202,12 @@ fn settled_value(value: &mut Value, has_stack: bool) {
         Value::Object(entries) => {
             if entries.contains_key("stack") {
                 entries.clear();
+            }
+            // How far ahead of a failure the upstream was read.
+            if has_stack && entries.contains_key("complete") {
+                for name in ["body", "complete", "error"] {
+                    entries.remove(name);
+                }
             }
             for (name, value) in entries {
                 let varies = |names: &[&str]| names.contains(&name.as_str());
@@ -281,7 +326,11 @@ async fn replay(vectors: &str) {
         let (sent, answers): (Vec<_>, Vec<_>) = case.exchanges.into_iter().map(|turn| (turn.sent, turn.answer)).unzip();
         *server.script.answers.lock().unwrap() = answers.into();
         let body = unbase64(&case.request.body);
-        let label = format!("request {at}: {} {}", case.request.path, String::from_utf8_lossy(&body));
+        let label = format!(
+            "request {at}: {} {}",
+            case.request.path,
+            settled(&String::from_utf8_lossy(&body))
+        );
         let mut request = http::Request::builder()
             .method(case.request.method.as_str())
             .uri(&case.request.path);
@@ -344,6 +393,11 @@ async fn replay(vectors: &str) {
 #[tokio::test]
 async fn embeddings_and_completions_are_served_alike() {
     replay(include_str!("text.generated.json")).await;
+}
+
+#[tokio::test]
+async fn chat_completions_are_served_alike() {
+    replay(include_str!("chat.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

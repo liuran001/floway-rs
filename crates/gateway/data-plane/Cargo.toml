@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aes-gcm.workspace = true
 anyhow.workspace = true
 async-stream.workspace = true
 axum.workspace = true
@@ -22,14 +23,18 @@ floway-json.workspace = true
 floway-platform.workspace = true
 floway-pricing.workspace = true
 floway-protocols.workspace = true
+floway-translate.workspace = true
 floway-upstream-runtime.workspace = true
 floway-upstream-shared.workspace = true
 futures-util.workspace = true
+hmac.workspace = true
 http.workspace = true
 httpdate.workspace = true
 memchr.workspace = true
 rand.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["rt"] }
@@ -38,7 +43,6 @@ tracing.workspace = true
 [dev-dependencies]
 floway-proxy.workspace = true
 rusqlite.workspace = true
-serde.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true

@@ -53,11 +53,18 @@ export interface Sent { url: string; method: string; headers: [string, string][]
 /** `chunks` in base64. The connection fails after them, or instead of them. */
 export interface Answer { status?: number; headers?: [string, string][]; chunks?: string[]; fails?: string }
 export interface Model { id: string; kind: string; endpoints: Record<string, object>; [more: string]: unknown }
+/** A response, as its client reads it. */
+export interface Received { status: number; text: string; credentials: [string, string][] }
 export interface Suite {
   /** The models that upstreams offer, of which each has some. */
   models: Model[];
+  /** What differs between the upstreams that offer a model. */
+  vary?: () => Record<string, unknown>;
+  /** The rules of an alias for one of its models. */
+  rules?: () => unknown;
   /** A request. The body is not yet `realize`d; a string is sent as it is. */
-  request: () => { path: string; body: unknown };
+  request: () => { path: string; body: unknown; credentials?: [string, string][] };
+  received?: (response: Received) => void;
   answer: (sent: Sent, body: Any) => Answer;
 }
 
@@ -187,18 +194,18 @@ export const createHarness = async (suite: Suite) => {
     });
   }
   await repo.accessRecords.save({ principal: { kind: 'user', id: 2 }, scope: { kind: 'upstreams' }, sortOrder: 0, values: { 'Model.Use': true } });
-  const options = () => some({ usageCachedTokensAccounting: [40, () => oneOf(['exclusive', 'auto'])] });
+  const vary = suite.vary ?? (() => ({ options: some({ usageCachedTokensAccounting: [40, () => oneOf(['exclusive', 'auto'])] }) }));
   for (const [at, [id, kind]] of [['u1', 'custom'], ['u2', 'custom'], ['u3', 'custom'], ['u4', 'copilot']].entries()) {
     const models = suite.models.filter(() => chance(kind === 'copilot' ? 30 : 75)).map(model => ({
       limits: {}, opaqueBlobCompatibilityScope: { bindToUpstream: true }, ...some({ pricing: [70, () => oneOf(PRICING)] }),
-      ...model, upstreamModelId: chance(60) ? model.id : `${model.id}@${id}`, options: { ...(model.options as object | undefined), ...options() },
+      ...model, upstreamModelId: chance(60) ? model.id : `${model.id}@${id}`, ...vary(),
     }));
     await repo.upstreams.insert({
       upstream: upstream(id!, at, kind!),
       modelsWrite: { models: models.map(model => ({ source: 'auto', model })), cacheAction: { kind: 'set-fresh', revision: 44, fetchedAt: 1 } },
     });
   }
-  const targets = suite.models.map(model => ({ target_model_id: model.id, rules: {} }));
+  const targets = suite.models.map(model => ({ target_model_id: model.id, rules: suite.rules?.() ?? {} }));
   await repo.modelAliases.insert({
     id: 'a1', name: 'alias', kind: suite.models[0]!.kind, selection: 'first-available', displayName: null, visibleInModelsList: true,
     targets, announcedMetadata: null, sortOrder: 0, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
@@ -250,10 +257,11 @@ export const createHarness = async (suite: Suite) => {
     clock += oneOf([0, 1, 900, 61_000, 3_600_000]);
     const before = chance(12) ? [`INSERT OR REPLACE INTO site_settings (id, updated_at, request_log_enabled, request_log_record_ip) VALUES (1, 'x', ${pick(2)}, ${pick(2)})`] : [];
     for (const sql of before) await db.exec(sql);
-    const { path, body } = suite.request();
+    const { path, body, credentials: known } = suite.request();
     const text = typeof body === 'string' ? body : realize(body);
+    const own = known ?? credentials();
     const headers = [
-      ...credentials(), ...(chance(92) ? [['content-type', chance(90) ? 'application/json' : 'text/plain']] : []), ...CLIENT.filter(() => chance(15)),
+      ...own, ...(chance(92) ? [['content-type', chance(90) ? 'application/json' : 'text/plain']] : []), ...CLIENT.filter(() => chance(15)),
       ...(chance(1) ? [['x-floway-session', 's']] : []), ...(chance(1) ? [['x-floway-admin-key', 's']] : []),
     ] as [string, string][];
     exchanges = [];
@@ -266,6 +274,7 @@ export const createHarness = async (suite: Suite) => {
     } catch (error: Any) {
       failed = error.message;
     }
+    if (failed === null) suite.received?.({ status: response.status, text: Buffer.concat(received).toString(), credentials: own });
     await flushBackground();
     await new Promise(resolve => setTimeout(resolve, 0));
     await flushBackground();

@@ -232,8 +232,18 @@ fn json(payload: &Json, model: &UpstreamModel) -> JsonObject {
     body
 }
 
+/// The same with a stream for an answer.
+fn streamed(payload: &Json, model: &UpstreamModel) -> HttpRequestBody {
+    let mut body = payload.as_object().unwrap().clone();
+    body.set("stream", true);
+    HttpRequestBody::Json(json(&body.into(), model).into())
+}
+
 fn mock_pipelines() -> UpstreamPipelines {
     UpstreamPipelines {
+        openai_chat_completions: call::<ops::OpenAIChatCompletions>(|payload, model| {
+            ("/chat/completions".into(), streamed(payload, model))
+        }),
         openai_completions: call::<ops::OpenAICompletions>(|payload, model| {
             (
                 "/completions".into(),

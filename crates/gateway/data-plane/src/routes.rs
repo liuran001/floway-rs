@@ -8,6 +8,7 @@ use axum::extract::Request;
 use axum::routing::{MethodFilter, on};
 
 use crate::hosts::http::Route;
+use crate::pipelines::chat::openai_chat_completions::openai_chat_completions;
 use crate::pipelines::common::openai_errors::render_openai_host_error;
 use crate::pipelines::common::services::Environment;
 use crate::pipelines::completions::openai_completions;
@@ -32,6 +33,10 @@ pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
             router = std::mem::take(&mut router).route(path, on(MethodFilter::POST, serve));
         }
     };
+    mount(
+        &["/v1/chat/completions", "/chat/completions"],
+        route!(openai_chat_completions, render_openai_host_error),
+    );
     mount(
         &["/v1/embeddings", "/embeddings"],
         route!(openai_embeddings, render_openai_host_error),

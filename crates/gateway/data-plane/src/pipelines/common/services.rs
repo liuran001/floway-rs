@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::ops::Deref;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use anyhow::Result;
 use floway_gateway_catalog::UpstreamState;
@@ -13,6 +13,7 @@ use floway_gateway_repo::openai_responses::{StoredUpstreamResponsesState, openai
 use floway_gateway_runtime::{ApiKeyCaller, Auth};
 use floway_gateway_web_search::WebSearchService;
 use floway_http::{BoxFuture, FetchRequest, Fetcher, HttpError, HttpResponse, WebSocketConnection, WebSocketDialer};
+use floway_json::Json;
 use floway_platform::FileStore;
 use floway_protocols::openai_responses::content_hash::OpenAIResponsesHasher;
 use floway_upstream_runtime::graceful_interrupt::GracefulInterrupt;
@@ -24,6 +25,8 @@ use floway_upstream_runtime::web_socket::WebSocketSlot;
 use floway_upstream_shared::record::UpstreamSnapshot;
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
+
+use crate::pipelines::chat::ChatCodecs;
 
 /// What all requests share.
 pub struct Environment {
@@ -180,6 +183,7 @@ pub struct RequestServices {
     pub web_search: Arc<WebSearchService>,
     dial: Arc<RequestDial>,
     hasher: Arc<LazyHasher>,
+    chat: Arc<OnceLock<ChatCodecs>>,
     runtime: Handle,
 }
 
@@ -235,6 +239,7 @@ impl Services {
             web_search,
             dial,
             hasher,
+            chat: Arc::default(),
             runtime: Handle::current(),
         })))
     }
@@ -263,6 +268,7 @@ impl Services {
             web_search: self.web_search.clone(),
             dial: self.dial.clone(),
             hasher: self.hasher.clone(),
+            chat: self.chat.clone(),
             runtime: self.runtime.clone(),
         }))
     }
@@ -273,6 +279,29 @@ impl Services {
 
     pub fn hasher(&self) -> &OpenAIResponsesHasher {
         &self.hasher
+    }
+
+    /// What seals the state that clients carry between their requests.
+    pub fn chat(&self) -> &ChatCodecs {
+        self.chat.get_or_init(|| {
+            ChatCodecs::new(&self.caller.api_key.server_secret).expect("a server secret that was parsed")
+        })
+    }
+
+    /// Does `work`, which reads the texts of `payload` that were spilled into
+    /// files.
+    pub async fn with_files<T: Send + 'static>(
+        &self,
+        payload: &Json,
+        work: impl FnOnce(&FileStore) -> T + Send + 'static,
+    ) -> T {
+        let files = self.environment.files.clone();
+        if !payload.contains_lazy_text() {
+            return work(&files);
+        }
+        let work = self.0.runtime.spawn_blocking(move || work(&files));
+        work.await
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic.into_panic()))
     }
 
     pub fn runtime(&self) -> &Handle {

@@ -417,7 +417,7 @@ impl Writer {
             Some(id) if !id.is_empty() => id.into(),
             _ => format!("chatcmpl-{}", uuid_text(context.ambient.random())).into(),
         };
-        self.created = created.cloned().unwrap_or_else(|| (context.ambient.now)().into());
+        self.created = created.cloned().unwrap_or_else(|| context.now.into());
         self.started = true;
         (0..context.output.choices.len()).try_for_each(|choice| self.open_choice(choice, context))
     }

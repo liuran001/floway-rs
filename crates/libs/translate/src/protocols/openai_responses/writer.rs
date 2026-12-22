@@ -489,9 +489,7 @@ impl Writer {
         }
         // An upstream's id is not one a client could refer to.
         self.id = turn::response_id(context.ambient.random());
-        self.created = present(created)
-            .cloned()
-            .unwrap_or_else(|| (context.ambient.now)().into());
+        self.created = present(created).cloned().unwrap_or_else(|| context.now.into());
         self.started = true;
         for kind in ["response.created", "response.in_progress"] {
             let response = self.response("in_progress", Vec::new(), context.output);
