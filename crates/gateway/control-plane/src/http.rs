@@ -125,6 +125,10 @@ pub fn bad_request(error: impl Into<String>) -> Fault {
     refused(StatusCode::BAD_REQUEST, error)
 }
 
+pub fn forbidden(error: impl Into<String>) -> Fault {
+    refused(StatusCode::FORBIDDEN, error)
+}
+
 pub fn not_found(error: impl Into<String>) -> Fault {
     refused(StatusCode::NOT_FOUND, error)
 }

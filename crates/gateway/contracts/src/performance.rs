@@ -222,3 +222,32 @@ pub struct PerformanceQuerySlice {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total: Option<PerformanceSliceRecord>,
 }
+
+/// `percentileFromBuckets`: interpolated within the bucket of the nearest rank.
+pub fn percentile_from_buckets<'b>(
+    buckets: impl IntoIterator<Item = &'b PerformanceBucketRow>,
+    percentile: f64,
+) -> Option<f64> {
+    let mut buckets: Vec<_> = buckets.into_iter().collect();
+    let total = buckets.iter().map(|bucket| bucket.count).sum::<i64>() as f64;
+    if total <= 0.0 {
+        return None;
+    }
+    // An integral rank is not rounded up because of a floating-point error.
+    let rank = (total * percentile - 1e-9).ceil().min(total).max(1.0);
+    buckets.sort_by_key(|bucket| (bucket.upper.is_none(), bucket.upper));
+    let mut seen = 0.0;
+    for bucket in buckets {
+        let count = bucket.count as f64;
+        if seen + count >= rank {
+            let lower = bucket.lower as f64;
+            let width = |upper: i64| (upper - bucket.lower) as f64;
+            return Some(match bucket.upper {
+                None => lower,
+                Some(upper) => lower + width(upper) * (rank - seen) / (count + 1.0),
+            });
+        }
+        seen += count;
+    }
+    unreachable!("the rank is at most the total")
+}

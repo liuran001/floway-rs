@@ -17,7 +17,7 @@ use super::{json, range_binds, scoped_range};
 use crate::ctx::Ctx;
 
 /// `PerformanceSliceQuery`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PerformanceSliceQuery {
     pub actor_user_id: i64,
     pub is_admin: bool,

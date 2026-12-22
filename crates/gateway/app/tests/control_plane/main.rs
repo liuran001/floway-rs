@@ -521,6 +521,7 @@ suites! {
     settings: "settings.generated.json",
     oauth: "oauth.generated.json",
     proxies: "proxies.generated.json",
+    monitoring: "monitoring.generated.json",
 }
 
 /// The files that the environment names.

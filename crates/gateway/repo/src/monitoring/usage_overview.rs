@@ -20,7 +20,7 @@ use crate::usage::parse_stored_metric;
 
 /// `UsageOverviewQueryOptions`. Non-admins see only the users and upstreams
 /// listed; `hourly_buckets` are split into their hours.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct UsageOverviewQuery {
     pub actor_user_id: i64,
     pub is_admin: bool,

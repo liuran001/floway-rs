@@ -15,6 +15,12 @@ pub const USAGE_UPSTREAM_DIMENSION_PREFIX: &str = "upstream:";
 pub const USAGE_WITHOUT_UPSTREAM_DIMENSION_VALUE: &str = "none";
 pub const TOKEN_USAGE_UNATTRIBUTED_USER_ID: i64 = 0;
 
+/// `usageUpstreamFromDimensionValue`: the id of an upstream that a filter
+/// offers, `None` for the usage without one.
+pub fn usage_upstream_from_dimension_value(value: &str) -> Option<&str> {
+    value.strip_prefix(USAGE_UPSTREAM_DIMENSION_PREFIX)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageMetricRecord {

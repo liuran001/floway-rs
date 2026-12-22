@@ -7,6 +7,7 @@ pub mod client_settings;
 pub mod dump;
 pub mod gateway_paths;
 pub mod metrics;
+pub mod metrics_time;
 pub mod performance;
 pub mod preferences;
 pub mod public_models;

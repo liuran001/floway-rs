@@ -9,10 +9,13 @@ mod groups;
 mod http;
 mod model_aliases;
 mod oauth;
+mod performance;
 mod proxies;
+mod request_logs;
 pub mod schemas;
 mod shared;
 mod site_settings;
+mod usage;
 mod users;
 
 use axum::Router;
@@ -73,6 +76,15 @@ fn account_routes() -> Router<ControlPlane> {
         .route("/api/permissions", get(access_control::permissions))
         .route("/api/access-records", get(access_control::list))
         .route("/api/access-resolve", post(access_control::resolve))
+        .route("/api/token-usage", get(usage::tokens))
+        .route("/api/token-usage/overview", get(usage::overview))
+        .route("/api/search-usage", get(usage::web_search))
+        .route("/api/performance/overview", get(performance::overview))
+        .route("/api/upstream-metrics", get(performance::upstream_metrics))
+        .route("/api/request-logs", get(request_logs::list))
+        .route("/api/request-logs/stats", get(request_logs::stats))
+        .route("/api/request-logs/export", get(request_logs::export))
+        .route("/api/request-logs/{id}", get(request_logs::detail))
         .route("/api/proxy-options", get(proxies::options))
 }
 
@@ -105,6 +117,7 @@ fn admin_routes() -> Router<ControlPlane> {
             "/api/site-settings/request-logs",
             get(site_settings::get_request_logs).put(site_settings::put_request_logs),
         )
+        .route("/api/request-logs/cleanup", post(request_logs::cleanup))
         .route("/api/client-settings/global", put(client_settings::put_global))
         .route(
             "/api/search-config",
