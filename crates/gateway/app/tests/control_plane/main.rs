@@ -473,6 +473,10 @@ fn sorted(value: Value) -> Value {
     }
 }
 
+fn tells_of_upstreams(path: &str) -> bool {
+    path.starts_with("/api/upstreams") || path.starts_with("/api/export")
+}
+
 /// The body of a response without what each implementation has its own of.
 fn settled(path: &str, status: u16, body: &[u8]) -> String {
     let mut text = String::from_utf8_lossy(body).into_owned();
@@ -502,7 +506,7 @@ fn settled(path: &str, status: u16, body: &[u8]) -> String {
         let issue = parsed["error"]["message"].as_str().and_then(zod_issue);
         return json!({ "error": issue.unwrap() }).to_string();
     }
-    if path.starts_with("/api/upstreams") {
+    if tells_of_upstreams(path) {
         // The members of a configuration, a state and a list of options are in
         // the order of each implementation.
         return sorted(parsed).to_string().replace(", claude-code", "");
@@ -610,7 +614,7 @@ async fn replay(name: &str, text: &str) -> usize {
         };
         compare("status", &case.response.status, &status);
         if let Some(hash) = case.response.body.strip_prefix("sha256:") {
-            let told = match path.starts_with("/api/upstreams") {
+            let told = match tells_of_upstreams(&path) {
                 true => sorted(serde_json::from_slice(&answer).unwrap())
                     .to_string()
                     .into_bytes(),
@@ -645,6 +649,14 @@ async fn replay(name: &str, text: &str) -> usize {
         let found = server.contents().await;
         for (table, rows) in &expected {
             if found[table] == *rows {
+                continue;
+            }
+            if path == "/api/import" && case.response.status == 500 {
+                // An import that fails leaves nothing behind here, and what came
+                // before the failure there.
+                let (table, rows) = (table.clone(), rows.clone());
+                let restored = server.repo.call(move |repo| restore(repo, &table, &rows));
+                restored.await.unwrap();
                 continue;
             }
             let without = |rows: &[String], others: &[String]| {
@@ -692,6 +704,7 @@ suites! {
     tools: "tools.generated.json",
     upstreams: "upstreams.generated.json",
     upstream_actions: "upstream-actions.generated.json",
+    transfer: "transfer.generated.json",
 }
 
 /// The files that the environment names.

@@ -12,7 +12,7 @@ must be ported before the submodule moves past it.
    - **server**: touches `gateway/`, `libs/`, `upstreams/*/{shared,runtime,control-plane}`, or `platforms/node` — port it;
    - **migration**: adds a file under `gateway/repo/migrations` — embedded automatically once the submodule moves; port any code that reads the new schema;
    - **web**: touches `web/` or `upstreams/*/web` only — nothing to port; the dashboard is rebuilt from the submodule;
-   - **dropped**: touches only `platforms/cloudflare`, `gateway/plugins`, `tools/plugin-sdk`, or CI of the TypeScript repo — record it, port nothing.
+   - **dropped**: touches only `platforms/cloudflare`, `gateway/plugins`, `tools/plugin-sdk`, `upstreams/claude-code`, or CI of the TypeScript repo — record it, port nothing.
 3. Move the submodule to the last ported commit and append a row below.
 
 ## Ledger

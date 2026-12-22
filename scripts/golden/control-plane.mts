@@ -14,12 +14,13 @@ import { people, signIn } from './control-plane/people.mts';
 import { proxies } from './control-plane/proxies.mts';
 import { oauth, settings } from './control-plane/settings.mts';
 import { tools } from './control-plane/tools.mts';
+import { transfer } from './control-plane/transfer.mts';
 import { actions, upstreams } from './control-plane/upstreams.mts';
 import { reseed } from './translate/random.mts';
 import { repoRoot } from './translate/setup.mts';
 
 const { log } = console;
-const SUITES: Record<string, Suite> = { 'sign-in': signIn, people, settings, oauth, proxies, monitoring, tools, upstreams, 'upstream-actions': actions };
+const SUITES: Record<string, Suite> = { 'sign-in': signIn, people, settings, oauth, proxies, monitoring, tools, upstreams, 'upstream-actions': actions, transfer };
 const [name = '', count = '120', seed = '7', file = join(repoRoot, `crates/gateway/app/tests/control_plane/${name}.generated.json`)] = process.argv.slice(2);
 const suite = SUITES[name];
 if (suite === undefined) throw new Error(`no such suite: ${name}; there are ${Object.keys(SUITES).join(', ')}`);
@@ -34,7 +35,7 @@ for (let at = 0; at < Number(count); at++) {
   // The files in the repository name long bodies by their hash.
   if (process.argv[5] === undefined && made.response.body.length > 30_000) {
     const body = Buffer.from(made.response.body, 'base64');
-    const told = made.request.path.startsWith('/api/upstreams') ? JSON.stringify(sorted(JSON.parse(body.toString()))) : body;
+    const told = /^\/api\/(upstreams|export)/.test(made.request.path) ? JSON.stringify(sorted(JSON.parse(body.toString()))) : body;
     made.response.body = `sha256:${createHash('sha256').update(told).digest('hex')}`;
   }
   cases.push(made);

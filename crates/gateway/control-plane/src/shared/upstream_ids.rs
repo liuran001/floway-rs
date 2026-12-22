@@ -6,7 +6,6 @@ use floway_gateway_repo::Ctx;
 use serde_json::Value;
 
 /// What an import holds under `upstreamIds`: null, or ids that differ.
-#[expect(dead_code, reason = "for the routes of upstreams")]
 pub fn parse_upstream_ids_value(raw: Option<&Value>) -> Result<Option<Vec<String>>, String> {
     let items = match raw {
         Some(Value::Null) => return Ok(None),

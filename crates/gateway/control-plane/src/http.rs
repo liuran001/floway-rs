@@ -122,6 +122,21 @@ impl IntoResponse for Fault {
     }
 }
 
+/// Runs `f` so that everything it writes is stored, or nothing if it fails.
+pub fn atomically<T>(repo: Ctx<'_>, f: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+    let mut refused = None;
+    let outcome = repo.atomic(|| {
+        f().map_err(|fault| match fault {
+            Fault::Internal(error) => error,
+            fault => {
+                refused = Some(fault);
+                anyhow::anyhow!("refused")
+            }
+        })
+    });
+    outcome.map_err(|error| refused.unwrap_or(Fault::Internal(error)))
+}
+
 /// `c.json({ error }, status)`.
 pub fn refused(status: StatusCode, error: impl Into<String>) -> Fault {
     Fault::Refused(status, json!({ "error": error.into() }))

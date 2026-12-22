@@ -39,7 +39,6 @@ pub enum Place {
     /// After the others.
     End,
     /// Where its own `sort_order` says.
-    #[expect(dead_code, reason = "for the import of a backup")]
     Stated,
 }
 

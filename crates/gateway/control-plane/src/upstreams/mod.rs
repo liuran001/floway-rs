@@ -37,10 +37,11 @@ use crate::shared::save_upstreams::{Place, insert_upstream, replace_upstream};
 
 pub use actions::action_routes;
 pub use list_models::list_models;
-use serialize::{Shown, Vendors, is_known_egress, known_proxy_ids};
+use serialize::Shown;
+pub use serialize::{Vendors, is_known_egress, known_proxy_ids};
 
 impl ControlPlane {
-    fn vendors(&self) -> Vendors<'_> {
+    pub fn vendors(&self) -> Vendors<'_> {
         Vendors {
             runtime: &self.models.registry,
             control_planes: &self.vendor_control_planes,

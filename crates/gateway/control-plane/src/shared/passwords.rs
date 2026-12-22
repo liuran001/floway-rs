@@ -33,6 +33,13 @@ pub fn hash_password(plaintext: &str, salt: [u8; 16]) -> String {
     format!("{PASSWORD_HASH_SCHEME}${ITERATIONS}${salt}${bits}")
 }
 
+/// Whether an import may bring `encoded`: a hash of this server, or one that
+/// `isLegacyPasswordHash` knows.
+pub fn is_password_hash(encoded: &str) -> bool {
+    let is_own = encoded.strip_prefix(PASSWORD_HASH_SCHEME);
+    is_own.is_some_and(|rest| rest.starts_with('$')) || is_bcrypt(encoded) || encoded.starts_with("$argon2id$")
+}
+
 pub fn is_bcrypt(encoded: &str) -> bool {
     ["$2a$", "$2b$", "$2y$"]
         .iter()

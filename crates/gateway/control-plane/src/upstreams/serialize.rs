@@ -123,6 +123,26 @@ impl<'v> Vendors<'v> {
         Ok(fields)
     }
 
+    /// `serializeUpstreamForExport`: with everything that an import needs to
+    /// bring it back, also if its vendor is not here.
+    pub fn export(
+        &self,
+        record: &UpstreamRecord,
+        manual_models: &[UpstreamModelConfig],
+    ) -> anyhow::Result<Map<String, Value>> {
+        if self.find(&record.kind).is_some() {
+            return self.serialize(record, manual_models, Secrets::Shown);
+        }
+        let mut fields = base(record, None);
+        fields.insert("kind".to_owned(), record.kind.clone().into());
+        fields.insert("config".to_owned(), record.config.clone());
+        fields.insert("state".to_owned(), record.state.clone());
+        if !manual_models.is_empty() {
+            fields.insert("manual_models".to_owned(), serde_json::to_value(manual_models)?);
+        }
+        Ok(fields)
+    }
+
     /// `serializeForResponse`. A proxy that was deleted since is left out.
     pub fn respond(
         &self,

@@ -25,6 +25,19 @@ pub struct RequestLogSettings {
     pub user_export_enabled: bool,
 }
 
+/// `DEFAULT_REQUEST_LOG_SETTINGS`.
+impl Default for RequestLogSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            retention_days: None,
+            record_ip: true,
+            user_max_range_days: 90,
+            user_export_enabled: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SiteSettings {

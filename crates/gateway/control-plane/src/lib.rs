@@ -6,6 +6,7 @@ mod agent_setup;
 mod api_keys;
 mod auth;
 mod client_settings;
+mod data_transfer;
 mod dump;
 mod groups;
 mod http;
@@ -133,6 +134,8 @@ fn admin_routes() -> Router<ControlPlane> {
             "/api/site-settings/request-logs",
             get(site_settings::get_request_logs).put(site_settings::put_request_logs),
         )
+        .route("/api/export", get(data_transfer::export))
+        .route("/api/import", post(data_transfer::import))
         .route("/api/request-logs/cleanup", post(request_logs::cleanup))
         .route("/api/client-settings/global", put(client_settings::put_global))
         .route(
