@@ -7,6 +7,9 @@ mod schema;
 mod turn;
 mod writer;
 
+pub(crate) use request_from::kind_name as gemini_part_name;
+pub(crate) use turn::read_error as gemini_error_of_event;
+
 use floway_json::{Json, JsonObject, json};
 
 use super::{EventReader, ResponseContext, SourceProtocol, TargetProtocol};
@@ -157,4 +160,9 @@ impl TargetProtocol for Target {
     fn read_error(&self, body: &Json) -> Option<JsonObject> {
         turn::read_error_body(body)
     }
+}
+
+/// The error object of an event. `http_status` is that of a failed response.
+pub(crate) fn gemini_error_to_send(error: &JsonObject, http_status: Option<u16>) -> JsonObject {
+    turn::write_error(error, http_status).1
 }

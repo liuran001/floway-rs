@@ -28,7 +28,7 @@ fn kind_of(part: &Json) -> Result<Option<PartKind>, TranslateError> {
     Ok(part.map(part_kind).transpose()?.flatten())
 }
 
-fn kind_name(kind: PartKind) -> &'static str {
+pub(crate) fn kind_name(kind: PartKind) -> &'static str {
     match kind {
         PartKind::Text => "text",
         PartKind::InlineData => "inline_data",

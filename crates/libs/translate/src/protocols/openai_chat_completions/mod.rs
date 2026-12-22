@@ -6,6 +6,8 @@ mod request_to;
 mod turn;
 mod writer;
 
+pub(crate) use reader::stated_error as chat_error_of_event;
+
 use std::collections::HashMap;
 
 use floway_json::{Json, JsonObject, json};

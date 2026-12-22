@@ -5,6 +5,9 @@ mod gemini_generate_content;
 mod openai_chat_completions;
 mod openai_responses;
 
+pub(crate) use gemini_generate_content::{gemini_error_of_event, gemini_error_to_send, gemini_part_name};
+pub(crate) use openai_chat_completions::chat_error_of_event;
+
 use floway_json::{Json, JsonObject};
 use floway_protocols::common::Frame;
 

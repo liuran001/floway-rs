@@ -10,6 +10,7 @@
 
 mod compose;
 mod error;
+pub mod images;
 mod ir;
 pub mod lowering;
 mod protocols;

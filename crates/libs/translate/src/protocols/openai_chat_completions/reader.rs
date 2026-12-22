@@ -209,7 +209,7 @@ fn usage_counts(usage: &Json) -> Result<Vec<(UsageField, u64)>, TranslateError> 
 }
 
 /// `openaiChatCompletionsErrorFromEvent`.
-fn stated_error(error: &Json) -> JsonObject {
+pub(crate) fn stated_error(error: &Json) -> JsonObject {
     if let Some(message) = error.as_text() {
         return json_object! { "message": message.clone() };
     }

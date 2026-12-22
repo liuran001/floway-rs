@@ -213,7 +213,7 @@ fn is_text(object: &JsonObject, key: &str) -> bool {
 /// `googleRpcErrorToIR`: the error an event or a body states. Google names its
 /// kind by a number and a status, which stay among the provider's own fields.
 /// <https://cloud.google.com/apis/design/errors#http11json-representation>
-pub(super) fn read_error(envelope: &Json) -> JsonObject {
+pub(crate) fn read_error(envelope: &Json) -> JsonObject {
     let empty = JsonObject::new();
     let (source, details) = api_error::unwrap_envelope(envelope.as_object().unwrap_or(&empty), &[]);
     let text = |key| source.get(key).filter(|value| value.as_str().is_some());

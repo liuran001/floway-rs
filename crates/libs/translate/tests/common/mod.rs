@@ -1,5 +1,7 @@
 //! What the tests of golden vectors share.
 
+#![allow(dead_code)] // no test uses all of it
+
 use std::borrow::Cow;
 
 use floway_json::{Json, JsonObject, json, json_object, parse};
