@@ -2266,6 +2266,2176 @@
      ]
     ]
    }
+  },
+  {
+   "name": "accessRecords: save, conflicts, validation",
+   "setup": [],
+   "steps": [
+    {
+     "call": "accessRecords.list",
+     "args": [],
+     "at": 1767323045678,
+     "result": [
+      {
+       "id": 1,
+       "principal": {
+        "kind": "user",
+        "id": 1
+       },
+       "scope": {
+        "kind": "upstreams"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u1"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true,
+        "Upstream.Edit": "models"
+       }
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 2,
+      "principal": {
+       "kind": "user",
+       "id": 2
+      },
+      "scope": {
+       "kind": "upstream",
+       "upstreamId": "u1"
+      },
+      "sortOrder": 0,
+      "values": {
+       "Model.Use": true,
+       "Upstream.Edit": "models"
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u1"
+       },
+       "sortOrder": 3,
+       "values": {
+        "Upstream.View": false
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 2,
+      "principal": {
+       "kind": "user",
+       "id": 2
+      },
+      "scope": {
+       "kind": "upstream",
+       "upstreamId": "u1"
+      },
+      "sortOrder": 3,
+      "values": {
+       "Upstream.View": false
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u2"
+       },
+       "sortOrder": 3,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 4,
+      "principal": {
+       "kind": "user",
+       "id": 2
+      },
+      "scope": {
+       "kind": "upstream",
+       "upstreamId": "u2"
+      },
+      "sortOrder": 3,
+      "values": {
+       "Model.Use": true
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "gpt-4o"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 5,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "exact",
+        "value": "gpt-4o"
+       }
+      },
+      "sortOrder": 0,
+      "values": {
+       "Model.Use": true
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "regex",
+         "value": "^claude-.*$"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": false
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "error": "Access record sortOrder 0 is already used at this scope level"
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "regex",
+         "value": "^claude-.*$"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": false
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 6,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "regex",
+        "value": "^claude-.*$"
+       }
+      },
+      "sortOrder": 1,
+      "values": {
+       "Model.Use": false
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u2",
+        "model": {
+         "kind": "exact",
+         "value": "x"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 7,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u2",
+       "model": {
+        "kind": "exact",
+        "value": "x"
+       }
+      },
+      "sortOrder": 0,
+      "values": {
+       "Model.Use": true
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "users"
+       },
+       "sortOrder": 0,
+       "values": {
+        "User.ViewStats": true,
+        "Permission.View": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 8,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "users"
+      },
+      "sortOrder": 0,
+      "values": {
+       "User.ViewStats": true,
+       "Permission.View": true
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "user",
+        "userId": 2
+       },
+       "sortOrder": 0,
+       "values": {
+        "User.ViewStats": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 9,
+      "principal": {
+       "kind": "user",
+       "id": 3
+      },
+      "scope": {
+       "kind": "user",
+       "userId": 2
+      },
+      "sortOrder": 0,
+      "values": {
+       "User.ViewStats": true
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "group",
+        "groupId": 4
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 10,
+      "principal": {
+       "kind": "user",
+       "id": 3
+      },
+      "scope": {
+       "kind": "group",
+       "groupId": 4
+      },
+      "sortOrder": 0,
+      "values": {
+       "Permission.View": true
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "groups"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 11,
+      "principal": {
+       "kind": "user",
+       "id": 3
+      },
+      "scope": {
+       "kind": "groups"
+      },
+      "sortOrder": 0,
+      "values": {
+       "Permission.View": true
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "self"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": false
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "result": {
+      "id": 12,
+      "principal": {
+       "kind": "user",
+       "id": 3
+      },
+      "scope": {
+       "kind": "self"
+      },
+      "sortOrder": 0,
+      "values": {
+       "Permission.View": false
+      },
+      "createdAt": "2026-02-02T00:00:00.000Z",
+      "updatedAt": "2026-02-02T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "upstreams"
+       },
+       "sortOrder": -1,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "error": "Access record sortOrder must be a nonnegative integer"
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "upstreams"
+       },
+       "sortOrder": 0,
+       "values": {}
+      }
+     ],
+     "at": 1769990400000,
+     "error": "Access record must set at least one permission"
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "groups"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "error": "Model.Use is not valid for groups"
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": ""
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1769990400000,
+     "error": "Model pattern must not be empty"
+    },
+    {
+     "call": "accessRecords.list",
+     "args": [],
+     "at": 1769990400000,
+     "result": [
+      {
+       "id": 5,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "gpt-4o"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 7,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u2",
+        "model": {
+         "kind": "exact",
+         "value": "x"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 8,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "users"
+       },
+       "sortOrder": 0,
+       "values": {
+        "User.ViewStats": true,
+        "Permission.View": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 6,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "regex",
+         "value": "^claude-.*$"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": false
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 1,
+       "principal": {
+        "kind": "user",
+        "id": 1
+       },
+       "scope": {
+        "kind": "upstreams"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      {
+       "id": 2,
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u1"
+       },
+       "sortOrder": 3,
+       "values": {
+        "Upstream.View": false
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 4,
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u2"
+       },
+       "sortOrder": 3,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 9,
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "user",
+        "userId": 2
+       },
+       "sortOrder": 0,
+       "values": {
+        "User.ViewStats": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 10,
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "group",
+        "groupId": 4
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 11,
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "groups"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 12,
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "self"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": false
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "call": "accessRecords.listByPrincipal",
+     "args": [
+      {
+       "kind": "group",
+       "id": 4
+      }
+     ],
+     "at": 1769990400000,
+     "result": [
+      {
+       "id": 5,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "gpt-4o"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 7,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u2",
+        "model": {
+         "kind": "exact",
+         "value": "x"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 8,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "users"
+       },
+       "sortOrder": 0,
+       "values": {
+        "User.ViewStats": true,
+        "Permission.View": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 6,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "regex",
+         "value": "^claude-.*$"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": false
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "call": "accessRecords.listByPrincipals",
+     "args": [
+      [
+       {
+        "kind": "user",
+        "id": 3
+       },
+       {
+        "kind": "user",
+        "id": 2
+       }
+      ]
+     ],
+     "at": 1769990400000,
+     "result": [
+      {
+       "id": 2,
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u1"
+       },
+       "sortOrder": 3,
+       "values": {
+        "Upstream.View": false
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 4,
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u2"
+       },
+       "sortOrder": 3,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 9,
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "user",
+        "userId": 2
+       },
+       "sortOrder": 0,
+       "values": {
+        "User.ViewStats": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 10,
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "group",
+        "groupId": 4
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 11,
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "groups"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": true
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      },
+      {
+       "id": 12,
+       "principal": {
+        "kind": "user",
+        "id": 3
+       },
+       "scope": {
+        "kind": "self"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Permission.View": false
+       },
+       "createdAt": "2026-02-02T00:00:00.000Z",
+       "updatedAt": "2026-02-02T00:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "call": "accessRecords.listByPrincipals",
+     "args": [
+      []
+     ],
+     "at": 1769990400000,
+     "result": []
+    },
+    {
+     "call": "accessRecords.getById",
+     "args": [
+      3
+     ],
+     "at": 1769990400000,
+     "result": null
+    },
+    {
+     "call": "accessRecords.getById",
+     "args": [
+      99
+     ],
+     "at": 1769990400000,
+     "result": null
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ],
+     [
+      "10",
+      "'user'",
+      "3",
+      "'{\"kind\":\"group\",\"groupId\":4}'",
+      "'[\"group\",4]'",
+      "0",
+      "'{\"Permission.View\":true}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "11",
+      "'user'",
+      "3",
+      "'{\"kind\":\"groups\"}'",
+      "'groups'",
+      "0",
+      "'{\"Permission.View\":true}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "12",
+      "'user'",
+      "3",
+      "'{\"kind\":\"self\"}'",
+      "'self'",
+      "0",
+      "'{\"Permission.View\":false}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "2",
+      "'user'",
+      "2",
+      "'{\"kind\":\"upstream\",\"upstreamId\":\"u1\"}'",
+      "'[\"upstream\",\"u1\"]'",
+      "3",
+      "'{\"Upstream.View\":false}'",
+      "'2026-01-02T03:04:05.678Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "4",
+      "'user'",
+      "2",
+      "'{\"kind\":\"upstream\",\"upstreamId\":\"u2\"}'",
+      "'[\"upstream\",\"u2\"]'",
+      "3",
+      "'{\"Model.Use\":true}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "5",
+      "'group'",
+      "4",
+      "'{\"kind\":\"upstreamModel\",\"upstreamId\":\"u1\",\"model\":{\"kind\":\"exact\",\"value\":\"gpt-4o\"}}'",
+      "'[\"upstreamModel\",\"u1\",\"exact\",\"gpt-4o\"]'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "6",
+      "'group'",
+      "4",
+      "'{\"kind\":\"upstreamModel\",\"upstreamId\":\"u1\",\"model\":{\"kind\":\"regex\",\"value\":\"^claude-.*$\"}}'",
+      "'[\"upstreamModel\",\"u1\",\"regex\",\"^claude-.*$\"]'",
+      "1",
+      "'{\"Model.Use\":false}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "7",
+      "'group'",
+      "4",
+      "'{\"kind\":\"upstreamModel\",\"upstreamId\":\"u2\",\"model\":{\"kind\":\"exact\",\"value\":\"x\"}}'",
+      "'[\"upstreamModel\",\"u2\",\"exact\",\"x\"]'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "8",
+      "'group'",
+      "4",
+      "'{\"kind\":\"users\"}'",
+      "'users'",
+      "0",
+      "'{\"User.ViewStats\":true,\"Permission.View\":true}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ],
+     [
+      "9",
+      "'user'",
+      "3",
+      "'{\"kind\":\"user\",\"userId\":2}'",
+      "'[\"user\",2]'",
+      "0",
+      "'{\"User.ViewStats\":true}'",
+      "'2026-02-02T00:00:00.000Z'",
+      "'2026-02-02T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "12"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "accessRecords: replace, reorder, delete",
+   "setup": [],
+   "steps": [
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "a"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 2,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "exact",
+        "value": "a"
+       }
+      },
+      "sortOrder": 0,
+      "values": {
+       "Model.Use": true
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "b"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 3,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "exact",
+        "value": "b"
+       }
+      },
+      "sortOrder": 1,
+      "values": {
+       "Model.Use": true
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "c"
+        }
+       },
+       "sortOrder": 2,
+       "values": {
+        "Model.Use": false
+       }
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 4,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "exact",
+        "value": "c"
+       }
+      },
+      "sortOrder": 2,
+      "values": {
+       "Model.Use": false
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z"
+     }
+    },
+    {
+     "call": "accessRecords.save",
+     "args": [
+      {
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "a"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 5,
+      "principal": {
+       "kind": "user",
+       "id": 2
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "exact",
+        "value": "a"
+       }
+      },
+      "sortOrder": 0,
+      "values": {
+       "Model.Use": true
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z"
+     }
+    },
+    {
+     "call": "accessRecords.replace",
+     "args": [
+      2,
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "a"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": 2,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "exact",
+        "value": "a"
+       }
+      },
+      "sortOrder": 0,
+      "values": {
+       "Model.Use": true
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z"
+     }
+    },
+    {
+     "call": "accessRecords.replace",
+     "args": [
+      2,
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "regex",
+         "value": "b.*"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": false
+       }
+      }
+     ],
+     "at": 1772323200000,
+     "result": {
+      "id": 2,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "regex",
+        "value": "b.*"
+       }
+      },
+      "sortOrder": 0,
+      "values": {
+       "Model.Use": false
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-03-01T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.replace",
+     "args": [
+      2,
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "a"
+        }
+       },
+       "sortOrder": 7,
+       "values": {
+        "Model.Use": false
+       }
+      }
+     ],
+     "at": 1772323200000,
+     "result": {
+      "id": 2,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstreamModel",
+       "upstreamId": "u1",
+       "model": {
+        "kind": "exact",
+        "value": "a"
+       }
+      },
+      "sortOrder": 0,
+      "values": {
+       "Model.Use": false
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-03-01T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.replace",
+     "args": [
+      2,
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u1"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Upstream.View": true
+       }
+      }
+     ],
+     "at": 1772323200000,
+     "result": {
+      "id": 2,
+      "principal": {
+       "kind": "group",
+       "id": 4
+      },
+      "scope": {
+       "kind": "upstream",
+       "upstreamId": "u1"
+      },
+      "sortOrder": 0,
+      "values": {
+       "Upstream.View": true
+      },
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-03-01T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "accessRecords.replace",
+     "args": [
+      99,
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreams"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1772323200000,
+     "result": null
+    },
+    {
+     "call": "accessRecords.replace",
+     "args": [
+      3,
+      {
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "c"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": true
+       }
+      }
+     ],
+     "at": 1772323200000,
+     "error": "Access record already exists for this principal and scope"
+    },
+    {
+     "call": "accessRecords.reorderModel",
+     "args": [
+      "u1",
+      [
+       5,
+       3,
+       4
+      ],
+      [
+       4,
+       5,
+       3
+      ]
+     ],
+     "at": 1772409600000,
+     "result": [
+      {
+       "id": 3,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "b"
+        }
+       },
+       "sortOrder": 2,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      },
+      {
+       "id": 4,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "c"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": false
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      },
+      {
+       "id": 5,
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "a"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "call": "accessRecords.reorderModel",
+     "args": [
+      "u1",
+      [
+       5,
+       3,
+       4
+      ],
+      [
+       3,
+       4,
+       5
+      ]
+     ],
+     "at": 1772409600000,
+     "result": null
+    },
+    {
+     "call": "accessRecords.reorderModel",
+     "args": [
+      "u1",
+      [
+       4,
+       5,
+       3
+      ],
+      [
+       3,
+       4,
+       5
+      ]
+     ],
+     "at": 1772409600000,
+     "result": [
+      {
+       "id": 3,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "b"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      },
+      {
+       "id": 4,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "c"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": false
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      },
+      {
+       "id": 5,
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "a"
+        }
+       },
+       "sortOrder": 2,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "call": "accessRecords.reorderModel",
+     "args": [
+      "none",
+      [],
+      []
+     ],
+     "at": 1772409600000,
+     "result": null
+    },
+    {
+     "call": "accessRecords.list",
+     "args": [],
+     "at": 1772409600000,
+     "result": [
+      {
+       "id": 2,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstream",
+        "upstreamId": "u1"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Upstream.View": true
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-01T00:00:00.000Z"
+      },
+      {
+       "id": 3,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "b"
+        }
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      },
+      {
+       "id": 4,
+       "principal": {
+        "kind": "group",
+        "id": 4
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "c"
+        }
+       },
+       "sortOrder": 1,
+       "values": {
+        "Model.Use": false
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      },
+      {
+       "id": 1,
+       "principal": {
+        "kind": "user",
+        "id": 1
+       },
+       "scope": {
+        "kind": "upstreams"
+       },
+       "sortOrder": 0,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      {
+       "id": 5,
+       "principal": {
+        "kind": "user",
+        "id": 2
+       },
+       "scope": {
+        "kind": "upstreamModel",
+        "upstreamId": "u1",
+        "model": {
+         "kind": "exact",
+         "value": "a"
+        }
+       },
+       "sortOrder": 2,
+       "values": {
+        "Model.Use": true
+       },
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-03-02T00:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "call": "accessRecords.delete",
+     "args": [
+      1
+     ],
+     "at": 1772409600000,
+     "result": true
+    },
+    {
+     "call": "accessRecords.delete",
+     "args": [
+      1
+     ],
+     "at": 1772409600000,
+     "result": false
+    },
+    {
+     "call": "accessRecords.deleteByPrincipal",
+     "args": [
+      {
+       "kind": "group",
+       "id": 4
+      }
+     ],
+     "at": 1772409600000,
+     "result": 3
+    },
+    {
+     "call": "accessRecords.deleteByPrincipal",
+     "args": [
+      {
+       "kind": "user",
+       "id": 77
+      }
+     ],
+     "at": 1772409600000,
+     "result": 0
+    },
+    {
+     "call": "accessRecords.deleteAll",
+     "args": [],
+     "at": 1772409600000,
+     "result": null
+    }
+   ],
+   "tables": {
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "5"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "accessRecords: corrupt stored rows",
+   "setup": [
+    "INSERT INTO access_records (principal_type, principal_id, scope_json, scope_key, sort_order, values_json, created_at, updated_at) VALUES ('user', 9, '{\"kind\":\"users\"}', 'users', 0, '{\"Model.Use\":true}', 'c', 'u')",
+    "INSERT INTO access_records (principal_type, principal_id, scope_json, scope_key, sort_order, values_json, created_at, updated_at) VALUES ('user', 10, '{\"kind\":\"upstream\",\"upstreamId\":\"u\"}', 'x', 0, '{\"Upstream.Edit\":\"all\"}', 'c', 'u')",
+    "INSERT INTO access_records (principal_type, principal_id, scope_json, scope_key, sort_order, values_json, created_at, updated_at) VALUES ('user', 11, '{\"kind\":\"upstream\",\"upstreamId\":\"u\"}', 'x', 0, '{\"Upstream.View\":1}', 'c', 'u')"
+   ],
+   "steps": [
+    {
+     "call": "accessRecords.getById",
+     "args": [
+      2
+     ],
+     "at": 1767323045678,
+     "error": "Model.Use is not valid for users"
+    },
+    {
+     "call": "accessRecords.getById",
+     "args": [
+      3
+     ],
+     "at": 1767323045678,
+     "error": "Upstream.Edit must be off, models, or full"
+    },
+    {
+     "call": "accessRecords.getById",
+     "args": [
+      4
+     ],
+     "at": 1767323045678,
+     "error": "Upstream.View must be a boolean"
+    },
+    {
+     "call": "accessRecords.list",
+     "args": [],
+     "at": 1767323045678,
+     "error": "Model.Use is not valid for users"
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ],
+     [
+      "2",
+      "'user'",
+      "9",
+      "'{\"kind\":\"users\"}'",
+      "'users'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'c'",
+      "'u'"
+     ],
+     [
+      "3",
+      "'user'",
+      "10",
+      "'{\"kind\":\"upstream\",\"upstreamId\":\"u\"}'",
+      "'x'",
+      "0",
+      "'{\"Upstream.Edit\":\"all\"}'",
+      "'c'",
+      "'u'"
+     ],
+     [
+      "4",
+      "'user'",
+      "11",
+      "'{\"kind\":\"upstream\",\"upstreamId\":\"u\"}'",
+      "'x'",
+      "0",
+      "'{\"Upstream.View\":1}'",
+      "'c'",
+      "'u'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "4"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
   }
  ]
 }

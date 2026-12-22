@@ -11,6 +11,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 
 use crate::SqlDatabase;
+use crate::access_records::AccessRecords;
 use crate::api_keys::ApiKeys;
 use crate::time::iso_string;
 use crate::users::{Groups, Users};
@@ -99,6 +100,10 @@ impl<'c> Ctx<'c> {
         let mut bytes = [0u8; N];
         self.env.fill_random(&mut bytes);
         bytes
+    }
+
+    pub fn access_records(self) -> AccessRecords<'c> {
+        AccessRecords(self)
     }
 
     pub fn api_keys(self) -> ApiKeys<'c> {

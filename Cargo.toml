@@ -8,6 +8,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+floway-gateway-access-control = { path = "crates/gateway/access-control" }
 floway-gateway-contracts = { path = "crates/gateway/contracts" }
 floway-gateway-control-plane = { path = "crates/gateway/control-plane" }
 floway-gateway-repo = { path = "crates/gateway/repo" }
@@ -40,6 +41,7 @@ num-bigint = "0.5.1"
 num-integer = "0.1.47"
 pin-project-lite = "0.2.19"
 rand = "0.10.5"
+regress = "0.12.0"
 ryu-js = "1.0.4"
 # aws-lc-rs: rustls's default provider, with the post-quantum hybrid key
 # exchange Node 26 (OpenSSL 3.5) also offers by default.

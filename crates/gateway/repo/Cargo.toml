@@ -8,6 +8,7 @@ build = "build.rs"
 
 [dependencies]
 anyhow.workspace = true
+floway-gateway-access-control.workspace = true
 floway-gateway-contracts.workspace = true
 floway-json.workspace = true
 hkdf.workspace = true

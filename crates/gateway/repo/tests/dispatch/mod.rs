@@ -56,6 +56,21 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, a: &[Value]) -> anyhow::Result<Value> 
         "groups.deleteMembershipsByUserId" => out(ctx.groups().delete_memberships_by_user_id(arg(a, 0))?),
         "groups.deleteAll" => out(ctx.groups().delete_all()?),
 
+        "accessRecords.list" => out(ctx.access_records().list()?),
+        "accessRecords.getById" => out(ctx.access_records().get_by_id(arg(a, 0))?),
+        "accessRecords.listByPrincipal" => out(ctx.access_records().list_by_principal(&arg(a, 0))?),
+        "accessRecords.listByPrincipals" => out(ctx.access_records().list_by_principals(&arg::<Vec<_>>(a, 0))?),
+        "accessRecords.save" => out(ctx.access_records().save(&arg(a, 0))?),
+        "accessRecords.replace" => out(ctx.access_records().replace(arg(a, 0), &arg(a, 1))?),
+        "accessRecords.reorderModel" => out(ctx.access_records().reorder_model(
+            &arg::<String>(a, 0),
+            &arg::<Vec<i64>>(a, 1),
+            &arg::<Vec<i64>>(a, 2),
+        )?),
+        "accessRecords.delete" => out(ctx.access_records().delete(arg(a, 0))?),
+        "accessRecords.deleteByPrincipal" => out(ctx.access_records().delete_by_principal(&arg(a, 0))?),
+        "accessRecords.deleteAll" => out(ctx.access_records().delete_all()?),
+
         _ => panic!("no dispatch for {call}"),
     }
 }

@@ -1,5 +1,6 @@
 //! Persistence layer. Mirrors `gateway/repo` in the Floway TypeScript tree.
 
+pub mod access_records;
 pub mod api_keys;
 pub mod ctx;
 pub mod database;
