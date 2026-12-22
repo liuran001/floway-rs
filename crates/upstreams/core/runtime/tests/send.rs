@@ -3,7 +3,9 @@
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use floway_http::{BoxFuture, FetchRequest, Fetcher, HttpError, HttpHeaders, HttpResponse, RequestBody, ResponseBody};
+use floway_http::{
+    BoxFuture, FetchRequest, Fetcher, HttpError, HttpHeaders, HttpResponse, RequestBody, ResponseBody, WebSocketDialer,
+};
 use floway_json::parse;
 use floway_platform::FileStore;
 use floway_protocols::common::HttpRequestBody;
@@ -116,6 +118,10 @@ impl UpstreamHttp for Reach {
     fn fetcher(&self, _: &UpstreamSnapshot) -> Arc<dyn Fetcher> {
         self.0.clone()
     }
+
+    fn web_socket_dialer(&self, _: &UpstreamSnapshot) -> Arc<dyn WebSocketDialer> {
+        unreachable!()
+    }
 }
 
 struct Setup {
@@ -141,6 +147,9 @@ fn setup(answer: Answer) -> Setup {
             capture: Some(Arc::new(Capture(log.clone()))),
             repo: Arc::new(NoRepo),
             files: Arc::new(FileStore::open(directory.path()).unwrap()),
+            web_sockets: None,
+            graceful_interrupt: None,
+            responses_session: None,
         },
         upstream: UpstreamSnapshot::new(&record, 1),
         log,

@@ -61,7 +61,7 @@ pub struct WebSocketCloseInfo {
 struct Ending {
     info: WebSocketCloseInfo,
     /// For the reader, which then gets no messages that still wait for it.
-    error: Option<HttpError>,
+    error: Option<Box<HttpError>>,
     is_failure: bool,
     /// Whether the peer is told, with this code and reason.
     farewell: Option<(u16, String)>,
@@ -115,7 +115,7 @@ impl Ending {
                 reason: error.to_string(),
                 was_clean: false,
             },
-            error: Some(error),
+            error: Some(Box::new(error)),
             is_failure: true,
             farewell: Some((code, farewell)),
         }
@@ -128,7 +128,7 @@ impl Ending {
                 reason: reason.to_owned(),
                 was_clean: false,
             },
-            error: Some(HttpError::Local(reason.to_owned())),
+            error: Some(Box::new(HttpError::Local(reason.to_owned()))),
             is_failure: true,
             farewell: None,
         }
@@ -146,7 +146,7 @@ impl From<HttpError> for Ending {
                         reason: error.to_string(),
                         was_clean: false,
                     },
-                    error: Some(error),
+                    error: Some(Box::new(error)),
                     is_failure: true,
                     farewell: None,
                 };
@@ -479,7 +479,11 @@ impl WebSocketConnection {
                 }
             }
         }
-        let failure = |ending: &mut Ending| ending.is_failure.then(|| ending.error.take().unwrap_or_else(closed));
+        let failure = |ending: &mut Ending| {
+            ending
+                .is_failure
+                .then(|| ending.error.take().map_or_else(closed, |error| *error))
+        };
         match self.shared.with_ending(failure).flatten() {
             Some(error) => Err(error),
             None => Ok(inbox.recv().await),

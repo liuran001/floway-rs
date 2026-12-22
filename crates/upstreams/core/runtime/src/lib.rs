@@ -8,15 +8,19 @@
 
 pub mod body;
 pub mod error;
+pub mod graceful_interrupt;
 pub mod http;
 pub mod models_fetch;
 pub mod oauth;
 pub mod opaque_trailer;
 pub mod ops;
 pub mod registry;
+pub mod responses_session;
+pub mod responses_turn;
 pub mod send;
 pub mod services;
 mod upload;
+pub mod web_socket;
 
 pub use error::{OperationError, StreamFailure};
 pub use http::{OutboundHttpRequest, ResponseHead, UpstreamContractError};

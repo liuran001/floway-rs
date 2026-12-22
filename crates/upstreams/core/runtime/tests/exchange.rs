@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use floway_http::{
     BoxFuture, FetchRequest, Fetcher, HttpError, HttpHeaders, HttpResponse, ReplayableBody, RequestBody, ResponseBody,
-    read_replayable_body,
+    WebSocketDialer, read_replayable_body,
 };
 use floway_json::{
     ExternalBlobRef, Json, LazyTextChunk, Text, decode_canonical_base64, encode_base64, encode_hex, parse, parse_as_js,
@@ -101,6 +101,10 @@ struct Reach(Arc<Answer>);
 impl UpstreamHttp for Reach {
     fn fetcher(&self, _: &UpstreamSnapshot) -> Arc<dyn Fetcher> {
         self.0.clone()
+    }
+
+    fn web_socket_dialer(&self, _: &UpstreamSnapshot) -> Arc<dyn WebSocketDialer> {
+        unreachable!()
     }
 }
 
@@ -266,6 +270,9 @@ where
         capture: None,
         repo: Arc::new(NoRepo),
         files,
+        web_sockets: None,
+        graceful_interrupt: None,
+        responses_session: None,
     };
     let record: UpstreamRecord = serde_json::from_value(serde_json::json!({
         "id": "u", "kind": "custom", "name": "U", "enabled": true, "usageRefreshIntervalMinutes": 0, "sortOrder": 0,

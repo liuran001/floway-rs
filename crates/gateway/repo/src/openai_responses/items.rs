@@ -8,12 +8,13 @@ use anyhow::Context as _;
 use floway_json::Json;
 use rusqlite::{Row, params};
 
-use super::hash::OpenAIResponsesHasher;
+use super::hash::openai_responses_hasher;
 use super::payload::{self, PreparedPayload};
 use super::retention::{StateTable, quantize_openai_responses_refreshed_at};
 use crate::ctx::{Ctx, Repo};
 use crate::server_secret::parse_server_secret;
 use crate::spilled_files::SPILLED_FILE_STAGE_GRACE_MS;
+use floway_protocols::openai_responses::content_hash::OpenAIResponsesHasher;
 
 /// Hash lookups return each group of this many hashes newest first.
 const LOOKUP_CHUNK_SIZE: usize = 80;
@@ -325,7 +326,7 @@ impl OpenAIResponsesItemStore<'_> {
             .into_iter()
             .map(|(id, secret)| {
                 parse_server_secret(&secret, &format!("api_keys.server_secret for id={id}"))?;
-                Ok((id, OpenAIResponsesHasher::new(&secret)?))
+                Ok((id, openai_responses_hasher(&secret)?))
             })
             .collect()
     }

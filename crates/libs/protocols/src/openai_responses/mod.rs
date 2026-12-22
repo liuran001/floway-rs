@@ -1,6 +1,7 @@
 //! Port of `openai-responses`.
 
 pub mod canonical_history;
+pub mod content_hash;
 mod events;
 pub mod hash_framing;
 mod request;

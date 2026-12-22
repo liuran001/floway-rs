@@ -12,6 +12,7 @@ bytes.workspace = true
 floway-http.workspace = true
 floway-json.workspace = true
 floway-platform.workspace = true
+floway-poly-hash.workspace = true
 floway-protocols.workspace = true
 floway-translate.workspace = true
 floway-upstream-shared.workspace = true
@@ -26,6 +27,7 @@ url.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 http.workspace = true
+sha1.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -4,18 +4,23 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use floway_http::{BoxFuture, Fetcher};
+use floway_http::{BoxFuture, Fetcher, WebSocketDialer};
 use floway_platform::FileStore;
 use floway_upstream_shared::metrics::{UpstreamMetricIdentity, normalize_upstream_metric_identity};
 use floway_upstream_shared::record::{UpstreamRecord, UpstreamSnapshot};
 use futures_util::future::try_join_all;
 use serde_json::Value;
 
+use crate::graceful_interrupt::GracefulInterrupt;
 use crate::http::HttpCapture;
+use crate::responses_session::ResponsesSessionStore;
+use crate::web_socket::WebSocketSlot;
 
 pub trait UpstreamHttp: Send + Sync {
     /// Reaches `upstream` through its proxies.
     fn fetcher(&self, upstream: &UpstreamSnapshot) -> Arc<dyn Fetcher>;
+
+    fn web_socket_dialer(&self, upstream: &UpstreamSnapshot) -> Arc<dyn WebSocketDialer>;
 }
 
 pub type MutateState = Box<dyn FnMut(Value, i64) -> Result<Value> + Send>;
@@ -44,6 +49,12 @@ pub struct UpstreamServices {
     pub capture: Option<Arc<dyn HttpCapture>>,
     pub repo: Arc<dyn UpstreamRuntimeRepo>,
     pub files: Arc<FileStore>,
+    /// The connection a client's own WebSocket keeps. Requests that Floway
+    /// makes of itself, and those over HTTP, have none.
+    pub web_sockets: Option<Arc<WebSocketSlot>>,
+    /// Likewise.
+    pub graceful_interrupt: Option<Arc<GracefulInterrupt>>,
+    pub responses_session: Option<Arc<dyn ResponsesSessionStore>>,
 }
 
 /// `UpstreamMetricObservation`.

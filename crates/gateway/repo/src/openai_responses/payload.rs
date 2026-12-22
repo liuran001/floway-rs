@@ -2,6 +2,7 @@
 //! or a file, with large texts and binary data in files of their own. Port of
 //! `gateway/repo/src/openai-responses/payload.ts`.
 
+use floway_protocols::openai_responses::content_hash::OpenAIResponsesHasher;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -14,7 +15,6 @@ use floway_platform::gzip::{gunzip_bytes, gzip_bytes};
 use floway_platform::{FileStore, sha256_hex};
 use floway_poly_hash::PolyHashDigest;
 
-use super::hash::OpenAIResponsesHasher;
 use crate::ctx::RepoEnv;
 
 const BLOB_SPILL_THRESHOLD_BYTES: usize = 32 * 1024;

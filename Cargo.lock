@@ -901,6 +901,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "floway-json",
+ "floway-poly-hash",
  "indexmap",
  "memchr",
  "thiserror",
@@ -971,6 +972,7 @@ dependencies = [
  "floway-http",
  "floway-json",
  "floway-platform",
+ "floway-poly-hash",
  "floway-protocols",
  "floway-translate",
  "floway-upstream-shared",
@@ -979,6 +981,7 @@ dependencies = [
  "rand",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "thiserror",
  "tokio",
