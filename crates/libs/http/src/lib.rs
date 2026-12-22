@@ -29,7 +29,7 @@ pub use headers::{HeaderEntry, HttpHeaders};
 pub use io::{BoxedIo, Io, PrefixedIo};
 pub use request::HttpRequest;
 pub use socket::{connect_tcp, normalize_dial_host};
-pub use tls::{TlsOptions, start_tls};
+pub use tls::{TlsOptions, start_tls, tls_stream};
 pub use uri::decode_uri_component;
 pub use ws::{RandomSource, WsUpgradeOptions, ws_upgrade_and_frame};
 pub use ws_client::{WebSocketCloseInfo, WebSocketConnection, WebSocketDialer, WebSocketMessage, ws_connect_on_stream};

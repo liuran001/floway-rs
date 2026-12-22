@@ -12,6 +12,7 @@ use crate::config::ProxyConfig;
 use crate::dial::{DialOptions, DialResult, DialTarget};
 
 pub(crate) mod http_connect;
+pub(crate) mod reality;
 pub(crate) mod shadowsocks;
 pub(crate) mod socks5;
 pub(crate) mod trojan;
@@ -75,7 +76,25 @@ pub(crate) async fn dispatch(
             path,
             ..
         } => vless::dial_ws_tls(host, *port, uuid, ws_host.as_deref(), path, target, options).await,
-        ProxyConfig::Reality { .. } => Err(HttpError::Local("reality dialing is not ported yet".into())),
+        ProxyConfig::Reality {
+            host,
+            port,
+            uuid,
+            public_key,
+            server_name,
+            short_id,
+            ..
+        } => {
+            let server = reality::RealityServer {
+                host,
+                port: *port,
+                uuid,
+                public_key,
+                server_name,
+                short_id: short_id.as_deref(),
+            };
+            reality::dial(server, target, options).await
+        }
     }
 }
 

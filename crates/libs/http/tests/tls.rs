@@ -41,6 +41,11 @@ async fn tls_server() -> u16 {
                         Ok(n) => seen.extend_from_slice(&buf[..n]),
                     }
                 }
+                if seen.starts_with(b"GET /until-hangup") {
+                    let _ = tls.write_all(b"HTTP/1.1 200 OK\r\n\r\nok").await;
+                    let _ = tls.flush().await;
+                    return;
+                }
                 let _ = tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
                 let _ = tls.shutdown().await;
             });
@@ -104,6 +109,25 @@ async fn insecure_accepts_and_carries_a_request() {
     assert_eq!(alpn, None, "no ALPN offered, none negotiated");
     let response = fetch_on_stream(tls, &get(), None).await.unwrap();
     assert_eq!(response.status, 200);
+    assert_eq!(&response.body.collect().await.unwrap()[..], b"ok");
+}
+
+/// Node ends a TLS socket whose peer hangs up without a `close_notify`.
+#[tokio::test]
+async fn a_hangup_without_close_notify_ends_the_body() {
+    let port = tls_server().await;
+    let tcp = connect_tcp("127.0.0.1", port).await.unwrap();
+    let options = TlsOptions {
+        host: "localhost".into(),
+        insecure: true,
+        ..TlsOptions::default()
+    };
+    let (tls, _) = start_tls(Box::new(tcp), &options).await.unwrap();
+    let request = HttpRequest {
+        path: "/until-hangup".into(),
+        ..get()
+    };
+    let response = fetch_on_stream(tls, &request, None).await.unwrap();
     assert_eq!(&response.body.collect().await.unwrap()[..], b"ok");
 }
 
