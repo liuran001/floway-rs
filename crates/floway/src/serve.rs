@@ -14,7 +14,7 @@ use floway_gateway_repo::{MigrationSource, Repo, SqlDatabase, SystemRepoEnv, app
 use floway_platform::{Env, FileStore};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tower::ServiceExt as _;
 
 use crate::config::Config;
@@ -91,7 +91,7 @@ pub async fn serve(config: Config) -> anyhow::Result<i32> {
     };
     let app = with_static_web(gateway.router(), assets);
 
-    let listener = TcpListener::bind((config.host.as_str(), config.port))
+    let listener = listen(&config.host, config.port)
         .await
         .with_context(|| format!("listen on {}:{}", config.host, config.port))?;
     let port = listener.local_addr()?.port();
@@ -106,6 +106,36 @@ pub async fn serve(config: Config) -> anyhow::Result<i32> {
         never = accept(listener, app) => match never {},
         code = shutdown_signal() => Ok(code),
     }
+}
+
+/// How many connections may wait to be accepted: Node's number. The 128 of
+/// `TcpListener::bind` overflow when hundreds of clients connect at once, and
+/// each one turned away tries again only after a second.
+/// <https://github.com/nodejs/node/blob/v26.15.1/lib/net.js>
+const BACKLOG: u32 = 511;
+
+/// `TcpListener::bind` with [`BACKLOG`].
+async fn listen(host: &str, port: u16) -> std::io::Result<TcpListener> {
+    let mut last = None;
+    for address in tokio::net::lookup_host((host, port)).await? {
+        let bound = || {
+            let socket = if address.is_ipv4() {
+                TcpSocket::new_v4()?
+            } else {
+                TcpSocket::new_v6()?
+            };
+            // On Windows this would let two servers share the port.
+            #[cfg(not(windows))]
+            socket.set_reuseaddr(true)?;
+            socket.bind(address)?;
+            socket.listen(BACKLOG)
+        };
+        match bound() {
+            Ok(listener) => return Ok(listener),
+            Err(error) => last = Some(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "the host has no address")))
 }
 
 /// Serves each connection in a task of its own.

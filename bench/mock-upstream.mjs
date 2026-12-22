@@ -32,4 +32,4 @@ http.createServer((req, res) => {
     res.write(`data: ${JSON.stringify({ id: 'chatcmpl-bench', object: 'chat.completion.chunk', created: 1_700_000_000, model: body.model, choices: [], usage: { prompt_tokens: 12, completion_tokens: Number(n), total_tokens: 12 + Number(n) } })}\n\n`);
     res.end('data: [DONE]\n\n');
   });
-}).listen(port, '127.0.0.1', () => console.log(`bench mock listening on ${port}`));
+}).listen({ port, host: '127.0.0.1', backlog: 4096 }, () => console.log(`bench mock listening on ${port}`));

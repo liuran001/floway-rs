@@ -309,7 +309,7 @@ const settled = (page, port) => JSON.parse(JSON.stringify(page)
   .replace(/\b(just now|now|\d+ ?(seconds?|minutes?|sec\.?|min\.?|[smh]) ago|in \d+ (seconds?|minutes?))\b/gi, 'AGO')
   .replace(/\b\d+(\.\d+)? (B|kB|KB|MB|byte)\b/g, 'SIZE')
   // The chat of the first action, among the recent requests.
-  .replace(/(1\.2K \/ 56\t)\d+ms/g, '$1TIME')
+  .replace(/(1\.2K \/ 56\\t)\d+ms/g, '$1TIME')
   .replace(/([?&](start|end|start_ms|end_ms|from|to)=)[^&" ]+/g, '$1AT'));
 
 const differences = (left, right) => {
