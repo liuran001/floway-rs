@@ -341,3 +341,40 @@ pub(crate) fn envelope_tools(
     }
     Ok(names)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `scripts/golden/tool-schemas.mts`.
+    #[test]
+    fn envelopes_are_those_of_typescript() {
+        let vectors = match std::env::var("FLOWAY_TOOL_SCHEMA_VECTORS") {
+            Ok(path) => std::fs::read_to_string(path).unwrap(),
+            Err(_) => include_str!("../../tests/tool-schemas.generated.json").to_owned(),
+        };
+        let vectors = parse(&vectors).unwrap();
+        let cases = |name: &str| vectors.get(name).and_then(Json::as_array).unwrap();
+        let text = |value: &Json| value.as_str().unwrap().to_owned();
+        for case in cases("enveloped") {
+            let [schema, expected] = case.as_array().unwrap() else {
+                panic!("a schema and its envelope")
+            };
+            let schema = text(schema);
+            let ours = envelope_schema(parse(&schema).unwrap().as_object().unwrap());
+            match (ours, expected.get("value")) {
+                (Ok(envelope), Some(value)) => assert_eq!(envelope.stringify().unwrap(), text(value), "{schema}"),
+                (Err(_), None) => assert!(expected.get("inputError").is_some()),
+                (ours, _) => panic!("{ours:?} for {schema}"),
+            }
+        }
+        for case in cases("unwrapped") {
+            let [wrapped, expected] = case.as_array().unwrap() else {
+                panic!("arguments and what is in them")
+            };
+            let (json, is_object) = unwrap_arguments(&text(wrapped)).unwrap();
+            assert_eq!(json, text(expected.get("json").unwrap()));
+            assert_eq!(Some(is_object), expected.get("objectArgument").and_then(Json::as_bool));
+        }
+    }
+}
