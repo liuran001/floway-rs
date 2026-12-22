@@ -881,6 +881,7 @@ dependencies = [
  "floway-upstream-ollama",
  "floway-upstream-runtime",
  "floway-upstream-shared",
+ "floway-upstream-vertex",
  "futures-util",
  "http",
  "serde",
@@ -976,6 +977,7 @@ dependencies = [
  "floway-upstream-ollama",
  "floway-upstream-runtime",
  "floway-upstream-shared",
+ "floway-upstream-vertex",
  "futures-util",
  "hmac",
  "http",
@@ -1406,6 +1408,25 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "floway-upstream-vertex"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "floway-http",
+ "floway-json",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tracing",
+ "url",
 ]
 
 [[package]]

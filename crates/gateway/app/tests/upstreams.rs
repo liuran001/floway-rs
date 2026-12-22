@@ -295,6 +295,11 @@ async fn ollama() {
     replay(include_str!("ollama.generated.json")).await;
 }
 
+#[tokio::test]
+async fn vertex() {
+    replay(include_str!("vertex.generated.json")).await;
+}
+
 /// Vectors of another seed or size, for a check by hand.
 #[tokio::test]
 async fn others() {

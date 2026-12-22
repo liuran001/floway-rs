@@ -37,11 +37,13 @@ floway-upstream-custom = { path = "crates/upstreams/custom/runtime" }
 floway-upstream-ollama = { path = "crates/upstreams/ollama/runtime" }
 floway-upstream-runtime = { path = "crates/upstreams/core/runtime" }
 floway-upstream-shared = { path = "crates/upstreams/core/shared" }
+floway-upstream-vertex = { path = "crates/upstreams/vertex/runtime" }
 
 aes-gcm = "0.11.1"
 anyhow = "1.0.105"
 async-compression = { version = "0.4.54", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 async-stream = "0.3.6"
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
 axum = "0.8.9"
 blake3 = "1.8.9"
 brotli = "9.1.6"

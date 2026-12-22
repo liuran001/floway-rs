@@ -585,10 +585,18 @@ fn rows(repo: floway_gateway_repo::Ctx<'_>, sql: &str) -> anyhow::Result<Vec<ser
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-/// What the last request wrote down. `seen` is how much there was of what
-/// stays.
-async fn recorded(server: &Server, seen: &mut [i64; KEPT.len()]) -> Recorded {
-    let mut last = *seen;
+#[derive(Clone, Default)]
+struct Seen {
+    /// The last rows of the tables of `KEPT`.
+    last: [i64; KEPT.len()],
+    /// What vendors keep of their upstreams.
+    states: Vec<serde_json::Map<String, Value>>,
+}
+
+/// What the last request wrote down, of what stays only what is new to
+/// `seen`.
+async fn recorded(server: &Server, seen: &mut Seen) -> Recorded {
+    let Seen { mut last, states } = seen.clone();
     let read = server.repo.call(move |repo| {
         let mut recorded = Recorded::new();
         for table in RECORDED {
@@ -606,11 +614,18 @@ async fn recorded(server: &Server, seen: &mut [i64; KEPT.len()]) -> Recorded {
             }
             recorded.insert(table.to_owned(), added);
         }
+        let now = rows(
+            repo,
+            "SELECT id, state_json FROM upstreams WHERE state_json IS NOT NULL ORDER BY id",
+        )?;
+        if now != states {
+            recorded.insert("upstream_states".to_owned(), now.clone());
+        }
         recorded.retain(|_, rows| !rows.is_empty());
-        Ok((recorded, last))
+        Ok((recorded, Seen { last, states: now }))
     });
-    let (recorded, last) = read.await.unwrap();
-    *seen = last;
+    let (recorded, now) = read.await.unwrap();
+    *seen = now;
     recorded
 }
 
@@ -780,7 +795,7 @@ async fn replay(vectors: &str) {
         true => Server::with(vendors(), setup).await,
         false => Server::new(setup).await,
     };
-    let (mut failures, mut seen, mut ours) = (0, [0; KEPT.len()], BTreeMap::new());
+    let (mut failures, mut seen, mut ours) = (0, Seen::default(), BTreeMap::new());
     for (at, case) in vectors.cases.into_iter().enumerate() {
         server.env.now.store(case.at, Ordering::Relaxed);
         server.sql(case.before.join(";")).await;
@@ -993,6 +1008,11 @@ async fn cloudflare_upstreams_serve_alike() {
 #[tokio::test]
 async fn ollama_upstreams_serve_alike() {
     replay(include_str!("ollama.generated.json")).await;
+}
+
+#[tokio::test]
+async fn vertex_upstreams_serve_alike() {
+    replay(include_str!("vertex.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

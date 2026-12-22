@@ -21,6 +21,7 @@ floway-upstream-cloudflare.workspace = true
 floway-upstream-custom.workspace = true
 floway-upstream-ollama.workspace = true
 floway-upstream-runtime.workspace = true
+floway-upstream-vertex.workspace = true
 tower.workspace = true
 
 [dev-dependencies]

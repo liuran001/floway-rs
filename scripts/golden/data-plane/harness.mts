@@ -264,6 +264,7 @@ export const createHarness = async (suite: Suite) => {
   // Only what requests add is compared.
   for (const table of RECORDED) await db.exec(`DELETE FROM ${table}`);
   const seen: Record<string, number> = {};
+  let states: Any[] = [];
 
   // --- The upstream ---------------------------------------------------------
   let exchanges: { sent: Sent; answer: Answer }[] = [];
@@ -428,6 +429,9 @@ export const createHarness = async (suite: Suite) => {
       const added = (await db.prepare(`SELECT rowid AS at, ${columns} FROM ${table} WHERE rowid > ? ORDER BY rowid`).bind(seen[table] ?? 0).all()).results;
       recorded[table] = added.map(({ at, ...row }: Any) => { seen[table] = at; return row; });
     }
+    // What vendors keep of their upstreams, if it changed.
+    const now = (await db.prepare('SELECT id, state_json FROM upstreams WHERE state_json IS NOT NULL ORDER BY id').all()).results;
+    if (JSON.stringify(now) !== JSON.stringify(states)) recorded.upstream_states = states = now;
     return { recorded: Object.fromEntries(Object.entries(recorded).filter(([, found]) => found.length > 0)), wire };
   };
   const run = async () => {

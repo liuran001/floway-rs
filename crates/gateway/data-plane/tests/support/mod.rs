@@ -618,6 +618,7 @@ pub fn vendors() -> Vec<Arc<dyn Upstream>> {
         Arc::new(floway_upstream_cloudflare::CloudflareUpstream::default()),
         Arc::new(floway_upstream_custom::CustomUpstream::default()),
         Arc::new(floway_upstream_ollama::OllamaUpstream::default()),
+        Arc::new(floway_upstream_vertex::VertexUpstream::default()),
     ]
 }
 

@@ -3,6 +3,7 @@
 
 use anyhow::{Result, bail};
 use floway_json::{js_number, read_finite};
+use floway_upstream_runtime::state::closed_object;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
@@ -58,18 +59,6 @@ pub struct OllamaUpstreamState {
     pub account: Option<Account>,
 }
 
-/// `assertClosedObject`. Whatever is in the state is written back, so nothing
-/// unknown may be.
-fn closed<'v>(value: &'v Value, path: &str, keys: &[&str]) -> Result<&'v Map<String, Value>> {
-    let Some(object) = value.as_object() else {
-        bail!("{path} must be a plain object");
-    };
-    if let Some(key) = object.keys().find(|key| !keys.contains(&key.as_str())) {
-        bail!("{path} has unexpected key '{key}'");
-    }
-    Ok(object)
-}
-
 fn time(object: &Map<String, Value>, path: &str, key: &str) -> Result<f64> {
     match object.get(key).and_then(read_finite) {
         Some(time) => Ok(time),
@@ -92,10 +81,10 @@ fn stated<'v>(object: &'v Map<String, Value>, key: &str) -> Option<&'v Value> {
 fn usage_probe(value: &Value) -> Result<UsageProbe> {
     const PATH: &str = "OllamaUpstreamState.usageProbe";
     const OBSERVATION: &str = "OllamaUpstreamState.usageProbe.observation";
-    let probe = closed(value, PATH, &["attemptedAt", "observation", "error"])?;
+    let probe = closed_object(value, PATH, &["attemptedAt", "observation", "error"])?;
     let attempted_at = time(probe, PATH, "attemptedAt")?;
     let observation = stated(probe, "observation").map(|value| {
-        let observation = closed(value, OBSERVATION, &["fetchedAt", "data"])?;
+        let observation = closed_object(value, OBSERVATION, &["fetchedAt", "data"])?;
         let fetched_at = time(observation, OBSERVATION, "fetchedAt")?;
         let data = observation.get("data");
         read_account_usage(data)?;
@@ -113,7 +102,7 @@ fn usage_probe(value: &Value) -> Result<UsageProbe> {
 
 fn account(value: &Value) -> Result<Account> {
     const PATH: &str = "OllamaUpstreamState.account";
-    let account = closed(value, PATH, &["fetchedAt", "plan", "name", "email"])?;
+    let account = closed_object(value, PATH, &["fetchedAt", "plan", "name", "email"])?;
     Ok(Account {
         fetched_at: time(account, PATH, "fetchedAt")?,
         plan: optional_string(account, PATH, "plan")?,
@@ -128,7 +117,7 @@ impl OllamaUpstreamState {
         if raw.is_null() {
             return Ok(Self::default());
         }
-        let state = closed(raw, "OllamaUpstreamState", &["usageProbe", "account"])?;
+        let state = closed_object(raw, "OllamaUpstreamState", &["usageProbe", "account"])?;
         Ok(Self {
             usage_probe: stated(state, "usageProbe").map(usage_probe).transpose()?,
             account: stated(state, "account").map(account).transpose()?,

@@ -52,6 +52,7 @@ floway-upstream-azure.workspace = true
 floway-upstream-cloudflare.workspace = true
 floway-upstream-custom.workspace = true
 floway-upstream-ollama.workspace = true
+floway-upstream-vertex.workspace = true
 hyper = { workspace = true, features = ["server"] }
 hyper-util = { workspace = true, features = ["service"] }
 rusqlite.workspace = true

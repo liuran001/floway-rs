@@ -8,6 +8,7 @@ import { images } from './images.mts';
 import { search } from './search.mts';
 import { text } from './text.mts';
 import { accountAnswer } from '../upstreams/ollama.mts';
+import { credentials, tokenAnswer } from '../upstreams/vertex.mts';
 
 type Any = any;
 
@@ -17,6 +18,8 @@ export interface Vendor {
   upstream: (id: string) => { config: unknown; [more: string]: unknown };
   /** The address of a request as suites know it, which tell operations by its end. */
   known: (url: string) => string;
+  /** What is not as usual about a model of the vendor's. */
+  vary?: (model: Model) => object;
   /** What the vendor sends instead of the answer that a suite made. */
   reshaped?: (url: string, answer: Answer) => Answer;
   /** Answers to what the vendor asks on its own. */
@@ -115,7 +118,19 @@ const ollama: Vendor = {
   aside: accountAnswer,
 };
 
-const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama };
+const vertex: Vendor = {
+  registration: (await ts('../upstreams/vertex/runtime/src/index.ts')).vertexUpstreamRegistration,
+  upstream: id => ({
+    config: { projectId: `project-${id}`, location: oneOf(['global', 'us', 'eu', 'us-east5']), credentials: JSON.stringify(credentials(id)) },
+    state: chance(40) ? null : { accessToken: chance(20) ? null : { token: `kept-${id}`, expiresAt: Date.UTC(2026, 0, 2, 4, oneOf([0, 30]), 5.5) } },
+  }),
+  known: url => url.replace(/count-tokens:rawPredict$/, 'messages/count_tokens').replace(/[^/]*:streamRawPredict$/, 'messages').replace(/\/decisions$/, '/own/gemini-decisions'),
+  vary: ({ id }) => some({ upstreamModelId: [20, () => `${oneOf(['google', 'anthropic', 'me ta'])}/${id}@1`] }),
+  aside: tokenAnswer,
+  reshaped: (_, answer) => chance(10) ? { status: 401, headers: [['content-type', 'application/json'], ['x-request-id', 'r']], chunks: chunked('{"error":{"code":401,"message":"Request had invalid authentication credentials.","status":"UNAUTHENTICATED"}}') } : answer,
+};
+
+const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex };
 /** What the upstream of a vendor answers, by the suite that asked. */
 const answered = (vendor: Vendor, suite: Suite, sent: Parameters<Suite['answer']>[0], body: Any) => {
   const aside = vendor.aside?.(sent);
@@ -131,14 +146,14 @@ export const connectedVendor = (name: string): Suite => {
   const other = VENDORS[name === 'custom' ? 'azure' : 'custom']!;
   return {
     ...suite, registrations: registrations!, upstream: upstream!,
-    vary: model => ({ options: { openaiResponsesCompaction: 'native' }, ...suite.vary?.(model) }),
+    vary: model => ({ options: { openaiResponsesCompaction: 'native' }, ...suite.vary?.(model), ...VENDORS[name]!.vary?.(model) }),
     answer: (sent, body) => sent.url.startsWith('https://u4.') ? suite.answer({ ...sent, url: other.known(sent.url) }, body) : answered(VENDORS[name]!, suite, sent, body),
   };
 };
 
 /** Requests of every suite to one set of upstreams, all but the last of which are the vendor's. */
 export const vendor = (name: string): Suite => {
-  const { registration, upstream } = VENDORS[name]!;
+  const { registration, upstream, vary } = VENDORS[name]!;
   const other = name === 'custom' ? 'azure' : 'custom';
   const suites = [generation('openaiChatCompletions'), generation('anthropicMessages'), generation('geminiGenerateContent'), generation('openaiResponses'), text, images, audio, rerank, decision, search];
   const owners = new Map<string, Suite>();
@@ -153,7 +168,7 @@ export const vendor = (name: string): Suite => {
   let asked = suites[0]!;
   return {
     models,
-    vary: model => ({ options: { openaiResponsesCompaction: 'native' }, ...owners.get(model.id)!.vary?.(model) }),
+    vary: model => ({ options: { openaiResponsesCompaction: 'native' }, ...owners.get(model.id)!.vary?.(model), ...vary?.(model) }),
     rules: suites[0]!.rules!,
     before: () => {
       asked = oneOf(suites);
