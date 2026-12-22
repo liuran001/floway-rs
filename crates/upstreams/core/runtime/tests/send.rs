@@ -17,6 +17,18 @@ use floway_upstream_shared::metrics::UpstreamMetricIdentity;
 use floway_upstream_shared::record::{UpstreamRecord, UpstreamSnapshot};
 use futures_util::StreamExt;
 
+struct NoImages;
+
+impl floway_images::ImageProcessor for NoImages {
+    fn compress_to_webp(
+        &self,
+        _: bytes::Bytes,
+        _: Option<floway_images::ImageDimensions>,
+    ) -> floway_http::BoxFuture<'_, anyhow::Result<bytes::Bytes>> {
+        unreachable!("no operation here changes images")
+    }
+}
+
 struct NoRepo;
 
 impl UpstreamRuntimeRepo for NoRepo {
@@ -150,6 +162,7 @@ fn setup(answer: Answer) -> Setup {
             capture: Some(Arc::new(Capture(log.clone()))),
             repo: Arc::new(NoRepo),
             files: Arc::new(FileStore::open(directory.path()).unwrap()),
+            images: Arc::new(NoImages),
             web_sockets: None,
             graceful_interrupt: None,
             responses_session: None,

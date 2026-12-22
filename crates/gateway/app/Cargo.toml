@@ -19,6 +19,7 @@ floway-http.workspace = true
 floway-upstream-azure.workspace = true
 floway-upstream-chatgpt.workspace = true
 floway-upstream-cloudflare.workspace = true
+floway-upstream-copilot.workspace = true
 floway-upstream-custom.workspace = true
 floway-upstream-kimi-code.workspace = true
 floway-upstream-ollama.workspace = true
@@ -35,7 +36,7 @@ floway-upstream-shared.workspace = true
 http.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

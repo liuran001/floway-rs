@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use floway_http::{BoxFuture, Fetcher, WebSocketDialer};
+use floway_images::ImageProcessor;
 use floway_platform::FileStore;
 use floway_upstream_shared::metrics::{UpstreamMetricIdentity, normalize_upstream_metric_identity};
 use floway_upstream_shared::record::{UpstreamRecord, UpstreamSnapshot};
@@ -53,6 +54,7 @@ pub struct UpstreamServices {
     pub capture: Option<Arc<dyn HttpCapture>>,
     pub repo: Arc<dyn UpstreamRuntimeRepo>,
     pub files: Arc<FileStore>,
+    pub images: Arc<dyn ImageProcessor>,
     /// The connection a client's own WebSocket keeps. Requests that Floway
     /// makes of itself, and those over HTTP, have none.
     pub web_sockets: Option<Arc<WebSocketSlot>>,

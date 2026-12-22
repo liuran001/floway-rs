@@ -335,6 +335,18 @@ impl Drop for Recorder {
     }
 }
 
+struct NoImages;
+
+impl floway_images::ImageProcessor for NoImages {
+    fn compress_to_webp(
+        &self,
+        _: bytes::Bytes,
+        _: Option<floway_images::ImageDimensions>,
+    ) -> floway_http::BoxFuture<'_, anyhow::Result<bytes::Bytes>> {
+        unreachable!("no operation here changes images")
+    }
+}
+
 struct NoRepo;
 
 impl UpstreamRuntimeRepo for NoRepo {
@@ -514,6 +526,7 @@ impl Replay {
             capture: Some(Arc::new(Capture(self.upstream.clone()))),
             repo: Arc::new(NoRepo),
             files: self.files.clone(),
+            images: Arc::new(NoImages),
             web_sockets: has_socket.then(|| self.slot.clone()),
             graceful_interrupt: has_socket.then(|| interrupt.clone()),
             responses_session: flag(turn, "withStore").then(|| Arc::new(store) as Arc<dyn ResponsesSessionStore>),

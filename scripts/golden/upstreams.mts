@@ -13,6 +13,7 @@ import { repoRoot, ts } from './translate/setup.mts';
 import { azure } from './upstreams/azure.mts';
 import { chatgpt } from './upstreams/chatgpt.mts';
 import { cloudflare } from './upstreams/cloudflare.mts';
+import { copilot } from './upstreams/copilot.mts';
 import { custom } from './upstreams/custom.mts';
 import { kimiCode } from './upstreams/kimi-code.mts';
 import { ollama } from './upstreams/ollama.mts';
@@ -22,7 +23,7 @@ import { ENDPOINTS, type VendorCases } from './upstreams/vendor.mts';
 
 type Any = any;
 const shared = await ts('../upstreams/core/shared/src/index.ts');
-const VENDORS: Record<string, VendorCases> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode, chatgpt };
+const VENDORS: Record<string, VendorCases> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode, chatgpt, copilot };
 const [name = '', count = '150', seed = '7', file = join(repoRoot, `crates/gateway/app/tests/${name}.generated.json`)] = process.argv.slice(2);
 const vendor = VENDORS[name];
 if (vendor === undefined) throw new Error(`no such vendor: ${name}; there are ${Object.keys(VENDORS).join(', ')}`);
@@ -73,7 +74,7 @@ const run = async () => {
   clock += oneOf([0, 1, 61_000, 3_600_000]);
   const config = vendor.config();
   const own = record(chance(30) ? mutated(config) : config);
-  if (vendor.state !== undefined && chance(20)) own.state = mutated(own.state);
+  if (vendor.state !== undefined && chance(20)) own.state = (vendor.spoiled ?? mutated)(own.state);
   if (chance(2)) own.kind = 'gone';
   const next = { ...structuredClone(own), config: chance(50) ? structuredClone(config) : chance(50) ? vendor.config() : mutated(config) };
   const manual = many(oneOf([0, 0, 1, 3]), manualModel);
@@ -100,7 +101,7 @@ const run = async () => {
     const answer: Answer = chance(12) ? oneOf(FAILURES)() : vendor.whole?.(sent) ?? { status: 200, headers: [['content-type', 'application/json']], chunks: [realize(vendor.answer!(sent))] };
     exchanges.push({ sent, answer });
     if (answer.fails !== undefined) throw new TypeError(answer.fails);
-    return new Response(answer.chunks!.join(''), { status: answer.status!, headers: answer.headers! });
+    return new Response(new TextEncoder().encode(answer.chunks!.join('')), { status: answer.status!, headers: answer.headers! });
   };
   const asked = async (work: () => unknown) => {
     exchanges = [];

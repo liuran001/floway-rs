@@ -357,6 +357,7 @@ fn upstream_services(
         capture,
         repo: Arc::new(UpstreamState(environment.repo.clone())),
         files: environment.files.clone(),
+        images: environment.images.clone(),
         web_sockets,
         graceful_interrupt,
         responses_session: Some(Arc::new(KeySessions {

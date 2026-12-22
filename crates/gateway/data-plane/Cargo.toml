@@ -51,6 +51,7 @@ floway-proxy.workspace = true
 floway-upstream-azure.workspace = true
 floway-upstream-chatgpt.workspace = true
 floway-upstream-cloudflare.workspace = true
+floway-upstream-copilot.workspace = true
 floway-upstream-custom.workspace = true
 floway-upstream-kimi-code.workspace = true
 floway-upstream-ollama.workspace = true

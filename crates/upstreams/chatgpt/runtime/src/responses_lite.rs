@@ -121,17 +121,15 @@ pub fn encode(payload: &JsonObject, thread_id: &str) -> Result<(JsonObject, Json
 
     let instructions = payload.get("instructions");
     if let Some(text) = instructions.and_then(Json::as_str).filter(|text| !text.is_empty()) {
-        input.push(
-            json!({
-                "type": "message",
-                "role": "developer",
-                "content": vec![json!({ "type": "input_text", "text": text })],
-                "id": own_id("msg", text),
-                "internal_chat_message_metadata_passthrough": json!({
-                    "content_item_kinds": vec![Json::from(BASE_INSTRUCTIONS)],
-                }),
+        input.push(json!({
+            "type": "message",
+            "role": "developer",
+            "content": vec![json!({ "type": "input_text", "text": text })],
+            "id": own_id("msg", text),
+            "internal_chat_message_metadata_passthrough": json!({
+                "content_item_kinds": vec![Json::from(BASE_INSTRUCTIONS)],
             }),
-        );
+        }));
         moved.set("instructions", text);
     }
     if instructions.is_some_and(|text| text.is_null() || text.as_str().is_some()) {

@@ -3,11 +3,12 @@
 import { ts } from '../translate/setup.mts';
 import { connected, generation } from './chat.mts';
 import { audio, decision, rerank } from './dialects.mts';
-import { chance, chunked, many, oneOf, some, type Answer, type Model, type Sent, type Suite } from './harness.mts';
+import { chance, chunked, many, oneOf, pick, some, type Answer, type Model, type Sent, type Suite } from './harness.mts';
 import { images } from './images.mts';
 import { search } from './search.mts';
 import { text } from './text.mts';
 import { config as chatgptConfig, controlEvent, quotaHeaders, state as chatgptState, told } from '../upstreams/chatgpt.mts';
+import { config as copilotConfig, quotaHeaders as copilotQuotaHeaders, rawModel, state as copilotState, tokenAnswer as copilotToken } from '../upstreams/copilot.mts';
 import { accountAnswer as kimiAccountAnswer, state as kimiState } from '../upstreams/kimi-code.mts';
 import { accountAnswer } from '../upstreams/ollama.mts';
 import { credentials, tokenAnswer } from '../upstreams/vertex.mts';
@@ -213,7 +214,137 @@ const chatgpt: Vendor = {
   upgraded: () => [...chance(50) ? quotaHeaders() : [], ...chance(40) ? [['x-codex-websocket-max-message-bytes', oneOf(['2000', '0', 'x', ' 16777216 '])]] as [string, string][] : []],
 };
 
-const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode, chatgpt };
+/** The raw models behind one model, by what serves it. */
+const LANES: Record<string, [string, string[]][]> = {
+  anthropicMessages: [
+    ['claude-opus-4-7', ['claude-opus-4.7', 'claude-opus-4.7-1m-internal', 'claude-opus-4.7-high', 'claude-opus-4.7-xhigh']], ['claude-opus-4-8', ['claude-opus-4.8', 'claude-opus-4.8-fast', 'claude-opus-4.8-1m']], ['claude-sonnet-4-5', ['claude-sonnet-4.5', 'claude-sonnet-4.5-20250929']],
+    ['claude-haiku-4-5', ['claude-haiku-4.5']], ['claude-sonnet-5', ['claude-sonnet-5', 'claude-sonnet-5-fast', 'claude-sonnet-5-1m-fast']], ['own', ['own', 'own-fast', 'own-1m']],
+  ],
+  openaiResponses: [['gpt-5.6-sol', ['gpt-5.6-sol', 'gpt-5.6-sol-fast', 'gpt-5.6-sol-high', 'gpt-5.6-sol-xhigh']], ['gpt-5-mini', ['gpt-5-mini']], ['gpt-6-luna', ['gpt-6-luna', 'gpt-6-luna-1m']], ['o3', ['o3']]],
+  openaiChatCompletions: [['gemini-2.5-pro', ['gemini-2.5-pro', 'gemini-2.5-pro-high']], ['gpt-4o', ['gpt-4o']], ['gpt-4.1-mini', ['gpt-4.1-mini']], ['grok-code-fast', ['grok-code-fast', 'grok-code-fast-1']]],
+  openaiEmbeddings: [['text-embedding-3-small', ['text-embedding-3-small']]], openaiImages: [['gpt-image-2.5-flare', ['gpt-image-2.5-flare']]], decision: [['microsoft-decision-1', ['microsoft-decision-1']]],
+};
+const COPILOT_PATHS: Record<string, string[]> = {
+  anthropicMessages: ['/v1/messages', '/chat/completions'], openaiResponses: ['/responses', '/chat/completions'], openaiChatCompletions: ['/chat/completions'], openaiEmbeddings: ['/embeddings'], openaiImagesGenerations: ['/v1/images/generations'], openaiImagesEdits: ['/v1/images/edits'], decision: ['/v1/systemone', '/v1/decisions'],
+};
+/** An image that is large, or says so. */
+const picture = () => {
+  const header = Buffer.from('GIF89a\0\0\0\0\0\0\0', 'latin1');
+  header.writeUInt16LE(oneOf([8, 768, 1568, 3000, 9000]), 6);
+  header.writeUInt16LE(oneOf([8, 700, 1200, 4000]), 8);
+  return (chance(90) ? header : Buffer.from('broken')).toString('base64');
+};
+const agentUser = () => oneOf(['user_ab12_account__session_5f0c', `user_ab12_account_x_session_${oneOf(['s-1', ''])}`, JSON.stringify({ device_id: 'd', account_uuid: '', session_id: 's-2' }), JSON.stringify({ session_id: 's-3' }), 'someone', '{"device_id":"d"}', '']);
+const COMPACTS = [
+  'CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of the conversation so far.\n7. Pending Tasks:\n8. Current Work:', 'Your task is to create a detailed summary of the conversation so far. Current Work:',
+  'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\nMore.', '<system-reminder>x</system-reminder>', 'Continue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.',
+];
+const SUMMARIES = ['You are a helpful AI assistant tasked with summarizing conversations.', 'You are an anchored context summarization assistant for coding sessions. Go.', 'You are helpful.'];
+const caching = () => ({ type: 'ephemeral', ...some({ ttl: [60, () => oneOf(['5m', '1h'])], scope: [40, () => 'global'] }) });
+const lastOf = (list: Any): Any => Array.isArray(list) ? list.at(-1) : undefined;
+/** What clients such as Claude Code ask of it. */
+const agentic = (body: Any) => {
+  Object.assign(body, some({
+    metadata: [80, () => ({ user_id: agentUser() })], speed: [20, () => oneOf(['fast', 'fast', 'standard'])], cache_control: [25, caching], context_management: [15, () => ({ edits: [{ type: 'clear_tool_uses_20250919' }] })],
+    system: [15, () => { const text = oneOf(SUMMARIES); return chance(50) ? text : [{ type: 'text', text: 'First.' }, { type: 'text', text, ...some({ cache_control: [60, caching] }) }]; }],
+    thinking: [25, () => oneOf<object>([{ type: 'enabled', budget_tokens: 1024 }, { type: 'adaptive' }, { type: 'adaptive', display: 'omitted' }, { type: 'enabled', budget_tokens: 2048, display: 'summarized' }, { type: 'disabled' }])], output_config: [20, () => ({ effort: oneOf(['low', 'high', 'xhigh', 'none']) })],
+  }));
+  if (typeof body.thinking?.budget_tokens === 'number') body.max_tokens = 4096;
+  for (const tool of Array.isArray(body.tools) ? body.tools : []) if (tool !== null && typeof tool === 'object') Object.assign(tool, some({ eager_input_streaming: [15, () => true], cache_control: [15, caching] }));
+  const last = lastOf(body.messages);
+  if (last?.role !== 'user' || !chance(40)) return;
+  if (typeof last.content === 'string') last.content = [{ type: 'text', text: last.content }];
+  if (!Array.isArray(last.content)) return;
+  const image = () => ({ type: 'image', source: { type: 'base64', media_type: 'image/gif', data: picture() }, ...some({ cache_control: [20, caching] }) });
+  const [first] = last.content;
+  if (first?.type === 'tool_result' && Array.isArray(first.content) && chance(50)) first.content.push(image());
+  last.content.push(...many(2, () => oneOf<() => object>([image, () => ({ type: 'text', text: oneOf(COMPACTS), ...some({ cache_control: [30, caching] }) })])()));
+};
+const TOO_LONG = [
+  { error: { message: 'Request body is too large for model context window', code: 'x' } }, { type: 'error', error: { type: 'context_length_exceeded', message: 'Too long.' } }, { error: { message: 'x', code: 'context_length_exceeded' } }, 'context_length_exceeded',
+];
+const COPILOT_KEYS = ['openaiResponses', 'anthropicMessages', 'openaiChatCompletions'];
+let renamed = 0;
+const copilot: Vendor = {
+  registration: (await ts('../upstreams/copilot/runtime/src/index.ts')).copilotUpstreamRegistration,
+  upstream: id => ({ config: copilotConfig(id), state: copilotState(`-${id}`, `https://api.${id}.example`, false) }),
+  known: url => url.replace(/\/v1\/systemone$/, '/own/typesafe-systemone').replace(/\/v1\/decisions$/, '/own/openai-decisions'),
+  vary: ({ endpoints }) => {
+    const keys = Object.keys(endpoints as object);
+    const images = keys.filter(key => key.startsWith('openaiImages'));
+    const served = keys.filter(key => COPILOT_KEYS.includes(key));
+    const others = keys.filter(key => ['openaiEmbeddings', 'decision'].includes(key));
+    const own = served.length > 0 ? [oneOf(served)] : images.length > 0 ? images : others.length > 0 ? others : [oneOf(COPILOT_KEYS)];
+    const protocol = oneOf(['typesafe-systemone', 'openai-decisions']);
+    const [name, lanes] = oneOf(LANES[own[0]!.startsWith('openaiImages') ? 'openaiImages' : own[0]!]!);
+    const kept = lanes.filter(() => chance(80));
+    const paths = own.flatMap(key => COPILOT_PATHS[key]!);
+    return {
+      upstreamModelId: name, endpoints: Object.fromEntries(own.map(key => [key, {}])), ...own.includes('decision') ? { decisionTarget: { protocol } } : {},
+      upstreamData: { rawModels: (kept.length > 0 ? kept : lanes).map(lane => rawModel(lane, paths, own.includes('decision') ? 'decisions' : 'chat')) },
+    };
+  },
+  others: [images, decision, text],
+  client: made => {
+    const body = made.body as Any;
+    if (body === null || typeof body !== 'object' || body instanceof Uint8Array) return;
+    if (/\/messages(\/count_tokens)?$/.test(made.path)) {
+      if (chance(80)) agentic(body);
+      if (chance(35)) {
+        const flags = ['context-1m-2025-08-07', 'interleaved-thinking-2025-05-14', 'context-management-2025-06-27', 'advanced-tool-use-2025-11-20', 'own-2026-01-01'].filter(() => chance(50));
+        made.headers = [...(made.headers ?? []).filter(([key]) => key.toLowerCase() !== 'anthropic-beta'), ['anthropic-beta', flags.join(oneOf([',', ', ']))]];
+      }
+    } else if (Array.isArray(body.input) && /\/responses(\/compact)?$/.test(made.path)) {
+      Object.assign(body, some({ service_tier: [25, () => oneOf(['priority', 'fast', 'flex'])] }));
+      const last = lastOf(body.input);
+      if (chance(20)) body.input = [...body.input, { type: 'compaction_trigger' }];
+      if (Array.isArray(last?.content) && last.role === 'user' && chance(30)) last.content.push({ type: 'input_image', image_url: `data:image/gif;base64,${picture()}`, detail: 'auto' });
+    } else if (made.path.endsWith('/chat/completions')) {
+      const last = lastOf(body.messages);
+      if (last?.role === 'user' && Array.isArray(last.content) && chance(50)) last.content.push({ type: 'image_url', image_url: { url: `data:image/gif;base64,${picture()}` } });
+    }
+  },
+  aside: ({ url, headers }) => {
+    if (!url.endsWith('/copilot_internal/v2/token')) return undefined;
+    const id = /ghu-(\w+)/.exec(headers.find(([name]) => name === 'authorization')![1])![1];
+    const answer = copilotToken(`https://api.${id}.example`, 2);
+    return answer.chunks === undefined ? answer : { ...answer, chunks: answer.chunks.map(chunk => Buffer.from(chunk).toString('base64')) };
+  },
+  reshaped: (url, answer, sent) => {
+    if (chance(8)) return denied(oneOf<unknown>([{ error: { message: 'IDE token expired: unauthorized: token expired', code: 'unauthorized' } }, 'unauthorized: token expired']));
+    if (chance(4)) return { ...denied(oneOf<unknown>(TOO_LONG)), status: oneOf([400, 413]) };
+    let { headers: told = [], chunks } = answer;
+    if (chance(60)) told = [...told, ...copilotQuotaHeaders()];
+    if ((answer.status ?? 200) !== 200 || chunks === undefined) return { ...answer, headers: told };
+    const text = textOf(answer);
+    if (url.endsWith('/responses')) {
+      if (sent.body.includes('"stream":false')) {
+        let whole: Any;
+        try { whole = JSON.parse(text.split('\n').filter(line => line.startsWith('data:') && line.includes('"response":')).at(-1)!.slice(5)).response; } catch { return { ...answer, headers: told }; }
+        const items = many(chance(92) ? 1 + Number(chance(20)) : 0, () => ({ type: 'compaction', id: `cmp_${++renamed}`, encrypted_content: 'sealed' }));
+        if (Array.isArray(whole.output)) whole.output.push(...items);
+        return { ...answer, headers: [['content-type', 'application/json'], ...told.filter(([key]) => key !== 'content-type')], chunks: chunked(JSON.stringify(whole)) };
+      }
+      // An item has another id in every event.
+      const isRenaming = chance(70);
+      const other = (id: unknown) => typeof id === 'string' ? `${id.split('_')[0]}_${++renamed}x` : id;
+      chunks = chunked(respelled(text, event => {
+        if (event.type === 'response.function_call_arguments.delta' && chance(3)) event.delta = '\n\t '.repeat(oneOf([6, 7])) + '\r'.repeat(pick(3));
+        if (!isRenaming) return;
+        if (event.item_id !== undefined) event.item_id = other(event.item_id);
+        if (event.item?.id !== undefined) event.item.id = other(event.item.id);
+        for (const item of event.response?.output ?? []) if (item?.id !== undefined) item.id = other(item.id);
+      }));
+    } else if (url.endsWith('/chat/completions')) {
+      chunks = chunked(respelled(text, event => {
+        for (const { delta } of event.choices ?? []) for (const call of delta?.tool_calls ?? []) if (typeof call?.function?.arguments === 'string' && chance(3)) call.function.arguments += '\n\r'.repeat(oneOf([10, 11]));
+      }));
+    }
+    return { ...answer, headers: told, chunks };
+  },
+};
+
+const VENDORS: Record<string, Vendor> = { custom, azure, cloudflare, ollama, vertex, 'kimi-code': kimiCode, chatgpt, copilot };
 /** What the upstream of a vendor answers, by the suite that asked. */
 const answered = (vendor: Vendor, suite: Suite, sent: Parameters<Suite['answer']>[0], body: Any) => {
   const aside = vendor.aside?.(sent);

@@ -256,7 +256,45 @@ fn without_digests(sidecar: &str) -> Option<String> {
     }
     let name = b"sourceTurnDigest";
     let at = bytes.windows(name.len()).position(|part| part == name)?;
-    Some(String::from_utf8_lossy(bytes.get(32..at)?).into_owned())
+    Some(without_drawn_ids(bytes.get(32..at)?))
+}
+
+const SETTLED_ID: &str = "bid#";
+
+/// The CBOR of a sidecar without the ids that Floway made for items. An id that
+/// could be base64 is written as the bytes it would stand for.
+fn without_drawn_ids(cbor: &[u8]) -> String {
+    const KEY: &[u8] = b"bid";
+    const BASE64URL: u8 = 0xd5;
+    let id_at = |rest: &[u8]| -> Option<usize> {
+        let is_id = |text: &[u8]| {
+            let start = text.iter().position(|byte| *byte == b'_').map_or(0, |at| at + 1);
+            id_length(&text[start..]) == Some(text.len() - start)
+        };
+        match *rest.strip_prefix(KEY)? {
+            [0x78, length, ref text @ ..] => {
+                let length = usize::from(length);
+                is_id(text.get(..length)?).then_some(2 + length)
+            }
+            [BASE64URL, 0x58, length, ref bytes @ ..] => {
+                let length = usize::from(length);
+                let text = floway_json::base_encoding::encode_base64url(bytes.get(..length)?);
+                is_id(text.as_bytes()).then_some(3 + length)
+            }
+            _ => None,
+        }
+    };
+    let (mut out, mut at) = (Vec::with_capacity(cbor.len()), 0);
+    while at < cbor.len() {
+        if let Some(length) = id_at(&cbor[at..]) {
+            out.extend_from_slice(SETTLED_ID.as_bytes());
+            at += KEY.len() + length;
+        } else {
+            out.push(cbor[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// How long the base64 is that `text` starts with, if it may be a carrier.
@@ -467,7 +505,8 @@ const SIZES: [&str; 3] = ["requestBytes", "responseBytes", "payloadBytes"];
 #[derive(Clone, Copy)]
 struct Varies {
     has_stack: bool,
-    has_hosted_call: bool,
+    /// Whether there may be ids of Floway's in what is sealed.
+    has_sealed_ids: bool,
 }
 
 fn settled_value(value: &mut Value, varies: Varies) {
@@ -476,7 +515,8 @@ fn settled_value(value: &mut Value, varies: Varies) {
             // A body that a client or an upstream was sent.
             if (text.starts_with("eyJ") || text.starts_with("LS"))
                 && let Some(body) = floway_json::decode_canonical_base64(text)
-                && (body.starts_with(b"{") || body.windows(2).any(|part| part == b"\r\n"))
+                && (body.starts_with(b"{") && std::str::from_utf8(&body).is_ok()
+                    || body.windows(2).any(|part| part == b"\r\n"))
             {
                 *text = settled(&String::from_utf8_lossy(&body));
                 return;
@@ -520,7 +560,7 @@ fn settled_value(value: &mut Value, varies: Varies) {
                 let is_of = |names: &[&str]| names.contains(&name.as_str());
                 if value.is_number() && is_of(&TIMES)
                     || varies.has_stack && is_of(&VARYING)
-                    || varies.has_hosted_call && is_of(&SIZES)
+                    || varies.has_sealed_ids && is_of(&SIZES)
                 {
                     *value = json!("some");
                 }
@@ -930,9 +970,12 @@ async fn replay(vectors: &str) {
         if has_stack {
             outside_sent.retain(|sent| outside.contains(sent));
         }
+        let shown_there = text(&expected);
         let varies = Varies {
             has_stack,
-            has_hosted_call: label.contains(HOSTED_CALL) || text(&expected).contains(HOSTED_CALL),
+            has_sealed_ids: [HOSTED_CALL, SETTLED_ID]
+                .iter()
+                .any(|sign| label.contains(sign) || shown_there.contains(sign)),
         };
         let same = [
             compare("status", &json!(status), &json!(theirs.status), &label),
@@ -1063,6 +1106,11 @@ async fn kimi_code_upstreams_serve_alike() {
 #[tokio::test]
 async fn chatgpt_upstreams_serve_alike() {
     replay(include_str!("chatgpt.generated.json")).await;
+}
+
+#[tokio::test]
+async fn copilot_upstreams_serve_alike() {
+    replay(include_str!("copilot.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

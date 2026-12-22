@@ -22,6 +22,7 @@ pub mod send;
 pub mod services;
 pub mod state;
 mod upload;
+pub mod uuid;
 pub mod web_socket;
 
 pub use error::{OperationError, StreamFailure};

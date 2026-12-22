@@ -215,12 +215,33 @@ impl Check {
         let result = outcome(work(access).await);
         self.alike(what, &unworded(result), &unworded(asked.result));
         let own = std::mem::take(&mut *world.sent.lock().unwrap());
-        self.alike(&format!("{what}, sent"), &json!(own), &json!(sent));
+        self.alike(
+            &format!("{what}, sent"),
+            &unnumbered(json!(own)),
+            &unnumbered(json!(sent)),
+        );
         let state = world.record.lock().unwrap().state.clone();
         self.alike(&format!("{what}, state"), &unworded(state), &unworded(asked.state));
         let metrics = std::mem::take(&mut *world.metrics.lock().unwrap());
         self.alike(&format!("{what}, metrics"), &json!(metrics), &json!(asked.metrics));
     }
+}
+
+/// Without the ids that every request, or every process, has of its own.
+fn unnumbered(mut sent: Value) -> Value {
+    for request in sent.as_array_mut().unwrap() {
+        for header in request["headers"].as_array_mut().unwrap() {
+            let is_id = matches!(
+                header[0].as_str(),
+                Some("editor-device-id" | "x-request-id" | "x-agent-task-id")
+            );
+            if is_id {
+                assert_eq!(header[1].as_str().map(str::len), Some(36));
+                header[1] = "an id".into();
+            }
+        }
+    }
+    sent
 }
 
 /// Without the wording of why a text is no JSON, which engines tell in their
@@ -321,6 +342,12 @@ async fn kimi_code() {
 #[tokio::test]
 async fn chatgpt() {
     replay(include_str!("chatgpt.generated.json")).await;
+}
+
+/// Asking for a token again is waited for, but not here.
+#[tokio::test(start_paused = true)]
+async fn copilot() {
+    replay(include_str!("copilot.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

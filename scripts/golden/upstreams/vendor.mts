@@ -8,6 +8,8 @@ export interface VendorCases {
   config: () => unknown;
   /** What the upstream keeps between requests. */
   state?: () => unknown;
+  /** That state, not as it should be. */
+  spoiled?: (state: unknown) => unknown;
   /** The body of a successful answer, or a whole one. */
   answer?: (sent: Sent) => unknown;
   whole?: (sent: Sent) => Answer | undefined;

@@ -878,6 +878,7 @@ dependencies = [
  "floway-upstream-azure",
  "floway-upstream-chatgpt",
  "floway-upstream-cloudflare",
+ "floway-upstream-copilot",
  "floway-upstream-custom",
  "floway-upstream-kimi-code",
  "floway-upstream-ollama",
@@ -976,6 +977,7 @@ dependencies = [
  "floway-upstream-azure",
  "floway-upstream-chatgpt",
  "floway-upstream-cloudflare",
+ "floway-upstream-copilot",
  "floway-upstream-custom",
  "floway-upstream-kimi-code",
  "floway-upstream-ollama",
@@ -1364,6 +1366,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-upstream-copilot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "floway-http",
+ "floway-images",
+ "floway-json",
+ "floway-pricing",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "indexmap",
+ "parking_lot",
+ "rand 0.10.5",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "floway-upstream-custom"
 version = "0.1.0"
 dependencies = [
@@ -1422,6 +1449,7 @@ dependencies = [
  "async-stream",
  "bytes",
  "floway-http",
+ "floway-images",
  "floway-json",
  "floway-platform",
  "floway-poly-hash",

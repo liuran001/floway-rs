@@ -66,6 +66,18 @@ fn headers(value: &Json) -> HttpHeaders {
         .collect()
 }
 
+struct NoImages;
+
+impl floway_images::ImageProcessor for NoImages {
+    fn compress_to_webp(
+        &self,
+        _: bytes::Bytes,
+        _: Option<floway_images::ImageDimensions>,
+    ) -> floway_http::BoxFuture<'_, anyhow::Result<bytes::Bytes>> {
+        unreachable!("no operation here changes images")
+    }
+}
+
 struct NoRepo;
 
 impl UpstreamRuntimeRepo for NoRepo {
@@ -273,6 +285,7 @@ where
         capture: None,
         repo: Arc::new(NoRepo),
         files,
+        images: Arc::new(NoImages),
         web_sockets: None,
         graceful_interrupt: None,
         responses_session: None,

@@ -10,6 +10,7 @@ anyhow.workspace = true
 async-stream.workspace = true
 bytes.workspace = true
 floway-http.workspace = true
+floway-images.workspace = true
 floway-json.workspace = true
 floway-platform.workspace = true
 floway-poly-hash.workspace = true

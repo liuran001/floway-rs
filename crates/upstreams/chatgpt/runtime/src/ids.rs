@@ -7,9 +7,9 @@ use floway_protocols::openai_responses::content_hash::OpenAIResponsesHasher;
 use floway_protocols::openai_responses::hash_framing::{
     HashByteSink as _, HashStream as _, StreamHasher as _, write_value,
 };
+use floway_upstream_runtime::uuid::versioned;
+pub use floway_upstream_runtime::uuid::{Uuid, text, v4};
 use sha1::{Digest as _, Sha1};
-
-pub type Uuid = [u8; 16];
 
 /// Of session ids, which are thereby others than anything else that is made of
 /// a client's hashes.
@@ -18,26 +18,9 @@ const SESSION_ID_HASH_DOMAIN: &[u8] = b"floway:chatgpt-session-id:v1\n";
 /// <https://www.rfc-editor.org/rfc/rfc9562.html#name-namespace-id-usage-and-allo>
 pub const NAMESPACE_OID: Uuid = 0x6ba7b812_9dad_11d1_80b4_00c04fd430c8_u128.to_be_bytes();
 
-/// With `version`, and the variant of RFC 9562.
-fn versioned(mut bytes: Uuid, version: u8) -> Uuid {
-    bytes[6] = (bytes[6] & 0x0f) | (version << 4);
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    bytes
-}
-
-pub fn text(uuid: Uuid) -> String {
-    let hex = floway_json::encode_hex(&uuid);
-    let parts = [&hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]];
-    parts.join("-")
-}
-
 pub fn v5(name: &str, namespace: Uuid) -> Uuid {
     let hash = Sha1::new().chain_update(namespace).chain_update(name).finalize();
     versioned(std::array::from_fn(|index| hash[index]), 5)
-}
-
-pub fn v4() -> String {
-    text(versioned(rand::random(), 4))
 }
 
 pub fn v7(now_ms: i64) -> String {
