@@ -1,0 +1,516 @@
+//! Repeats the requests of `scripts/golden/control-plane.mts` and compares
+//! what the dashboard gets, what others are sent and which rows change with the
+//! TypeScript implementation.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use bytes::Bytes;
+use floway_gateway_app::{Gateway, upstream_registry};
+use floway_gateway_data_plane::{CodexCatalogs, Environment};
+use floway_gateway_dial::{DialEnvironment, ProxyEntry, Transport};
+use floway_gateway_dump::{DumpBroker, DumpStore, Dumps};
+use floway_gateway_repo::{Ctx, MigrationSource, Repo, RepoEnv, SqlDatabase, apply_migrations};
+use floway_gateway_runtime::{Auth, CachedImageProcessor};
+use floway_http::{
+    BoxFuture, FetchRequest, Fetcher, HttpError, HttpRequest, HttpResponse, RequestBody, ResponseBody,
+    WebSocketConnection, read_replayable_body,
+};
+use floway_platform::{Env, FileStore};
+use floway_proxy::{ProxyRequestTarget, WebSocketRequest};
+use rusqlite::types::{Value as SqlValue, ValueRef};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+
+#[derive(Deserialize)]
+struct Vectors {
+    setup: Vec<String>,
+    tables: Vec<String>,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+struct Case {
+    at: i64,
+    drawn: u32,
+    #[serde(default)]
+    reset: bool,
+    env: BTreeMap<String, String>,
+    request: Request,
+    exchanges: Vec<Exchange>,
+    response: Response,
+    /// Tables with the rows that went and those that came.
+    changes: Vec<(String, Vec<String>, Vec<String>)>,
+}
+
+#[derive(Deserialize)]
+struct Request {
+    path: String,
+    method: String,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+#[derive(Deserialize)]
+struct Response {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+struct Sent {
+    url: String,
+    method: String,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct Answer {
+    status: Option<u16>,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+    fails: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Exchange {
+    sent: Sent,
+    answer: Answer,
+}
+
+/// The clock and the randomness of the vectors.
+#[derive(Default)]
+struct World {
+    now: AtomicI64,
+    drawn: AtomicU32,
+}
+
+impl RepoEnv for World {
+    fn now_ms(&self) -> i64 {
+        self.now.load(Ordering::Relaxed)
+    }
+
+    fn fill_random(&self, bytes: &mut [u8]) {
+        let drawn = self.drawn.fetch_add(1, Ordering::Relaxed) + 1;
+        let mixed = drawn.wrapping_mul(0x9e37_79b1);
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = ((mixed >> ((index & 3) * 8)) as u8).wrapping_add((index * 17) as u8);
+        }
+    }
+}
+
+/// Everything outside of the server.
+#[derive(Clone, Default)]
+struct Outside {
+    script: Arc<Mutex<VecDeque<Exchange>>>,
+    differences: Arc<Mutex<Vec<String>>>,
+}
+
+/// As iterating over `Headers` lists them.
+fn header_lines(headers: &[(String, String)]) -> Vec<(String, String)> {
+    let mut lines = BTreeMap::<String, String>::new();
+    for (name, value) in headers {
+        lines
+            .entry(name.to_ascii_lowercase())
+            .and_modify(|known| *known += &format!(", {value}"))
+            .or_insert_with(|| value.trim().to_owned());
+    }
+    lines.into_iter().collect()
+}
+
+impl Outside {
+    async fn answer(&self, request: FetchRequest) -> Result<HttpResponse, HttpError> {
+        let body = match request.body {
+            None => Bytes::new(),
+            Some(RequestBody::Bytes(bytes)) => bytes,
+            Some(RequestBody::Replayable(body)) => read_replayable_body(&*body).await?,
+        };
+        let sent = Sent {
+            url: request.url,
+            method: request.method,
+            headers: header_lines(&request.headers),
+            body: String::from_utf8_lossy(&body).into_owned(),
+        };
+        let expected = {
+            let mut script = self.script.lock().unwrap();
+            let is_alike = |known: &Exchange| known.sent.url == sent.url && known.sent.method == sent.method;
+            let same = script.iter().position(|known| known.sent == sent);
+            let at = same.or_else(|| script.iter().position(is_alike));
+            at.and_then(|at| script.remove(at))
+        };
+        let Some(Exchange { sent: known, answer }) = expected else {
+            let mut differences = self.differences.lock().unwrap();
+            differences.push(format!("nobody else is sent {sent:?}"));
+            return Err(HttpError::transport("no answer to this request"));
+        };
+        if known != sent {
+            let mut differences = self.differences.lock().unwrap();
+            differences.push(format!("sent\n  - {known:?}\n  + {sent:?}"));
+        }
+        if let Some(message) = answer.fails {
+            return Err(HttpError::transport(message));
+        }
+        let mut headers = http::HeaderMap::new();
+        for (name, value) in answer.headers {
+            headers.append(
+                http::HeaderName::try_from(name).unwrap(),
+                http::HeaderValue::try_from(value).unwrap(),
+            );
+        }
+        let chunks: Vec<_> = answer.body.into_iter().map(|body| Ok(Bytes::from(body))).collect();
+        Ok(HttpResponse {
+            status: answer.status.unwrap_or(200),
+            status_text: String::new(),
+            headers,
+            body: ResponseBody::from_stream(Box::pin(futures_util::stream::iter(chunks))),
+        })
+    }
+}
+
+impl Fetcher for Outside {
+    fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+        Box::pin(self.answer(request))
+    }
+}
+
+impl Transport for Outside {
+    fn direct_fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+        Box::pin(self.answer(request))
+    }
+
+    fn direct_connect<'a>(
+        &'a self,
+        _: &'a ProxyRequestTarget,
+        _: &'a HttpRequest,
+    ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
+        unreachable!()
+    }
+
+    fn proxied<'a>(
+        &'a self,
+        _: &'a ProxyEntry,
+        _: &'a ProxyRequestTarget,
+        _: &'a HttpRequest,
+    ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
+        unreachable!()
+    }
+
+    fn web_socket<'a>(
+        &'a self,
+        _: Option<&'a ProxyEntry>,
+        _: &'a ProxyRequestTarget,
+        _: &'a WebSocketRequest,
+    ) -> BoxFuture<'a, Result<WebSocketConnection, HttpError>> {
+        unreachable!()
+    }
+}
+
+/// Some times are told by the clock of SQLite, which is that of the computer.
+fn is_now(text: &str) -> bool {
+    let is_time = |at, byte: u8| match at {
+        4 | 7 => byte == b'-',
+        10 => byte == b'T' || byte == b' ',
+        _ => byte.is_ascii_digit() || b":.Z".contains(&byte),
+    };
+    let mut bytes = text.bytes().enumerate();
+    (19..=24).contains(&text.len()) && bytes.all(|(at, byte)| is_time(at, byte)) && text > "2026-06"
+}
+
+type Tables = BTreeMap<String, Vec<String>>;
+
+/// The rows of a table as the vectors have them.
+fn lines(repo: Ctx<'_>, table: &str) -> anyhow::Result<Vec<String>> {
+    let mut statement = repo.conn.prepare(&format!("SELECT * FROM {table}"))?;
+    let columns = statement.column_count();
+    let rows = statement.query_map([], |row| {
+        let value = |at| {
+            Ok(match row.get_ref(at)? {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(value) => json!(value),
+                ValueRef::Real(value) => floway_json::js_number(value),
+                ValueRef::Text(text) => match String::from_utf8_lossy(text) {
+                    text if is_now(&text) => json!("now"),
+                    text => json!(text),
+                },
+                ValueRef::Blob(bytes) => json!({ "hex": floway_json::encode_hex(bytes) }),
+            })
+        };
+        (0..columns).map(value).collect::<rusqlite::Result<Vec<Value>>>()
+    })?;
+    let rows = rows.map(|row| Ok(serde_json::to_string(&row?)?));
+    let mut rows = rows.collect::<anyhow::Result<Vec<_>>>()?;
+    rows.sort_unstable();
+    Ok(rows)
+}
+
+/// Puts the rows into the table that belong there.
+fn restore(repo: Ctx<'_>, table: &str, rows: &[String]) -> anyhow::Result<()> {
+    repo.conn
+        .execute_batch(&format!("PRAGMA foreign_keys = OFF; DELETE FROM {table}"))?;
+    for row in rows {
+        let values: Vec<Value> = serde_json::from_str(row)?;
+        let values: Vec<SqlValue> = values
+            .into_iter()
+            .map(|value| match value {
+                Value::Null => SqlValue::Null,
+                Value::String(text) => SqlValue::Text(text),
+                Value::Number(number) => number
+                    .as_i64()
+                    .map_or_else(|| SqlValue::Real(number.as_f64().unwrap()), SqlValue::Integer),
+                _ => panic!("a blob"),
+            })
+            .collect();
+        let places = vec!["?"; values.len()].join(", ");
+        repo.conn.execute(
+            &format!("INSERT INTO {table} VALUES ({places})"),
+            rusqlite::params_from_iter(values),
+        )?;
+    }
+    Ok(())
+}
+
+struct Server {
+    world: Arc<World>,
+    repo: Repo,
+    outside: Outside,
+    tables: Vec<String>,
+    /// By the variables of its environment.
+    routers: HashMap<BTreeMap<String, String>, Router>,
+    _files: tempfile::TempDir,
+}
+
+impl Server {
+    async fn new(tables: Vec<String>) -> Self {
+        let db = SqlDatabase::open_in_memory().unwrap();
+        let migrated = db.call(|conn| {
+            apply_migrations(conn, &MigrationSource::Embedded)?;
+            Ok(())
+        });
+        migrated.await.unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let world = Arc::new(World::default());
+        Self {
+            repo: Repo::new(db, FileStore::open(directory.path()).unwrap(), world.clone()),
+            world,
+            outside: Outside::default(),
+            tables,
+            routers: HashMap::new(),
+            _files: directory,
+        }
+    }
+
+    fn router(&mut self, env: &BTreeMap<String, String>) -> Router {
+        let (repo, outside) = (&self.repo, &self.outside);
+        let made = self.routers.entry(env.clone()).or_insert_with(|| {
+            let admin_key = env.get("ADMIN_KEY").filter(|key| !key.is_empty());
+            let is_production = env.get("NODE_ENV").is_some_and(|name| name == "production");
+            let runtime_location = env["RUNTIME_LOCATION"].to_uppercase();
+            let environment = Environment {
+                repo: repo.clone(),
+                files: Arc::new(repo.files().clone()),
+                auth: Auth::new(repo.clone(), admin_key.map(String::as_str), is_production),
+                upstreams: upstream_registry(),
+                dial: DialEnvironment {
+                    repo: repo.clone(),
+                    transport: Arc::new(outside.clone()),
+                    runtime_location: Some(runtime_location.clone()),
+                },
+                external: Arc::new(outside.clone()),
+                external_resources: Arc::new(outside.clone()),
+                images: Arc::new(CachedImageProcessor::new(repo.clone())),
+                dumps: Dumps {
+                    store: DumpStore::new(repo.clone()),
+                    broker: DumpBroker::default(),
+                },
+                codex_catalogs: CodexCatalogs::default(),
+                runtime_location,
+            };
+            Gateway::with_environment(environment, Env::from_map(env.clone())).router()
+        });
+        made.clone()
+    }
+
+    async fn sql(&self, sql: String) {
+        let run = self.repo.call(move |repo| Ok(repo.conn.execute_batch(&sql)?));
+        run.await.unwrap();
+    }
+
+    async fn contents(&self) -> Tables {
+        let tables = self.tables.clone();
+        let read = self.repo.call(move |repo| {
+            let rows = tables.into_iter().map(|table| {
+                let rows = lines(repo, &table)?;
+                Ok((table, rows))
+            });
+            rows.collect::<anyhow::Result<Tables>>()
+        });
+        read.await.unwrap()
+    }
+}
+
+fn is_internal(status: u16, body: &Value) -> bool {
+    status == 500 && body["error"]["type"] == "internal_error"
+}
+
+/// The body of a response without what each implementation has its own of.
+fn settled(status: u16, body: &[u8]) -> String {
+    let mut text = String::from_utf8_lossy(body).into_owned();
+    if let Some((what, _)) = text.split_once("Invalid regular expression: ") {
+        // What is wrong with it has other words in each implementation.
+        text = format!("{what}Invalid regular expression");
+    }
+    let Ok(mut parsed) = serde_json::from_str::<Value>(&text) else {
+        return text;
+    };
+    if is_internal(status, &parsed) {
+        let error = &parsed["error"];
+        return format!("internal error: {}", error["message"]);
+    }
+    let Some(runtime) = parsed.get_mut("runtime").and_then(Value::as_object_mut) else {
+        return text;
+    };
+    // `/api/system/status`.
+    for measured in ["nodeVersion", "uptimeSeconds", "memoryRssBytes", "heapUsedBytes"] {
+        if let Some(value) = runtime.get_mut(measured) {
+            *value = json!("measured");
+        }
+    }
+    parsed.to_string()
+}
+
+fn unbase64(text: &str) -> Vec<u8> {
+    floway_json::decode_canonical_base64(text).unwrap()
+}
+
+async fn replay(name: &str, text: &str) -> usize {
+    let vectors: Vectors = serde_json::from_str(text).unwrap();
+    let setup = vectors.setup.join(";\n");
+    let mut server = Server::new(vectors.tables).await;
+    let mut expected = Tables::new();
+    let mut failures = 0;
+    for (index, case) in vectors.cases.into_iter().enumerate() {
+        server.world.now.store(case.at, Ordering::Relaxed);
+        if case.reset {
+            server.sql(setup.clone()).await;
+            expected = server.contents().await;
+        }
+        server.world.drawn.store(case.drawn, Ordering::Relaxed);
+        *server.outside.script.lock().unwrap() = case.exchanges.into();
+        let Request {
+            path,
+            method,
+            headers,
+            body,
+        } = case.request;
+        let mut request = http::Request::builder().method(&*method).uri(&path);
+        for (name, value) in &headers {
+            request = request.header(name, http::HeaderValue::from_bytes(value.as_bytes()).unwrap());
+        }
+        let body = unbase64(&body);
+        let request = request.body(Body::from(body.clone())).unwrap();
+        let response = server.router(&case.env).oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let mut answered: Vec<(String, String)> = response
+            .headers()
+            .iter()
+            .filter(|(name, _)| *name != "content-length")
+            .map(|(name, value)| (name.to_string(), String::from_utf8_lossy(value.as_bytes()).into_owned()))
+            .collect();
+        answered.sort();
+        let answer = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+
+        let mut differences = std::mem::take(&mut *server.outside.differences.lock().unwrap());
+        let mut compare = |what: &str, theirs: &dyn std::fmt::Display, ours: &dyn std::fmt::Display| {
+            let (theirs, ours) = (theirs.to_string(), ours.to_string());
+            if theirs != ours {
+                differences.push(format!("{what}\n  - {theirs}\n  + {ours}"));
+            }
+        };
+        compare("status", &case.response.status, &status);
+        let said = settled(case.response.status, &unbase64(&case.response.body));
+        // What JavaScript says of a missing property is not repeated, only that
+        // the request is refused.
+        if !said.contains(r#""error":"Cannot read properties of "#) {
+            compare("body", &said, &settled(status, &answer));
+        }
+        let mut headers = case.response.headers;
+        headers.sort();
+        compare("headers", &format!("{headers:?}"), &format!("{answered:?}"));
+        for left in server.outside.script.lock().unwrap().drain(..) {
+            compare("not sent", &format!("{:?}", left.sent), &"");
+        }
+        for (table, gone, added) in case.changes {
+            let rows = expected.get_mut(&table).unwrap();
+            for row in gone {
+                let at = rows.iter().position(|known| *known == row);
+                rows.remove(at.expect("a row that was there"));
+            }
+            rows.extend(added);
+            rows.sort_unstable();
+        }
+        let found = server.contents().await;
+        for (table, rows) in &expected {
+            if found[table] == *rows {
+                continue;
+            }
+            let without = |rows: &[String], others: &[String]| {
+                let rows = rows.iter().filter(|row| !others.contains(row));
+                rows.cloned().collect::<Vec<_>>().join("\n    ")
+            };
+            let theirs = without(rows, &found[table]);
+            compare(table, &theirs, &without(&found[table], rows));
+            let (table, rows) = (table.clone(), rows.clone());
+            let restored = server.repo.call(move |repo| restore(repo, &table, &rows));
+            restored.await.unwrap();
+        }
+        if !differences.is_empty() {
+            failures += 1;
+            println!(
+                "=== {name} {index}: {method} {path}\n{headers:?}\n{}\n{}",
+                String::from_utf8_lossy(&body),
+                differences.join("\n")
+            );
+        }
+    }
+    println!("{name}: {failures} requests differ");
+    failures
+}
+
+macro_rules! suites {
+    ($($name:ident: $file:literal),+ $(,)?) => {$(
+        #[tokio::test]
+        async fn $name() {
+            if std::env::var("FLOWAY_CONTROL_PLANE_VECTORS").is_ok() {
+                return;
+            }
+            assert_eq!(replay(stringify!($name), include_str!($file)).await, 0);
+        }
+    )+};
+}
+
+suites! {
+    sign_in: "sign-in.generated.json",
+    people: "people.generated.json",
+    settings: "settings.generated.json",
+    oauth: "oauth.generated.json",
+}
+
+/// The files that the environment names.
+#[tokio::test]
+async fn named_vectors() {
+    let Ok(files) = std::env::var("FLOWAY_CONTROL_PLANE_VECTORS") else {
+        return;
+    };
+    let mut failures = 0;
+    for file in files.split(',') {
+        failures += replay(file, &std::fs::read_to_string(file).unwrap()).await;
+    }
+    assert_eq!(failures, 0);
+}

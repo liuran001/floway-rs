@@ -162,6 +162,12 @@ impl ApiKeys<'_> {
         )
     }
 
+    /// Who has `raw_key`, also among the deleted keys.
+    pub fn id_of_raw_key(&self, raw_key: &str) -> anyhow::Result<Option<String>> {
+        self.0
+            .first("SELECT id FROM api_keys WHERE key = ?", [raw_key], |row| row.get(0))
+    }
+
     pub fn save(&self, key: &ApiKey) -> anyhow::Result<()> {
         self.0
             .conn

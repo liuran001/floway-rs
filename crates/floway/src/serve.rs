@@ -11,7 +11,7 @@ use axum::extract::{ConnectInfo, Request};
 use axum::serve::{Listener as _, ListenerExt as _};
 use floway_gateway_app::{Gateway, GatewayOptions};
 use floway_gateway_repo::{MigrationSource, Repo, SqlDatabase, SystemRepoEnv, apply_migrations};
-use floway_platform::FileStore;
+use floway_platform::{Env, FileStore};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use tokio::net::TcpListener;
@@ -78,6 +78,7 @@ pub async fn serve(config: Config) -> anyhow::Result<i32> {
         admin_key: config.admin_key,
         production: config.production,
         runtime_location: config.runtime_location,
+        env: Env::process(),
     });
     let assets = match &config.web_dist_dir {
         Some(dir) => AssetSource::Directory(Arc::new(dir.clone())),

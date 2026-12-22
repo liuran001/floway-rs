@@ -4,22 +4,26 @@ mod middleware;
 mod upstreams;
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::http::header::{CONTENT_TYPE, HeaderName};
-use axum::middleware::{from_fn, from_fn_with_state};
+use axum::middleware::{Next, from_fn, from_fn_with_state};
+use axum::response::Response;
 use axum::routing::{MethodRouter, any};
 use axum::{Extension, Router};
 use floway_gateway_catalog::ModelsRefresher;
+use floway_gateway_control_plane::{ControlPlane, Services, admin_only, control_plane_routes};
 use floway_gateway_data_plane::{CodexCatalogs, Environment, data_plane_routes};
 use floway_gateway_dial::DialEnvironment;
 use floway_gateway_dump::{DumpBroker, DumpStore, Dumps};
 use floway_gateway_repo::Repo;
 use floway_gateway_runtime::auth::control_plane_auth;
-use floway_gateway_runtime::{Auth, CachedImageProcessor, internal_errors};
+use floway_gateway_runtime::{Auth, CachedImageProcessor, Caller, internal_errors};
 use floway_gateway_scheduled::Maintenance;
 use floway_http::{PooledFetcher, PublicFetcher};
+use floway_platform::Env;
 use tower::ServiceExt as _;
 
 pub use upstreams::upstream_registry;
@@ -40,9 +44,25 @@ pub struct GatewayOptions {
     pub production: bool,
     /// `RUNTIME_LOCATION`, in upper case.
     pub runtime_location: String,
+    /// Read when a request needs it.
+    pub env: Env,
 }
 
-pub struct Gateway(Arc<Environment>);
+pub struct Gateway {
+    environment: Arc<Environment>,
+    control_plane: ControlPlane,
+}
+
+/// The paths of administrators end where those of everyone do: other accounts
+/// learn that they may not go there, and not whether there is something.
+async fn hide_admin_paths(caller: Caller, request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    if path == "/api" || path.starts_with("/api/") {
+        admin_only(caller, request, next).await
+    } else {
+        next.run(request).await
+    }
+}
 
 impl Gateway {
     pub fn new(options: GatewayOptions) -> Self {
@@ -51,8 +71,9 @@ impl Gateway {
             admin_key,
             production,
             runtime_location,
+            env,
         } = options;
-        Self(Arc::new(Environment {
+        let environment = Environment {
             files: Arc::new(repo.files().clone()),
             auth: Auth::new(repo.clone(), admin_key.as_deref(), production),
             upstreams: upstream_registry(),
@@ -67,21 +88,40 @@ impl Gateway {
             codex_catalogs: CodexCatalogs::default(),
             runtime_location,
             repo,
-        }))
+        };
+        Self::with_environment(environment, env)
+    }
+
+    pub fn with_environment(environment: Environment, env: Env) -> Self {
+        let environment = Arc::new(environment);
+        let control_plane = ControlPlane(Arc::new(Services {
+            repo: environment.repo.clone(),
+            auth: environment.auth.clone(),
+            env,
+            dumps: environment.dumps.clone(),
+            external: environment.external.clone(),
+            runtime_location: environment.runtime_location.clone(),
+            started: Instant::now(),
+        }));
+        Self {
+            environment,
+            control_plane,
+        }
     }
 
     /// `createApp`: every route of the gateway.
     pub fn router(&self) -> Router {
         // Require credentials before reporting 404 on unmatched paths so
         // unauthenticated probes cannot enumerate routes.
-        let not_found: MethodRouter =
-            any(|| async { NOT_FOUND }).layer(from_fn_with_state(self.0.auth.clone(), control_plane_auth));
+        let not_found: MethodRouter = any(|| async { NOT_FOUND })
+            .layer(from_fn(hide_admin_paths))
+            .layer(from_fn_with_state(self.environment.auth.clone(), control_plane_auth));
         let unmatched = move |request: Request| {
             let answer = not_found.clone().oneshot(request);
             async { (Extension(middleware::Unmatched), answer.await) }
         };
-        let routes = floway_gateway_control_plane::public_routes()
-            .merge(data_plane_routes(self.0.clone()))
+        let routes = control_plane_routes(self.control_plane.clone())
+            .merge(data_plane_routes(self.environment.clone()))
             .method_not_allowed_fallback(unmatched.clone())
             .fallback(unmatched);
         Router::new()
@@ -96,10 +136,10 @@ impl Gateway {
     pub fn maintenance(&self) -> Maintenance {
         Maintenance {
             refresher: ModelsRefresher {
-                registry: self.0.upstreams.clone(),
-                dial: self.0.dial.clone(),
+                registry: self.environment.upstreams.clone(),
+                dial: self.environment.dial.clone(),
             },
-            dumps: self.0.dumps.store.clone(),
+            dumps: self.environment.dumps.store.clone(),
         }
     }
 }

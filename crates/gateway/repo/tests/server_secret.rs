@@ -1,6 +1,10 @@
 //! Golden vectors from `gateway/repo/src/server-secret.ts` (`scripts/golden/server-secret.mts`).
 
+use std::sync::Arc;
+
 use floway_gateway_repo::server_secret::*;
+use floway_gateway_repo::{Repo, SqlDatabase, SystemRepoEnv};
+use floway_platform::FileStore;
 use serde_json::Value;
 
 #[test]
@@ -29,9 +33,18 @@ fn subkeys_match_typescript() {
     }
 }
 
-#[test]
-fn generated_secrets_parse() {
-    let a = generate_server_secret();
+#[tokio::test]
+async fn generated_secrets_parse() {
+    let files = tempfile::tempdir().unwrap();
+    let repo = Repo::new(
+        SqlDatabase::open_in_memory().unwrap(),
+        FileStore::open(files.path()).unwrap(),
+        Arc::new(SystemRepoEnv),
+    );
+    let (a, b) = repo
+        .call(|repo| Ok((generate_server_secret(&repo), generate_server_secret(&repo))))
+        .await
+        .unwrap();
     assert!(parse_server_secret(&a, "serverSecret").is_ok());
-    assert_ne!(a, generate_server_secret());
+    assert_ne!(a, b);
 }

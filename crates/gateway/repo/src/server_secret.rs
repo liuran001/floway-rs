@@ -5,6 +5,8 @@
 use hkdf::Hkdf;
 use sha2::Sha256;
 
+use crate::Ctx;
+
 const SALT: &[u8] = b"floway:server-secret:v1";
 
 /// The closed set of purposes allowed to derive subkeys.
@@ -58,8 +60,6 @@ pub fn derive_server_secret_subkey(
 }
 
 /// `generateServerSecret`: 32 random bytes as lowercase hex.
-pub fn generate_server_secret() -> String {
-    let mut bytes = [0u8; 32];
-    rand::fill(&mut bytes);
-    floway_json::encode_hex(&bytes)
+pub fn generate_server_secret(ctx: &Ctx<'_>) -> String {
+    floway_json::encode_hex(&ctx.random_bytes::<32>())
 }

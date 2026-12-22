@@ -22,7 +22,7 @@ before the cutover.
 | `FLOWAY_WEB_DIST_DIR` | Unset: the dashboard compiled into the binary. Set: serve from that directory. | `static_web::tests` |
 | `NODE_ENV`, `ADMIN_KEY` | `NODE_ENV=production` without a non-empty `ADMIN_KEY` refuses to start. | `config::tests` |
 | `RUNTIME_LOCATION` | Upper-cased, default `LOCAL`; names the scheduled-maintenance location. | `config::tests` |
-| `OAUTH_ALLOW_SIGNUP`, `OAUTH_DEFAULT_GROUP`, `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_ORIGIN` | Same names, defaults and parsing as the control plane. | _pending_ (control plane) |
+| `OAUTH_ALLOW_SIGNUP`, `OAUTH_DEFAULT_GROUP`, `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_ORIGIN` | Same names, defaults and parsing as the control plane. | `crates/gateway/app/tests/control_plane` (`scripts/golden/control-plane.mts`) |
 | Signals | SIGINT exits 130, SIGTERM exits 143, immediately (in-flight requests are not drained, as on Node). | _pending_ |
 | Startup log | `Floway listening on http://localhost:<port>` on stdout. | manual |
 
@@ -65,11 +65,11 @@ environment must drop them, and the binary refuses to start while
 
 | Surface | Requirement | Verified by |
 |---|---|---|
-| Passwords | PBKDF2-SHA256 (`pbkdf2-sha256` scheme) plus legacy bcrypt and argon2id verification. | _pending_ (P7) |
-| Sessions, API keys | Same token formats and hashes. | _pending_ (P3) |
+| Passwords | PBKDF2-SHA256 (`pbkdf2-sha256` scheme) plus legacy bcrypt and argon2id verification. | `crates/gateway/app/tests/control_plane` (`scripts/golden/control-plane.mts`) |
+| Sessions, API keys | Same token formats and hashes. | `crates/gateway/app/tests/control_plane` (`scripts/golden/control-plane.mts`) |
 | `serverSecret` subkeys | HKDF-SHA256, salt `floway:server-secret:v1`, info `floway:server-secret:subkey:v1:<domain>` for `affinity`, `responses-content`, `sidecar`. | `crates/gateway/repo/tests/server_secret.rs` against `scripts/golden/server-secret.mts`. |
 | poly-hash | Bit-identical output of `libs/poly-hash`. | `crates/libs/poly-hash/tests/vectors.rs` against vectors from the TS implementation (`scripts/golden/poly-hash.mts`). |
-| TOTP, recovery codes, passkeys | Secrets, hashes and the CBOR credential encoding read and written as today. | _pending_ (P7) |
+| TOTP, recovery codes, passkeys | Secrets, hashes and the CBOR credential encoding read and written as today. | `crates/libs/webauthn/tests/webauthn.rs` (`scripts/golden/webauthn.mts`), `crates/gateway/app/tests/control_plane` (`scripts/golden/control-plane.mts`) |
 
 ## HTTP
 
@@ -78,7 +78,7 @@ environment must drop them, and the binary refuses to start while
 | Gateway paths | `GATEWAY_PATH_PREFIXES` / `GATEWAY_EXACT_PATHS` route to the gateway (404s included); other GET/HEAD requests are dashboard assets or the SPA fallback. | `gateway_paths::tests`, `static_web::tests` |
 | Dashboard assets | `/assets/*` immutable for a year, everything else `no-cache`; br/gzip negotiation per `negotiateContentEncoding`; `_headers`/`_redirects` never served; `/LICENSE` served. | `static_web::tests` |
 | Data-plane routes | Every path of `PUBLIC_DATA_PLANE_ROUTES` with the same protocol behavior, upstream status/header passthrough and error envelopes. | parity harness (`parity/expected-pass.txt`), `crates/gateway/data-plane/tests/replay.rs` |
-| Control-plane routes | Same paths, methods, request validation and JSON response shapes the dashboard consumes. | _pending_ (parity harness) |
+| Control-plane routes | Same paths, methods, request validation and JSON response shapes the dashboard consumes. | whole requests against the TS server, comparing answers, outbound calls and every table: `crates/gateway/app/tests/control_plane` (`scripts/golden/control-plane.mts`) |
 | `GET /api/health` | `{"status":"ok","service":"floway"}`. | `control-plane` tests |
 | `GET /favicon.ico` | Empty 204. | `control-plane` tests |
 | Request credentials | Sessions, the admin key and API keys: the order in which their sources are read, each refusal and its message, and the sessions it ends. | `crates/gateway/runtime/tests/auth.rs` |
@@ -172,3 +172,7 @@ environment must drop them, and the binary refuses to start while
 | Idle client connections | Closed after 5 seconds without a request (`keepAliveTimeout`); request heads may take 60 seconds. | One limit of 60 seconds for both. | A proxy in front meets fewer connections that close as it reuses them. |
 | ChatGPT quota with an impossible reset time | Fails the request that carried it. | Kept as a quota without a reset time. | The request itself succeeded. |
 | Order of the headers a proxied WebSocket upstream answered with | As sent. | By name, as for a connection without a proxy. | Only a dump shows them. |
+| Attestation statements of passkeys | Signatures of `packed`, `tpm`, `android-key`, `android-safetynet`, `apple` and `fido-u2f` statements are checked. | Read, not checked. | Floway asks for none (`attestationType: 'none'`), and nothing depends on the maker of the authenticator. |
+| `nodeVersion` and `heapUsedBytes` of `/api/system/status` | Node's. | `null`. | There is no Node. |
+| JavaScript's own words for malformed control-plane input | E.g. `Cannot read properties of undefined (reading 'length')` with status 400. | What is missing, with the same status. | Only the wording differs. |
+| Control-plane changes that meet each other | Several statements with a check for a conflict in between. | Each request's reads and writes are one step for the database. | The same answers without the races. |

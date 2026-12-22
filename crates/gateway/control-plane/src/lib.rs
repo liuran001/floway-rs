@@ -1,50 +1,141 @@
 //! Control-plane HTTP API. Mirrors `gateway/control-plane` in the Floway
-//! TypeScript tree; routes are ported group by group from
-//! `gateway/control-plane/src/routes.ts`.
+//! TypeScript tree; the routes are those of `gateway/control-plane/src/routes.ts`.
 
+mod access_control;
+mod api_keys;
+mod auth;
+mod client_settings;
+mod groups;
+mod http;
+mod model_aliases;
+mod oauth;
 pub mod schemas;
+mod shared;
+mod site_settings;
+mod users;
 
 use axum::Router;
+use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::middleware::{from_fn, from_fn_with_state};
+use axum::routing::{delete, get, patch, post, put};
+use floway_gateway_runtime::auth::control_plane_auth;
 use serde_json::{Value, json};
 
+pub use http::{ControlPlane, Services, admin_only};
+
 /// Routes that need no authentication.
-pub fn public_routes() -> Router {
+fn public_routes() -> Router<ControlPlane> {
     Router::new()
         .route("/api/health", get(health))
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/login/2fa", post(auth::login_two_factor))
+        .route("/auth/passkey/options", post(auth::security::passkey_login_options))
+        .route("/auth/passkey/verify", post(auth::security::passkey_login_verify))
+        .route("/api/site-settings", get(site_settings::get))
+        .route("/api/oauth/providers", get(oauth::list))
+        .route("/api/oauth/{provider}/start", get(oauth::start))
+        .route("/api/oauth/{provider}", get(oauth::callback))
+}
+
+/// Routes that every signed-in account has.
+fn account_routes() -> Router<ControlPlane> {
+    Router::new()
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/me", get(auth::me))
+        .route("/api/runtime-info", get(runtime_info))
+        .route("/api/client-settings", get(client_settings::get))
+        .route("/api/keys", get(api_keys::list).post(api_keys::create))
+        .route("/api/keys/{id}/rotate", post(api_keys::rotate))
+        .route("/api/keys/{id}", patch(api_keys::update).delete(api_keys::delete))
+        .route("/api/users/me/password", patch(users::change_own_password))
+        .route("/api/users/me/security", get(auth::security::own_security))
+        .route("/api/users/me/totp/setup", post(auth::security::totp_setup))
+        .route("/api/users/me/totp/enable", post(auth::security::totp_enable))
+        .route("/api/users/me/totp/disable", post(auth::security::totp_disable))
+        .route("/api/users/me/passkeys", get(auth::security::own_passkeys))
+        .route(
+            "/api/users/me/passkeys/register/options",
+            post(auth::security::passkey_register_options),
+        )
+        .route(
+            "/api/users/me/passkeys/register/verify",
+            post(auth::security::passkey_register_verify),
+        )
+        .route(
+            "/api/users/me/passkeys/{id}",
+            delete(auth::security::delete_own_passkey),
+        )
+        .route("/api/users/me/preferences", patch(users::update_own_preferences))
+        .route("/api/users/me/client-settings", put(client_settings::put_own))
+        .route("/api/permissions", get(access_control::permissions))
+        .route("/api/access-records", get(access_control::list))
+        .route("/api/access-resolve", post(access_control::resolve))
+}
+
+/// Routes of administrators.
+fn admin_routes() -> Router<ControlPlane> {
+    Router::new()
+        .route("/api/users", get(users::list).post(users::create))
+        .route("/api/user-directory", get(users::directory))
+        .route("/api/users/{id}", patch(users::update).delete(users::delete))
+        .route("/api/groups", get(groups::list).post(groups::create))
+        .route("/api/groups/{id}", patch(groups::update).delete(groups::delete))
+        .route(
+            "/api/groups/{id}/members/{userId}",
+            put(groups::add_member).delete(groups::remove_member),
+        )
+        .route("/api/access-records", post(access_control::create))
+        .route("/api/access-records/reorder", post(access_control::reorder))
+        .route(
+            "/api/access-records/{id}",
+            put(access_control::update).delete(access_control::delete),
+        )
+        .route("/api/aliases", get(model_aliases::list).post(model_aliases::create))
+        .route(
+            "/api/aliases/{id}",
+            put(model_aliases::update).delete(model_aliases::delete),
+        )
+        .route("/api/site-settings", put(site_settings::put))
+        .route("/api/system/status", get(site_settings::system_status))
+        .route(
+            "/api/site-settings/request-logs",
+            get(site_settings::get_request_logs).put(site_settings::put_request_logs),
+        )
+        .route("/api/client-settings/global", put(client_settings::put_global))
+        .route(
+            "/api/search-config",
+            get(site_settings::get_search_config).put(site_settings::put_search_config),
+        )
+        .route("/api/search-config/test", post(site_settings::test_search_config))
+}
+
+/// Every route of the control plane.
+pub fn control_plane_routes(control_plane: ControlPlane) -> Router {
+    let authenticated = from_fn_with_state(control_plane.auth.clone(), control_plane_auth);
+    let account = account_routes().route_layer(authenticated.clone());
+    let admin = admin_routes()
+        .route_layer(from_fn(admin_only))
+        .route_layer(authenticated);
+    public_routes().merge(account).merge(admin).with_state(control_plane)
 }
 
 async fn health() -> axum::Json<Value> {
     axum::Json(json!({ "status": "ok", "service": "floway" }))
 }
 
+async fn runtime_info(State(control_plane): http::Service) -> axum::Json<Value> {
+    axum::Json(json!({ "kind": "node", "runtimeLocation": control_plane.runtime_location }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::body::{Body, to_bytes};
-    use http::Request;
-    use tower::ServiceExt as _;
 
-    #[tokio::test]
-    async fn health_matches_node_target() {
-        let res = public_routes()
-            .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        assert_eq!(res.headers()["content-type"], "application/json");
-        let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
-        assert_eq!(&body[..], br#"{"status":"ok","service":"floway"}"#);
-    }
-
-    #[tokio::test]
-    async fn favicon_is_empty_204() {
-        let res = public_routes()
-            .oneshot(Request::get("/favicon.ico").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    /// Conflicting routes panic when they are put together.
+    #[test]
+    fn routes_do_not_conflict() {
+        let _ = public_routes().merge(account_routes()).merge(admin_routes());
     }
 }
