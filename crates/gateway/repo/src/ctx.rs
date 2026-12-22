@@ -13,8 +13,10 @@ use rusqlite::Connection;
 use crate::SqlDatabase;
 use crate::access_records::AccessRecords;
 use crate::accounts::{
-    AuthChallenges, OAuthIdentities, OAuthStates, Sessions, UserPasskeys, UserRecoveryCodes, UserTotps,
+    AuthChallenges, OAuthIdentities, OAuthStates, Sessions, UserPasskeys, UserPreferencesRepo, UserRecoveryCodes,
+    UserTotps,
 };
+use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
 use crate::time::iso_string;
 use crate::users::{Groups, Users};
@@ -135,6 +137,14 @@ impl<'c> Ctx<'c> {
 
     pub fn user_totp(self) -> UserTotps<'c> {
         UserTotps(self)
+    }
+
+    pub fn agent_setup(self) -> AgentSetups<'c> {
+        AgentSetups(self)
+    }
+
+    pub fn user_preferences(self) -> UserPreferencesRepo<'c> {
+        UserPreferencesRepo(self)
     }
 
     pub fn api_keys(self) -> ApiKeys<'c> {

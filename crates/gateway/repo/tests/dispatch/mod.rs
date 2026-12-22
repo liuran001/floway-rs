@@ -148,6 +148,17 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, a: &[Value]) -> anyhow::Result<Value> 
 
         "readUserDirectory" => out(floway_gateway_repo::users::read_user_directory(&ctx)?),
 
+        "userPreferences.get" => out(ctx.user_preferences().get(arg(a, 0))?),
+        "userPreferences.save" => out(ctx.user_preferences().save(arg(a, 0), &arg(a, 1))?),
+        "userPreferences.listAll" => out(ctx.user_preferences().list_all()?),
+        "userPreferences.deleteAll" => out(ctx.user_preferences().delete_all()?),
+
+        "agentSetup.findByToken" => out(ctx.agent_setup().find_by_token(&arg::<String>(a, 0))?),
+        "agentSetup.latestByUserId" => out(ctx.agent_setup().latest_by_user_id(arg(a, 0))?),
+        "agentSetup.insertForUser" => out(ctx.agent_setup().insert_for_user(&arg(a, 0))?),
+        "agentSetup.updateConfiguration" => out(ctx.agent_setup().update_configuration(&arg(a, 0))?),
+        "agentSetup.renewLease" => out(ctx.agent_setup().renew_lease(&arg(a, 0))?),
+
         _ => panic!("no dispatch for {call}"),
     }
 }

@@ -7,6 +7,11 @@
   "UPDATE \"site_settings\" SET \"updated_at\" = '2026-01-01T00:00:00.000Z' WHERE \"updated_at\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'",
   "UPDATE \"users\" SET \"created_at\" = '2026-01-01T00:00:00.000Z' WHERE \"created_at\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'"
  ],
+ "volatile": {
+  "user_preferences": [
+   "updated_at"
+  ]
+ },
  "transcripts": [
   {
    "name": "apiKeys: save, list ordering, lookups",
@@ -6780,6 +6785,824 @@
     "sqlite_sequence": [
      [
       "'access_records'",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "userPreferences",
+   "setup": [
+    "INSERT INTO users (id, username, is_admin, created_at) VALUES (5, 'p5', 0, 'x'), (6, 'p6', 0, 'x'), (7, 'p7', 0, 'x'), (8, 'p8', 0, 'x')",
+    "INSERT INTO user_preferences (user_id, preferences_json, updated_at) VALUES (5, '{\"quotaDisplay\":\"used\"}', 'x')",
+    "INSERT INTO user_preferences (user_id, preferences_json, updated_at) VALUES (6, '{\"language\":\"fr\"}', 'x')",
+    "INSERT INTO user_preferences (user_id, preferences_json, updated_at) VALUES (7, 'null', 'x')",
+    "INSERT INTO user_preferences (user_id, preferences_json, updated_at) VALUES (8, '[1]', 'x')"
+   ],
+   "steps": [
+    {
+     "call": "userPreferences.get",
+     "args": [
+      1
+     ],
+     "at": 1767323045678,
+     "result": {
+      "quotaDisplay": "remaining",
+      "language": null,
+      "uiTextEditor": false,
+      "mergeModelVariants": false,
+      "foldSmallSeries": false
+     }
+    },
+    {
+     "call": "userPreferences.get",
+     "args": [
+      5
+     ],
+     "at": 1767323045678,
+     "result": {
+      "quotaDisplay": "used",
+      "language": null,
+      "uiTextEditor": false,
+      "mergeModelVariants": false,
+      "foldSmallSeries": false
+     }
+    },
+    {
+     "call": "userPreferences.get",
+     "args": [
+      6
+     ],
+     "at": 1767323045678,
+     "error": "user_preferences.user_id=6: preferences.language is not one of en, zh-Hans, null"
+    },
+    {
+     "call": "userPreferences.get",
+     "args": [
+      7
+     ],
+     "at": 1767323045678,
+     "result": {
+      "quotaDisplay": "remaining",
+      "language": null,
+      "uiTextEditor": false,
+      "mergeModelVariants": false,
+      "foldSmallSeries": false
+     }
+    },
+    {
+     "call": "userPreferences.get",
+     "args": [
+      8
+     ],
+     "at": 1767323045678,
+     "error": "user_preferences.user_id=8: preferences must be an object"
+    },
+    {
+     "call": "userPreferences.save",
+     "args": [
+      1,
+      {
+       "quotaDisplay": "used",
+       "language": "zh-Hans",
+       "uiTextEditor": true,
+       "mergeModelVariants": false,
+       "foldSmallSeries": true
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "userPreferences.get",
+     "args": [
+      1
+     ],
+     "at": 1767323045678,
+     "result": {
+      "quotaDisplay": "used",
+      "language": "zh-Hans",
+      "uiTextEditor": true,
+      "mergeModelVariants": false,
+      "foldSmallSeries": true
+     }
+    },
+    {
+     "call": "userPreferences.save",
+     "args": [
+      6,
+      {
+       "quotaDisplay": "remaining",
+       "language": null,
+       "uiTextEditor": false,
+       "mergeModelVariants": true,
+       "foldSmallSeries": false
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "userPreferences.save",
+     "args": [
+      8,
+      {
+       "quotaDisplay": "remaining",
+       "language": "en",
+       "uiTextEditor": false,
+       "mergeModelVariants": false,
+       "foldSmallSeries": false
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "userPreferences.listAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": [
+      {
+       "userId": 1,
+       "preferences": {
+        "quotaDisplay": "used",
+        "language": "zh-Hans",
+        "uiTextEditor": true,
+        "mergeModelVariants": false,
+        "foldSmallSeries": true
+       }
+      },
+      {
+       "userId": 5,
+       "preferences": {
+        "quotaDisplay": "used",
+        "language": null,
+        "uiTextEditor": false,
+        "mergeModelVariants": false,
+        "foldSmallSeries": false
+       }
+      },
+      {
+       "userId": 6,
+       "preferences": {
+        "quotaDisplay": "remaining",
+        "language": null,
+        "uiTextEditor": false,
+        "mergeModelVariants": true,
+        "foldSmallSeries": false
+       }
+      },
+      {
+       "userId": 7,
+       "preferences": {
+        "quotaDisplay": "remaining",
+        "language": null,
+        "uiTextEditor": false,
+        "mergeModelVariants": false,
+        "foldSmallSeries": false
+       }
+      },
+      {
+       "userId": 8,
+       "preferences": {
+        "quotaDisplay": "remaining",
+        "language": "en",
+        "uiTextEditor": false,
+        "mergeModelVariants": false,
+        "foldSmallSeries": false
+       }
+      }
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "user_preferences": [
+     [
+      "1",
+      "'{\"quotaDisplay\":\"used\",\"language\":\"zh-Hans\",\"uiTextEditor\":true,\"mergeModelVariants\":false,\"foldSmallSeries\":true}'",
+      "<volatile>"
+     ],
+     [
+      "5",
+      "'{\"quotaDisplay\":\"used\"}'",
+      "<volatile>"
+     ],
+     [
+      "6",
+      "'{\"quotaDisplay\":\"remaining\",\"language\":null,\"uiTextEditor\":false,\"mergeModelVariants\":true,\"foldSmallSeries\":false}'",
+      "<volatile>"
+     ],
+     [
+      "7",
+      "'null'",
+      "<volatile>"
+     ],
+     [
+      "8",
+      "'{\"quotaDisplay\":\"remaining\",\"language\":\"en\",\"uiTextEditor\":false,\"mergeModelVariants\":false,\"foldSmallSeries\":false}'",
+      "<volatile>"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "5",
+      "'p5'",
+      "NULL",
+      "0",
+      "'x'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "6",
+      "'p6'",
+      "NULL",
+      "0",
+      "'x'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "7",
+      "'p7'",
+      "NULL",
+      "0",
+      "'x'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "8",
+      "'p8'",
+      "NULL",
+      "0",
+      "'x'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "userPreferences: stored type errors",
+   "setup": [
+    "INSERT INTO users (id, username, is_admin, created_at) VALUES (5, 'p5', 0, 'x')",
+    "INSERT INTO user_preferences (user_id, preferences_json, updated_at) VALUES (5, '{\"uiTextEditor\":1}', 'x')"
+   ],
+   "steps": [
+    {
+     "call": "userPreferences.get",
+     "args": [
+      5
+     ],
+     "at": 1767323045678,
+     "error": "user_preferences.user_id=5: preferences.uiTextEditor must be a boolean"
+    },
+    {
+     "call": "userPreferences.listAll",
+     "args": [],
+     "at": 1767323045678,
+     "error": "user_preferences.user_id=5: preferences.uiTextEditor must be a boolean"
+    },
+    {
+     "call": "userPreferences.deleteAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "userPreferences.listAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": []
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "5",
+      "'p5'",
+      "NULL",
+      "0",
+      "'x'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "agentSetup",
+   "setup": [],
+   "steps": [
+    {
+     "call": "agentSetup.insertForUser",
+     "args": [
+      {
+       "userId": 1,
+       "token": "t1",
+       "configurationJson": "{\"a\":1}",
+       "now": 1000,
+       "expiresAt": 5000
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "token": "t1",
+      "userId": 1,
+      "configurationJson": "{\"a\":1}",
+      "configurationRevision": 1,
+      "expiresAt": 5000,
+      "createdAt": 1000,
+      "updatedAt": 1000
+     }
+    },
+    {
+     "call": "agentSetup.insertForUser",
+     "args": [
+      {
+       "userId": 1,
+       "token": "t2",
+       "configurationJson": "{}",
+       "now": 1000,
+       "expiresAt": 6000
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "token": "t2",
+      "userId": 1,
+      "configurationJson": "{}",
+      "configurationRevision": 1,
+      "expiresAt": 6000,
+      "createdAt": 1000,
+      "updatedAt": 1000
+     }
+    },
+    {
+     "call": "agentSetup.insertForUser",
+     "args": [
+      {
+       "userId": 1,
+       "token": "t1",
+       "configurationJson": "{}",
+       "now": 2000,
+       "expiresAt": 6000
+      }
+     ],
+     "at": 1767323045678,
+     "error": "Agent Setup token collided with an existing lease"
+    },
+    {
+     "call": "agentSetup.latestByUserId",
+     "args": [
+      1
+     ],
+     "at": 1767323045678,
+     "result": {
+      "token": "t2",
+      "userId": 1,
+      "configurationJson": "{}",
+      "configurationRevision": 1,
+      "expiresAt": 6000,
+      "createdAt": 1000,
+      "updatedAt": 1000
+     }
+    },
+    {
+     "call": "agentSetup.latestByUserId",
+     "args": [
+      2
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "agentSetup.updateConfiguration",
+     "args": [
+      {
+       "userId": 1,
+       "token": "t1",
+       "expectedRevision": 1,
+       "configurationJson": "{\"a\":2}",
+       "now": 3000,
+       "expiresAt": 9000
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "status": "ok",
+      "record": {
+       "token": "t1",
+       "userId": 1,
+       "configurationJson": "{\"a\":2}",
+       "configurationRevision": 2,
+       "expiresAt": 9000,
+       "createdAt": 1000,
+       "updatedAt": 3000
+      }
+     }
+    },
+    {
+     "call": "agentSetup.updateConfiguration",
+     "args": [
+      {
+       "userId": 1,
+       "token": "t1",
+       "expectedRevision": 1,
+       "configurationJson": "{\"a\":3}",
+       "now": 3100,
+       "expiresAt": 9000
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "status": "revision-conflict",
+      "record": {
+       "token": "t1",
+       "userId": 1,
+       "configurationJson": "{\"a\":2}",
+       "configurationRevision": 2,
+       "expiresAt": 9000,
+       "createdAt": 1000,
+       "updatedAt": 3000
+      }
+     }
+    },
+    {
+     "call": "agentSetup.updateConfiguration",
+     "args": [
+      {
+       "userId": 2,
+       "token": "t1",
+       "expectedRevision": 2,
+       "configurationJson": "{\"a\":3}",
+       "now": 3100,
+       "expiresAt": 9000
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "status": "missing"
+     }
+    },
+    {
+     "call": "agentSetup.updateConfiguration",
+     "args": [
+      {
+       "userId": 1,
+       "token": "zz",
+       "expectedRevision": 1,
+       "configurationJson": "{}",
+       "now": 3100,
+       "expiresAt": 9000
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "status": "missing"
+     }
+    },
+    {
+     "call": "agentSetup.latestByUserId",
+     "args": [
+      1
+     ],
+     "at": 1767323045678,
+     "result": {
+      "token": "t1",
+      "userId": 1,
+      "configurationJson": "{\"a\":2}",
+      "configurationRevision": 2,
+      "expiresAt": 9000,
+      "createdAt": 1000,
+      "updatedAt": 3000
+     }
+    },
+    {
+     "call": "agentSetup.renewLease",
+     "args": [
+      {
+       "userId": 1,
+       "token": "t2",
+       "expiresAt": 99000
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "status": "ok",
+      "record": {
+       "token": "t2",
+       "userId": 1,
+       "configurationJson": "{}",
+       "configurationRevision": 1,
+       "expiresAt": 99000,
+       "createdAt": 1000,
+       "updatedAt": 1000
+      }
+     }
+    },
+    {
+     "call": "agentSetup.renewLease",
+     "args": [
+      {
+       "userId": 2,
+       "token": "t2",
+       "expiresAt": 99000
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "status": "missing"
+     }
+    },
+    {
+     "call": "agentSetup.findByToken",
+     "args": [
+      "t2"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "token": "t2",
+      "userId": 1,
+      "configurationJson": "{}",
+      "configurationRevision": 1,
+      "expiresAt": 99000,
+      "createdAt": 1000,
+      "updatedAt": 1000
+     }
+    },
+    {
+     "call": "agentSetup.findByToken",
+     "args": [
+      "none"
+     ],
+     "at": 1767323045678,
+     "result": null
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "agent_setup": [
+     [
+      "'t1'",
+      "1",
+      "'{\"a\":2}'",
+      "2",
+      "9000",
+      "1000",
+      "3000"
+     ],
+     [
+      "'t2'",
+      "1",
+      "'{}'",
+      "1",
+      "99000",
+      "1000",
+      "1000"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "'2026-01-01T00:00:00.000Z'",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "'2026-01-01T00:00:00.000Z'",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
       "1"
      ]
     ]

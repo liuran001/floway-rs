@@ -2,6 +2,9 @@
 //! passkeys and auth challenges. Port of the matching `Sql*Repo` classes in
 //! `gateway/repo/src/sql.ts`.
 
+use floway_gateway_contracts::preferences::{
+    UserPreferences, parse_stored_user_preferences, serialize_user_preferences,
+};
 use rusqlite::{Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -712,6 +715,65 @@ impl AuthChallenges<'_> {
 
     pub fn delete_all(&self) -> anyhow::Result<()> {
         self.0.run("DELETE FROM auth_challenges", [])?;
+        Ok(())
+    }
+}
+
+/// A stored preferences row and its owner, as `listAll` returns it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredUserPreferences {
+    pub user_id: i64,
+    pub preferences: UserPreferences,
+}
+
+pub struct UserPreferencesRepo<'c>(pub(crate) Ctx<'c>);
+
+impl UserPreferencesRepo<'_> {
+    /// The stored preferences, or the defaults for an account that never
+    /// wrote any.
+    pub fn get(&self, user_id: i64) -> anyhow::Result<UserPreferences> {
+        let row = self.0.first(
+            "SELECT preferences_json FROM user_preferences WHERE user_id = ?",
+            [user_id],
+            |row| row.get::<_, String>("preferences_json"),
+        )?;
+        Ok(match row {
+            None => UserPreferences::default(),
+            Some(raw) => parse_stored_user_preferences(&raw, &format!("user_preferences.user_id={user_id}"))?,
+        })
+    }
+
+    pub fn save(&self, user_id: i64, preferences: &UserPreferences) -> anyhow::Result<()> {
+        self.0.run(
+            "INSERT INTO user_preferences (user_id, preferences_json, updated_at)
+         VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         ON CONFLICT (user_id) DO UPDATE SET
+           preferences_json = excluded.preferences_json,
+           updated_at = excluded.updated_at",
+            params![user_id, serialize_user_preferences(preferences)],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_all(&self) -> anyhow::Result<Vec<StoredUserPreferences>> {
+        let rows = self.0.all(
+            "SELECT user_id, preferences_json FROM user_preferences ORDER BY user_id",
+            [],
+            |row| Ok((row.get::<_, i64>("user_id")?, row.get::<_, String>("preferences_json")?)),
+        )?;
+        rows.into_iter()
+            .map(|(user_id, raw)| {
+                Ok(StoredUserPreferences {
+                    user_id,
+                    preferences: parse_stored_user_preferences(&raw, &format!("user_preferences.user_id={user_id}"))?,
+                })
+            })
+            .collect()
+    }
+
+    pub fn delete_all(&self) -> anyhow::Result<()> {
+        self.0.run("DELETE FROM user_preferences", [])?;
         Ok(())
     }
 }

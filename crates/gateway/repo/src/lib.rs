@@ -2,6 +2,7 @@
 
 pub mod access_records;
 pub mod accounts;
+pub mod agent_setup;
 pub mod api_keys;
 pub mod ctx;
 pub mod database;

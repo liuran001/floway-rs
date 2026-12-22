@@ -716,12 +716,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-gateway-agent-setup"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "floway-gateway-contracts"
 version = "0.1.0"
 dependencies = [
  "icu_collator",
  "icu_locale",
+ "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -741,6 +751,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "floway-gateway-access-control",
+ "floway-gateway-agent-setup",
  "floway-gateway-contracts",
  "floway-json",
  "hkdf",

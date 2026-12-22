@@ -81,6 +81,10 @@ const baseline: string[] = [];
   }
 }
 
+// Columns the repository fills from SQLite's own clock (`strftime('now')`),
+// which neither side can pin: their non-NULL values compare as a placeholder.
+const VOLATILE: Record<string, string[]> = { user_preferences: ['updated_at'] };
+
 // Every table's rows as SQL literals, in a canonical order. The migration
 // ledger is the same on both sides by construction and is left out;
 // sqlite_sequence is kept because AUTOINCREMENT state is observable.
@@ -93,7 +97,10 @@ const dump = async (db: SqlDb) => {
   const out: Record<string, string[][]> = {};
   for (const { name } of tables) {
     const { results: cols } = await db.prepare(`SELECT name FROM pragma_table_info(?) ORDER BY cid`).bind(name).all<{ name: string }>();
-    const select = cols.map(c => `quote("${c.name}")`).join(', ');
+    const volatile = VOLATILE[name] ?? [];
+    const select = cols.map(c => volatile.includes(c.name)
+      ? `CASE WHEN "${c.name}" IS NULL THEN 'NULL' ELSE '<volatile>' END`
+      : `quote("${c.name}")`).join(', ');
     const order = cols.map((_, i) => i + 1).join(', ');
     const { results } = await db.prepare(`SELECT ${select} FROM "${name}" ORDER BY ${order}`).all<Record<string, string>>();
     if (results.length === 0) continue;
@@ -160,5 +167,5 @@ for (const t of transcripts) {
 }
 
 const outFile = join(repoRoot, 'crates/gateway/repo/tests/repo.generated.json');
-writeFileSync(outFile, `${JSON.stringify({ startMs: START_MS, baseline, transcripts }, null, 1)}\n`);
+writeFileSync(outFile, `${JSON.stringify({ startMs: START_MS, baseline, volatile: VOLATILE, transcripts }, null, 1)}\n`);
 console.log(`wrote ${transcripts.length} transcripts to ${outFile}`);

@@ -60,7 +60,7 @@ fn open(baseline: &[String]) -> Connection {
     conn
 }
 
-fn dump(conn: &Connection) -> BTreeMap<String, Vec<Vec<String>>> {
+fn dump(conn: &Connection, volatile: &BTreeMap<String, Vec<String>>) -> BTreeMap<String, Vec<Vec<String>>> {
     let tables: Vec<String> = conn
         .prepare(
             "SELECT name FROM sqlite_schema WHERE type = 'table'
@@ -81,9 +81,16 @@ fn dump(conn: &Connection) -> BTreeMap<String, Vec<Vec<String>>> {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
+        let volatile = volatile.get(&name).cloned().unwrap_or_default();
         let select = cols
             .iter()
-            .map(|c| format!("quote(\"{c}\")"))
+            .map(|c| {
+                if volatile.contains(c) {
+                    format!("CASE WHEN \"{c}\" IS NULL THEN 'NULL' ELSE '<volatile>' END")
+                } else {
+                    format!("quote(\"{c}\")")
+                }
+            })
             .collect::<Vec<_>>()
             .join(", ");
         let order = (1..=cols.len()).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
@@ -106,6 +113,7 @@ fn rust_repo_replays_typescript_transcripts() {
     let golden: Value = serde_json::from_str(TRANSCRIPTS).unwrap();
     let start_ms = golden["startMs"].as_i64().unwrap();
     let baseline: Vec<String> = serde_json::from_value(golden["baseline"].clone()).unwrap();
+    let volatile: BTreeMap<String, Vec<String>> = serde_json::from_value(golden["volatile"].clone()).unwrap();
     let transcripts = golden["transcripts"].as_array().unwrap();
     let mut failures = Vec::new();
     for transcript in transcripts {
@@ -141,7 +149,7 @@ fn rust_repo_replays_typescript_transcripts() {
         }
         let expected: BTreeMap<String, Vec<Vec<String>>> =
             serde_json::from_value(transcript["tables"].clone()).unwrap();
-        let actual = dump(&conn);
+        let actual = dump(&conn, &volatile);
         for table in expected
             .keys()
             .chain(actual.keys())
@@ -162,5 +170,5 @@ fn rust_repo_replays_typescript_transcripts() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(transcripts.len(), 18);
+    assert_eq!(transcripts.len(), 21);
 }
