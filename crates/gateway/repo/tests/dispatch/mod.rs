@@ -159,6 +159,23 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, a: &[Value]) -> anyhow::Result<Value> 
         "agentSetup.updateConfiguration" => out(ctx.agent_setup().update_configuration(&arg(a, 0))?),
         "agentSetup.renewLease" => out(ctx.agent_setup().renew_lease(&arg(a, 0))?),
 
+        "siteSettings.get" => out(ctx.site_settings().get()?),
+        "siteSettings.save" => out(ctx.site_settings().save(&arg(a, 0))?),
+        "clientSettings.get" => out(ctx.client_settings().get(arg(a, 0), &arg::<String>(a, 1))?),
+        "clientSettings.getEffectiveLayers" => out(ctx
+            .client_settings()
+            .get_effective_layers(arg(a, 0), &arg::<String>(a, 1))?),
+        "clientSettings.listByScope" => out(ctx
+            .client_settings()
+            .list_by_scope(arg(a, 0), &arg::<Vec<String>>(a, 1))?),
+        "clientSettings.save" => out(ctx
+            .client_settings()
+            .save(arg(a, 0), &arg::<String>(a, 1), &arg(a, 2))?),
+        "clientSettings.listAll" => out(ctx.client_settings().list_all()?),
+        "clientSettings.deleteAll" => out(ctx.client_settings().delete_all()?),
+        "webSearchConfig.get" => out(ctx.web_search_config().get()?),
+        "webSearchConfig.save" => out(ctx.web_search_config().save(&arg(a, 0))?),
+
         _ => panic!("no dispatch for {call}"),
     }
 }

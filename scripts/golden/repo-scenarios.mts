@@ -18,6 +18,8 @@ export interface Scenario {
 
 const secret = (n: number) => n.toString(16).padStart(2, '0').repeat(32);
 const T = (iso: string) => Date.parse(iso);
+// The generator's frozen start time (repo.mts START_MS).
+const START = Date.UTC(2026, 0, 2, 3, 4, 5, 678);
 
 // server_secret is UNIQUE: derive a distinct one from the id.
 const idSecret = (id: string) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) & 0xff, 7);
@@ -445,6 +447,60 @@ export const scenarios: Scenario[] = [
       { call: 'agentSetup.renewLease', args: [{ userId: 2, token: 't2', expiresAt: 99000 }] },
       { call: 'agentSetup.findByToken', args: ['t2'] },
       { call: 'agentSetup.findByToken', args: ['none'] },
+    ],
+  },
+  {
+    name: 'siteSettings: read, cache, save',
+    steps: [
+      { call: 'siteSettings.get' },
+      { call: '$sql', args: [`UPDATE site_settings SET site_name = 'Behind', request_log_retention_days = 7 WHERE id = 1`] },
+      { call: 'siteSettings.get', at: START + 4_999 },
+      { call: 'siteSettings.get', at: START + 5_000 },
+      { call: 'siteSettings.save', args: [{ siteName: null, announcement: 'Hello', requestLogs: { enabled: false, retentionDays: null, recordIp: true, userMaxRangeDays: 30, userExportEnabled: false } }], at: START + 6_000 },
+      { call: '$sql', args: [`UPDATE site_settings SET announcement = 'Behind again' WHERE id = 1`] },
+      { call: 'siteSettings.get', at: START + 10_999 },
+      { call: 'siteSettings.get', at: START + 11_000 },
+    ],
+  },
+  {
+    name: 'siteSettings: missing row',
+    setup: ['DELETE FROM site_settings'],
+    steps: [{ call: 'siteSettings.get' }],
+  },
+  {
+    name: 'clientSettings',
+    setup: [
+      `INSERT INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES ('user', '9', '{"bogus":1}', 'x')`,
+      `INSERT INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES ('key', 'bad', '{"earlyStreamResponse":{"mode":"per-protocol","protocols":{"openaiResponses":1}}}', 'x')`,
+    ],
+    steps: [
+      { call: 'clientSettings.get', args: ['global', 'global'] },
+      { call: 'clientSettings.get', args: ['user', '9'] },
+      { call: 'clientSettings.get', args: ['key', 'bad'] },
+      { call: 'clientSettings.save', args: ['global', 'global', { randomizeUpstreams: true, earlyStreamResponse: { mode: 'per-protocol', protocols: { anthropicMessages: true, openaiResponses: false } }, codexAutoApprovalModels: ['gpt-5.*', 'codex-auto-review'] }] },
+      { call: 'clientSettings.save', args: ['user', '1', { openaiResponsesRetentionSeconds: 172800, streamItemSerialization: 'always', earlyStreamResponse: { mode: 'all', value: true } }] },
+      { call: 'clientSettings.save', args: ['key', 'k1', { anthropicMessagesCacheTtl: '1h', openaiResponsesPingKeepAlive: true, earlyStreamResponse: { mode: 'per-protocol', protocols: {} } }] },
+      { call: 'clientSettings.save', args: ['key', 'k2', { earlyStreamResponse: { mode: 'per-protocol', protocols: {} } }] },
+      { call: 'clientSettings.save', args: ['user', '9', {}] },
+      { call: 'clientSettings.get', args: ['global', 'global'] },
+      { call: 'clientSettings.getEffectiveLayers', args: [1, 'k1'] },
+      { call: 'clientSettings.getEffectiveLayers', args: [2, 'nope'] },
+      { call: 'clientSettings.listByScope', args: ['key', ['k1', 'k2', 'k1', 'zz']] },
+      { call: 'clientSettings.listByScope', args: ['key', []] },
+      { call: 'clientSettings.listAll' },
+      { call: 'clientSettings.save', args: ['key', 'bad', { randomizeUpstreams: false }] },
+      { call: 'clientSettings.listAll' },
+    ],
+  },
+  {
+    name: 'webSearchConfig',
+    steps: [
+      { call: 'webSearchConfig.get' },
+      { call: 'webSearchConfig.save', args: [{ backend: 'tavily', tavily: { apiKey: 'tv' }, microsoftWebIq: { apiKey: '' }, jina: { apiKey: 'jn' }, passthroughOpenAiSearch: { enabled: true, upstreamId: 'u1', model: 'gpt-4o-search' } }] },
+      { call: 'webSearchConfig.get' },
+      { call: '$sql', args: ['DELETE FROM search_config'] },
+      { call: 'webSearchConfig.get' },
+      { call: 'webSearchConfig.save', args: [{ backend: 'disabled', tavily: { apiKey: '' }, microsoftWebIq: { apiKey: 'm' }, jina: { apiKey: '' }, passthroughOpenAiSearch: { enabled: false, upstreamId: '', model: '' } }] },
     ],
   },
 ];

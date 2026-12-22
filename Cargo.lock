@@ -727,8 +727,10 @@ dependencies = [
 name = "floway-gateway-contracts"
 version = "0.1.0"
 dependencies = [
+ "floway-json",
  "icu_collator",
  "icu_locale",
+ "regress",
  "serde",
  "serde_json",
  "thiserror",

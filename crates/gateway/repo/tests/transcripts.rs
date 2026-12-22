@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use floway_gateway_repo::migrations::{MigrationSource, apply_migrations};
-use floway_gateway_repo::{Ctx, RepoEnv};
+use floway_gateway_repo::{Ctx, RepoEnv, RepoState};
 use rusqlite::Connection;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -123,6 +123,7 @@ fn rust_repo_replays_typescript_transcripts() {
             now: AtomicI64::new(start_ms),
             counter: AtomicU64::new(0),
         });
+        let state = RepoState::default();
         for sql in transcript["setup"].as_array().unwrap() {
             conn.execute_batch(sql.as_str().unwrap()).unwrap();
         }
@@ -130,8 +131,15 @@ fn rust_repo_replays_typescript_transcripts() {
             env.now.store(step["at"].as_i64().unwrap(), Ordering::SeqCst);
             let call = step["call"].as_str().unwrap();
             let args = step["args"].as_array().unwrap();
-            let ctx = Ctx::new(&conn, env.as_ref());
-            let mut actual = match dispatch::dispatch(ctx, call, args) {
+            let ctx = Ctx::new(&conn, env.as_ref(), &state);
+            let outcome = if call == "$sql" {
+                conn.execute_batch(args[0].as_str().unwrap())
+                    .map(|()| Value::Null)
+                    .map_err(anyhow::Error::from)
+            } else {
+                dispatch::dispatch(ctx, call, args)
+            };
+            let mut actual = match outcome {
                 Ok(value) => json!({ "result": value }),
                 Err(error) => json!({ "error": error.to_string() }),
             };
@@ -170,5 +178,5 @@ fn rust_repo_replays_typescript_transcripts() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(transcripts.len(), 21);
+    assert_eq!(transcripts.len(), 25);
 }

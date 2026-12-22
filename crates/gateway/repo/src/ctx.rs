@@ -18,6 +18,7 @@ use crate::accounts::{
 };
 use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
+use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
 use crate::time::iso_string;
 use crate::users::{Groups, Users};
 
@@ -46,16 +47,27 @@ impl RepoEnv for SystemRepoEnv {
     }
 }
 
+/// In-process state a `SqlRepo` instance keeps between calls.
+#[derive(Debug, Default)]
+pub struct RepoState {
+    pub(crate) site_settings: SiteSettingsCache,
+}
+
 /// `SqlRepo`: the database plus the environment its domains read.
 #[derive(Clone)]
 pub struct Repo {
     db: SqlDatabase,
     env: Arc<dyn RepoEnv>,
+    state: Arc<RepoState>,
 }
 
 impl Repo {
     pub fn new(db: SqlDatabase, env: Arc<dyn RepoEnv>) -> Self {
-        Self { db, env }
+        Self {
+            db,
+            env,
+            state: Arc::default(),
+        }
     }
 
     pub fn database(&self) -> &SqlDatabase {
@@ -69,11 +81,13 @@ impl Repo {
         F: FnOnce(Ctx<'_>) -> anyhow::Result<T> + Send + 'static,
     {
         let env = Arc::clone(&self.env);
+        let state = Arc::clone(&self.state);
         self.db
             .call(move |conn| {
                 f(Ctx {
                     conn,
                     env: env.as_ref(),
+                    state: state.as_ref(),
                 })
             })
             .await
@@ -85,11 +99,24 @@ impl Repo {
 pub struct Ctx<'c> {
     pub conn: &'c Connection,
     pub env: &'c dyn RepoEnv,
+    pub state: &'c RepoState,
 }
 
 impl<'c> Ctx<'c> {
-    pub fn new(conn: &'c Connection, env: &'c dyn RepoEnv) -> Self {
-        Self { conn, env }
+    pub fn new(conn: &'c Connection, env: &'c dyn RepoEnv, state: &'c RepoState) -> Self {
+        Self { conn, env, state }
+    }
+
+    pub fn site_settings(self) -> SiteSettingsRepo<'c> {
+        SiteSettingsRepo(self)
+    }
+
+    pub fn client_settings(self) -> ClientSettingsRepo<'c> {
+        ClientSettingsRepo(self)
+    }
+
+    pub fn web_search_config(self) -> WebSearchConfigRepo<'c> {
+        WebSearchConfigRepo(self)
     }
 
     /// `new Date().toISOString()`.

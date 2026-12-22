@@ -2,7 +2,9 @@
 //! tree.
 
 pub mod api_key;
+pub mod client_settings;
 pub mod gateway_paths;
+pub mod js;
 pub mod preferences;
 
 pub use api_key::{compare_api_key_names, compare_api_keys_by_name};

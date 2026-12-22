@@ -83,7 +83,12 @@ const baseline: string[] = [];
 
 // Columns the repository fills from SQLite's own clock (`strftime('now')`),
 // which neither side can pin: their non-NULL values compare as a placeholder.
-const VOLATILE: Record<string, string[]> = { user_preferences: ['updated_at'] };
+const VOLATILE: Record<string, string[]> = {
+  client_settings: ['updated_at'],
+  search_config: ['updated_at'],
+  site_settings: ['updated_at'],
+  user_preferences: ['updated_at'],
+};
 
 // Every table's rows as SQL literals, in a canonical order. The migration
 // ledger is the same on both sides by construction and is left out;
@@ -151,7 +156,10 @@ for (const scenario of scenarios) {
     if (step.at !== undefined) clockMs = step.at;
     const record: Record<string, unknown> = { call: step.call, args: step.args ?? [], at: clockMs };
     try {
-      record.result = normalize(await resolveCall(repo, step.call)(step.args ?? []));
+      // `$sql` changes the database behind the repository's back.
+      record.result = step.call === '$sql'
+        ? normalize(await db.exec(String(step.args![0])))
+        : normalize(await resolveCall(repo, step.call)(step.args ?? []));
     } catch (error) {
       record.error = error instanceof Error ? error.message : String(error);
     }
