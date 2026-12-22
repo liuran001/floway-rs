@@ -29,6 +29,10 @@ fn stated_text<'j>(value: &'j Json, key: &str) -> Option<&'j Text> {
     value.get(key).and_then(Json::as_text)
 }
 
+fn filled<'j>(value: &'j Json, key: &str) -> Option<&'j Text> {
+    stated_text(value, key).filter(|text| !text.is_empty())
+}
+
 fn file_id(part: &Json) -> Option<Media> {
     let id = part.get("file_id").filter(|id| id.as_str().is_some());
     id.cloned().map(Media::File)
@@ -321,16 +325,13 @@ fn callable(tool: &Json, tool_kind: ToolKind, group: Option<&Json>) -> Tool {
                 if group.is_some() { "name" } else { "namespace" },
             ),
         },
-        description: match group.and_then(|group| group.get("description")).and_then(Json::as_str) {
+        description: match group.and_then(|group| filled(group, "description")) {
             // What a group says of itself holds for each of its tools.
-            Some(shared) if !shared.is_empty() => {
-                let own = description.as_ref().and_then(Json::as_str);
-                Some(match own.filter(|own| !own.is_empty()) {
-                    Some(own) => format!("{shared}\n\n{own}").into(),
-                    None => shared.into(),
-                })
-            }
-            _ => description,
+            Some(shared) => Some(match filled(tool, "description") {
+                Some(own) => Text::concat([shared, &"\n\n".into(), own]).into(),
+                None => shared.clone().into(),
+            }),
+            None => description,
         },
         parameters: present(tool.get("parameters")).filter(|_| is_function).cloned(),
         strict: present(tool.get("strict")).filter(|_| is_function).cloned(),

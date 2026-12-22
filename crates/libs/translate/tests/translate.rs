@@ -185,6 +185,29 @@ fn translates_spilled_texts() {
     failures.finish(checked);
 }
 
+/// A group of tools may be declared among the stored items.
+#[test]
+fn spilled_descriptions_of_groups_hold_for_their_tools() {
+    let directory = tempfile::tempdir().unwrap();
+    let files = FileStore::open(directory.path()).unwrap();
+    let options = json!({ "source": "openaiResponses", "target": "openaiChatCompletions" });
+    let pair = Pair::new(&options, &files);
+    let tool = json!({ "type": "function", "name": "f", "description": "What the tool itself is for." });
+    let group =
+        json!({ "type": "namespace", "name": "g", "description": "What they are all for.", "tools": json!([tool]) });
+    let tools = json!({ "type": "additional_tools", "role": "developer", "tools": json!([group]) });
+    let user = json!({ "type": "message", "role": "user", "content": "hi" });
+    let payload = json!({ "model": "m", "stream": true, "input": json!([tools, user]) });
+    let translation = pair.translate(&common::spill_input(&payload, &files)).unwrap();
+    assert!(translation.payload.contains_lazy_text());
+    let payload = common::unspill(&translation.payload, &files);
+    let function = list(&payload, "tools")[0].get("function").unwrap();
+    assert_eq!(
+        text(function, "description"),
+        "What they are all for.\n\nWhat the tool itself is for."
+    );
+}
+
 #[test]
 fn translates_errors() {
     let directory = tempfile::tempdir().unwrap();
