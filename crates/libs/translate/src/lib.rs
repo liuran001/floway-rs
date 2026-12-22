@@ -14,6 +14,7 @@ pub mod images;
 mod ir;
 pub mod lowering;
 mod protocols;
+pub mod rerank;
 mod round_trip;
 mod shared;
 
