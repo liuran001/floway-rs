@@ -829,6 +829,7 @@ dependencies = [
  "hmac",
  "http",
  "httpdate",
+ "indexmap",
  "memchr",
  "rand",
  "rusqlite",

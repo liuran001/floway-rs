@@ -60,6 +60,22 @@ fn language(tag: &str) -> Option<String> {
     LANGUAGES.contains(&primary).then(|| primary.to_owned())
 }
 
+fn search_url(search: &SearchRequest, limit: usize, images: bool) -> Result<String, BackendError> {
+    let query = validate_query(&search.query)?;
+    let mut params = form_urlencoded::Serializer::new(String::new());
+    params.append_pair("q", &query).append_pair("count", &limit.to_string());
+    if images {
+        params.append_pair("type", "images");
+    }
+    if let Some(country) = country(search) {
+        params.append_pair("gl", &country.to_lowercase());
+    }
+    if let Some(language) = search.language.as_deref().and_then(language) {
+        params.append_pair("hl", &language);
+    }
+    Ok(format!("{SEARCH_URL}?{}", params.finish()))
+}
+
 /// The data of the answer to a search. Jina has no filter for dates, blocked
 /// domains and coordinates.
 /// <https://github.com/jina-ai/reader/blob/a9c8d46c1e4f8a2f4a4fe19e0f154c115d2aa974/src/api/searcher.ts#L112-L125>
@@ -69,19 +85,7 @@ async fn run(
     limit: usize,
     images: bool,
 ) -> Result<Vec<Json>, BackendError> {
-    let query = validate_query(&search.query)?;
-    let mut params = form_urlencoded::Serializer::new(String::new());
-    let mut params = params.append_pair("q", &query).append_pair("count", &limit.to_string());
-    if images {
-        params = params.append_pair("type", "images");
-    }
-    if let Some(country) = country(search) {
-        params = params.append_pair("gl", &country.to_lowercase());
-    }
-    if let Some(language) = search.language.as_deref().and_then(language) {
-        params = params.append_pair("hl", &language);
-    }
-    let url = format!("{SEARCH_URL}?{}", params.finish());
+    let url = search_url(search, limit, images)?;
     let authorization = format!("Bearer {}", backend.api_key);
     // Several sites are one header, parted by exactly this.
     let sites = normalize_domain_list(search.allowed_domains.as_deref()).join(", ");

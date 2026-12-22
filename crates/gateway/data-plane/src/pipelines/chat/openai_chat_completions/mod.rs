@@ -19,11 +19,10 @@ use floway_translate::lowering::{ChatRestorer, StreamRestorer, lower_chat_custom
 use floway_translate::{InputError, TranslateError};
 use floway_upstream_runtime::ops::{EventStream, OpenAIChatCompletions, OperationOk, OperationResult, Reply};
 use floway_upstream_runtime::{OperationError, ResponseHead, StreamFailure};
-use floway_upstream_shared::endpoints::ModelKind;
 use floway_upstream_shared::options::Support;
 
-use super::affinity::{compatibility_of, select_candidates};
-use super::{Attempt, Protocol, call_target, call_translated, pick_target};
+use super::affinity::compatibility_of;
+use super::{Attempt, Protocol, affine_candidates, call_target, call_translated, pick_target};
 use crate::pipelines::common::errors::protocol_error;
 use crate::pipelines::common::openai_errors::{
     invalid_request, local_api_error, missing_model, openai_error_event, openai_internal_error, openai_sse_failure,
@@ -33,8 +32,8 @@ use crate::pipelines::common::sse::default_keep_alive;
 use crate::pipelines::common::stamp::{hex_id, stamp_response_id};
 use crate::pipelines::common::{
     Attempted, CandidateErrors, ClientReply, Collector, InboundRequest, InboundResponse, Metered, Services, SseEncoder,
-    Transform, collect, dispatch, early_stream, encode_reply, json_response, resolve_candidates, run_failover,
-    streamed, transform, wrapping,
+    Transform, collect, dispatch, early_stream, encode_reply, json_response, run_failover, streamed, transform,
+    wrapping,
 };
 
 const TARGETS: [Protocol; 4] = [
@@ -209,27 +208,13 @@ async fn respond(
     payload: Json,
     wants_stream: bool,
 ) -> ClientReply {
-    let candidates = resolve_candidates(
-        &services,
-        model,
-        ModelKind::Generation,
-        |candidate| {
-            let model = &candidate.model;
-            model.supports_text_output() && pick_target(&TARGETS, model.endpoints).is_some()
-        },
-        CandidateErrors {
-            missing: missing_model,
-            unsupported: unsupported_model,
-        },
-    )
-    .await?;
     let carriers = affinity::Carriers::read(&payload, &services.chat().affinity).map_err(OperationError::Internal)?;
-    let candidates = select_candidates(candidates, &[], |candidate| carriers.rank(candidate)).map_err(|message| {
-        if let Some(dump) = &services.dump {
-            dump.gateway_error();
-        }
-        routing_unavailable(&message)
-    })?;
+    let errors = CandidateErrors {
+        missing: missing_model,
+        unsupported: unsupported_model,
+    };
+    let rank = |candidate: &_| carriers.rank(candidate);
+    let candidates = affine_candidates(&services, model, &TARGETS, errors, rank, routing_unavailable).await?;
     let attempt = |candidate| {
         let (services, headers, carriers) = (&services, &headers, &carriers);
         let mut payload = payload.clone();

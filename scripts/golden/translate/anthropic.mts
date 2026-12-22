@@ -172,6 +172,7 @@ const next = (payload: any, frames: any[]) => {
     if (event?.type === 'content_block_start') blocks[event.index] = structuredClone(event.content_block);
     if (event?.type === 'content_block_delta') {
       const [target, delta] = [blocks[event.index], event.delta];
+      if (target === undefined) return undefined;
       if (delta.type === 'text_delta') target.text += delta.text;
       if (delta.type === 'thinking_delta') target.thinking += delta.thinking;
       if (delta.type === 'signature_delta') target.signature += delta.signature;

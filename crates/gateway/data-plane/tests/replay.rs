@@ -58,7 +58,8 @@ struct Response {
 /// The rows of each table that has any.
 type Recorded = BTreeMap<String, Vec<serde_json::Map<String, Value>>>;
 
-const RECORDED: [&str; 7] = [
+const RECORDED: [&str; 8] = [
+    "search_usage",
     "usage",
     "usage_requests",
     "performance_summary",
@@ -70,6 +71,9 @@ const RECORDED: [&str; 7] = [
 
 /// How long is an id that starts at `text`.
 fn id_length(text: &[u8]) -> Option<usize> {
+    if text.starts_with(b"msg_") || text.starts_with(b"req_") {
+        return id_length_of(&text[4..], 24).map(|length| length + 4);
+    }
     let is_hex = |byte: &u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
     let is_id = |length: usize, is_part: &dyn Fn(usize, &u8) -> bool| {
         let id = text.get(..length)?;
@@ -85,6 +89,13 @@ fn id_length(text: &[u8]) -> Option<usize> {
     })
     .or_else(|| is_id(32, &|_, byte| is_hex(byte)))
     .or_else(|| is_id(26, &|_, byte| byte.is_ascii_digit() || byte.is_ascii_uppercase()))
+}
+
+/// `length` if so many hexadecimal digits, and no more, are first in `text`.
+fn id_length_of(text: &[u8], length: usize) -> Option<usize> {
+    let digits = text.iter().take_while(|byte| byte.is_ascii_alphanumeric());
+    (digits.clone().count() == length && digits.into_iter().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+        .then_some(length)
 }
 
 /// Where in `text`, a JSON text within `quote` texts, the details of an
@@ -144,6 +155,27 @@ fn carrier(text: &[u8]) -> Option<(usize, String)> {
         })
 }
 
+/// How long is what a parser of JSON said at the start of `text`, which has
+/// other words in each implementation.
+fn syntax_error(text: &[u8]) -> Option<usize> {
+    if !["Unexpected ", "Expected ", "Unterminated ", "Bad "]
+        .iter()
+        .any(|word| text.starts_with(word.as_bytes()))
+    {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&text[..text.len().min(300)]);
+    let ends = ["JSON input", "is not valid JSON", "JSON at position "];
+    let (start, end) = ends.iter().find_map(|end| Some((text.find(end)?, *end)))?;
+    let rest = &text[start + end.len()..];
+    let place = if end.ends_with(' ') {
+        rest.find(['"', '\\', '\n']).unwrap_or(rest.len())
+    } else {
+        0
+    };
+    Some(start + end.len() + place)
+}
+
 /// Without ids and what only describes the implementation.
 fn settled(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -158,6 +190,9 @@ fn settled(text: &str) -> String {
             at += length;
         } else if starts && let Some((length, opened)) = carrier(rest) {
             out.extend_from_slice(opened.as_bytes());
+            at += length;
+        } else if starts && let Some(length) = syntax_error(rest) {
+            out.extend_from_slice(b"<not JSON>");
             at += length;
         } else if rest.get(quote) == Some(&b'"')
             && let Some((start, end)) = internals(rest, quote)
@@ -184,8 +219,27 @@ const TIMES: [&str; 8] = [
     "tpotUs",
 ];
 
-/// What a call stack in the response makes longer.
-const LENGTHS: [&str; 2] = ["responseBytes", "payloadBytes"];
+/// What a call stack in the response makes longer, and what depends on how far
+/// Floway had read when it failed.
+const VARYING: [&str; 17] = [
+    "responseBytes",
+    "payloadBytes",
+    "inputTokens",
+    "outputTokens",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "cache_write_1h_tokens",
+    "cost_nanodollars",
+    "cost_usd",
+    "usage_detail_json",
+    "tpot_us",
+    "tpotUs",
+    "ttft_ms",
+    "ttftMs",
+    "model",
+];
 
 fn settled_value(value: &mut Value, has_stack: bool) {
     match value {
@@ -211,7 +265,7 @@ fn settled_value(value: &mut Value, has_stack: bool) {
             }
             for (name, value) in entries {
                 let varies = |names: &[&str]| names.contains(&name.as_str());
-                if value.is_number() && (varies(&TIMES) || has_stack && varies(&LENGTHS)) {
+                if value.is_number() && varies(&TIMES) || has_stack && varies(&VARYING) {
                     *value = json!("some");
                 }
                 settled_value(value, has_stack);
@@ -228,6 +282,9 @@ fn settled_json(text: &str, has_stack: bool) -> Value {
 }
 
 fn settled_rows(mut rows: Recorded, has_stack: bool) -> Value {
+    if has_stack {
+        rows.retain(|table, _| !table.starts_with("usage") && !table.starts_with("performance"));
+    }
     for row in rows.values_mut().flatten() {
         for (name, value) in row.iter_mut() {
             let is_json = |text: &str| name.ends_with("_json") && !text.is_empty();
@@ -398,6 +455,11 @@ async fn embeddings_and_completions_are_served_alike() {
 #[tokio::test]
 async fn chat_completions_are_served_alike() {
     replay(include_str!("chat.generated.json")).await;
+}
+
+#[tokio::test]
+async fn messages_are_served_alike() {
+    replay(include_str!("messages.generated.json")).await;
 }
 
 /// Vectors of another seed or size, for a check by hand.

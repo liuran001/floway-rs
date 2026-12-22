@@ -146,3 +146,6 @@ environment must drop them, and the binary refuses to start while
 | Chat chunk without `choices`, or a choice without `delta` | Fails the response with an internal error. | Read as having none. | Some OpenAI-compatible servers leave the `delta` out of the last chunk. |
 | `cached_tokens: null` in a chat upstream's usage | Fails the response with an internal error. | Counted as none. | Servers built with Python state an unset field so. |
 | Custom tools for a model with the Mistral dialect | Fails with an internal error unless the option to lower them is on. | Forwarded without what Mistral does not know. | The upstream says what it refuses. |
+| Block without a text in the `system` of a Messages request | Fails with an internal error (500) if the option to strip the billing attribution is on. | Dropped, as one with an empty text is. | Only a request that Anthropic refuses has one. |
+| Domain of the native Messages web search that is no text | Fails with an internal error (500). | Ignored. | Only a request that Anthropic refuses has one. |
+| `message_delta` of a Messages upstream whose usage lacks `output_tokens` | Forgets the count that `message_start` stated. | Keeps it, which is what the response says. | The output of some compatible servers was not billed. |

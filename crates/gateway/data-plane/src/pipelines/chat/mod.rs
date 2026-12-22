@@ -6,8 +6,11 @@
 
 pub mod affinity;
 pub mod alias_rules;
+pub mod anthropic_messages;
 pub mod completeness;
+pub mod count_tokens;
 pub mod first_output;
+pub mod opaque_json;
 pub mod openai_chat_completions;
 pub mod serialize;
 pub mod sidecar;
@@ -18,20 +21,24 @@ use anyhow::Result;
 use floway_gateway_catalog::GatewayModelCandidate;
 use floway_gateway_contracts::dump::DumpTargetApi;
 use floway_http::HttpHeaders;
-use floway_json::Json;
+use floway_json::{Json, ObjectExt};
 use floway_protocols::common::Frame;
-use floway_translate::{Ambient, EventTranslator, InputError, TranslateError, TranslateOptions, translate};
-use floway_upstream_runtime::ops::{EventStream, OperationOk, OperationResult};
+use floway_translate::{
+    Ambient, EventTranslator, InputError, TranslateError, TranslateOptions, Translation, translate,
+};
+use floway_upstream_runtime::ops::{EventStream, MessagesRequest, OperationOk, OperationResult};
 use floway_upstream_runtime::{OperationError, StreamFailure};
-use floway_upstream_shared::endpoints::{ModelEndpoint, ModelEndpoints};
+use floway_upstream_shared::endpoints::{ModelEndpoint, ModelEndpoints, ModelKind};
 
 pub use floway_translate::Protocol;
 
-use affinity::AffinityCodec;
+use affinity::{AffinityCodec, Ranking, select_candidates};
 use sidecar::{SidecarDomain, Sidecars};
 
 use super::common::translation::translate_upstream_error;
-use super::common::{Attempted, Services, Transform, TranslationRecord, transform};
+use super::common::{
+    Attempted, CandidateErrors, Services, Transform, TranslationRecord, resolve_candidates, transform,
+};
 
 /// What seals the state that the clients of an API key carry.
 pub struct ChatCodecs {
@@ -72,6 +79,29 @@ pub fn pick_target(preference: &[Protocol], endpoints: ModelEndpoints) -> Option
     preference.find(|protocol| endpoints.has(endpoint(*protocol)))
 }
 
+/// The candidates for a request that generates text, the ones that suit what
+/// its client carries first.
+pub async fn affine_candidates(
+    services: &Services,
+    model: String,
+    targets: &'static [Protocol],
+    errors: CandidateErrors,
+    rank: impl Fn(&GatewayModelCandidate) -> Ranking,
+    unavailable: fn(&str) -> OperationError,
+) -> Result<Vec<GatewayModelCandidate>, OperationError> {
+    let is_served = |candidate: &GatewayModelCandidate| {
+        let model = &candidate.model;
+        model.supports_text_output() && pick_target(targets, model.endpoints).is_some()
+    };
+    let candidates = resolve_candidates(services, model, ModelKind::Generation, is_served, errors).await?;
+    select_candidates(candidates, &[], rank).map_err(|message| {
+        if let Some(dump) = &services.dump {
+            dump.gateway_error();
+        }
+        unavailable(&message)
+    })
+}
+
 /// One attempt at one upstream.
 #[derive(Clone, Copy)]
 pub struct Attempt<'a> {
@@ -89,7 +119,14 @@ pub const AMBIENT: Ambient = Ambient {
 async fn call_target(attempt: Attempt<'_>, target: Protocol, payload: Json) -> OperationResult<EventStream> {
     match target {
         Protocol::OpenAiChatCompletions => openai_chat_completions::target(attempt, payload).await,
-        Protocol::OpenAiResponses | Protocol::AnthropicMessages | Protocol::GeminiGenerateContent => {
+        Protocol::AnthropicMessages => {
+            let request = MessagesRequest {
+                payload,
+                anthropic_beta: Vec::new(),
+            };
+            anthropic_messages::target(attempt, request).await
+        }
+        Protocol::OpenAiResponses | Protocol::GeminiGenerateContent => {
             let message = format!("The target of {} is not served yet", target.name());
             Err(OperationError::Internal(anyhow::anyhow!(message)))
         }
@@ -138,30 +175,24 @@ impl Transform for Bridge {
     }
 }
 
-/// `executePairwiseTranslation`: has an upstream of another protocol answer.
-/// `refuse` tells the client of a request that the other protocol cannot
-/// state.
-pub async fn call_translated(
+/// Restates `payload` for an upstream of another protocol. `refuse` tells the
+/// client of a request that the other protocol cannot state.
+async fn translated(
     attempt: Attempt<'_>,
     source: Protocol,
     target: Protocol,
     payload: Json,
+    fallback_max_output_tokens: Option<u64>,
     refuse: fn(InputError) -> OperationError,
-) -> Attempted<EventStream> {
-    let Attempt {
-        services, candidate, ..
-    } = attempt;
-    let model = &candidate.model;
-    let sidecar_codec = services.chat().sidecars.codec(SidecarDomain::TranslatedAssistantTurn);
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a limit is a positive integer"
-    )]
-    let fallback_max_output_tokens = model.limits.max_output_tokens.map(|limit| limit as u64);
-    let fallback_model = Some(model.id.clone());
+) -> Result<Translation, OperationError> {
+    let sidecar_codec = attempt
+        .services
+        .chat()
+        .sidecars
+        .codec(SidecarDomain::TranslatedAssistantTurn);
+    let fallback_model = Some(attempt.candidate.model.id.clone());
     let stated = payload.clone();
-    let translation = services.with_files(&payload, move |files| {
+    let translation = attempt.services.with_files(&payload, move |files| {
         let options = TranslateOptions {
             sidecar_codec,
             files,
@@ -171,12 +202,44 @@ pub async fn call_translated(
         };
         translate(source, target, &stated, &options)
     });
-    let mut translation = match translation.await {
+    translation.await.map_err(|error| match error {
+        TranslateError::Input(error) => refuse(error),
+        error => OperationError::Internal(error.into()),
+    })
+}
+
+/// The limit for a protocol that has to have one.
+fn max_output_tokens(candidate: &GatewayModelCandidate) -> Option<u64> {
+    let limit = candidate.model.limits.max_output_tokens;
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a limit is a positive integer"
+    )]
+    limit.map(|limit| limit as u64)
+}
+
+/// `executePairwiseTranslation`: has an upstream of another protocol answer.
+pub async fn call_translated(
+    attempt: Attempt<'_>,
+    source: Protocol,
+    target: Protocol,
+    mut payload: Json,
+    refuse: fn(InputError) -> OperationError,
+) -> Attempted<EventStream> {
+    let Attempt {
+        services, candidate, ..
+    } = attempt;
+    if source != Protocol::GeminiGenerateContent
+        && let Some(payload) = payload.as_object_mut()
+    {
+        payload.set("stream", true);
+    }
+    let limit = max_output_tokens(candidate);
+    let mut translation = match translated(attempt, source, target, payload, limit, refuse).await {
         Ok(translation) => translation,
-        Err(TranslateError::Input(error)) => return Attempted::from(Err(refuse(error))),
-        Err(error) => return Attempted::from(Err(OperationError::Internal(error.into()))),
+        Err(error) => return Attempted::from(Err(error)),
     };
-    drop(payload);
     let request = std::mem::replace(&mut translation.payload, Json::Null);
     let target_api = target_api(target);
     match Box::pin(call_target(attempt, target, request)).await {

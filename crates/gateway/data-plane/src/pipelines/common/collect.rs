@@ -40,10 +40,12 @@ pub async fn collect(
                 return Err(render(&error));
             }
         };
-        collector.push(&event).map_err(OperationError::Internal)?;
+        let frame = Frame::Event(event);
         if let Some(dump) = &services.dump {
-            dump.frame(&Frame::Event(event));
+            dump.frame(&frame);
         }
+        let Frame::Event(event) = &frame else { unreachable!() };
+        collector.push(event).map_err(OperationError::Internal)?;
     }
     let body = collector.finish(services, &head)?;
     Ok(OperationOk { head, body })

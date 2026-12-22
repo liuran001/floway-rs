@@ -30,6 +30,7 @@ futures-util.workspace = true
 hmac.workspace = true
 http.workspace = true
 httpdate.workspace = true
+indexmap.workspace = true
 memchr.workspace = true
 rand.workspace = true
 serde.workspace = true

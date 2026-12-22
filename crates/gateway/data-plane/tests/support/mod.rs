@@ -192,7 +192,22 @@ struct MockUpstream {
 /// What an operation sends: the path and the body.
 type Build<Op> = fn(&<Op as ProtocolOp>::Request, &UpstreamModel) -> (String, HttpRequestBody);
 
+/// What it adds to the headers.
+type Header<Op> = fn(&<Op as ProtocolOp>::Request) -> Option<(&'static str, String)>;
+
+fn beta_header(beta: &[String]) -> Option<(&'static str, String)> {
+    (!beta.is_empty()).then(|| ("anthropic-beta", beta.join(",")))
+}
+
 fn call<Op: ProtocolOp>(build: Build<Op>) -> Option<Handler<Op>>
+where
+    Op::Request: Sync,
+    Op::Response: Send,
+{
+    call_with(build, |_| None)
+}
+
+fn call_with<Op: ProtocolOp>(build: Build<Op>, header: Header<Op>) -> Option<Handler<Op>>
 where
     Op::Request: Sync,
     Op::Response: Send,
@@ -207,6 +222,9 @@ where
             }
             if let Some(key) = config["apiKey"].as_str() {
                 headers.append("authorization", format!("Bearer {key}"));
+            }
+            if let Some((name, value)) = header(&call.request) {
+                headers.append(name, value);
             }
             let request = OutboundHttpRequest {
                 url: join_base_and_path(config["baseUrl"].as_str().unwrap(), &path),
@@ -244,6 +262,17 @@ fn mock_pipelines() -> UpstreamPipelines {
         openai_chat_completions: call::<ops::OpenAIChatCompletions>(|payload, model| {
             ("/chat/completions".into(), streamed(payload, model))
         }),
+        anthropic_messages: call_with::<ops::AnthropicMessages>(
+            |request, model| ("/messages".into(), streamed(&request.payload, model)),
+            |request| beta_header(&request.anthropic_beta),
+        ),
+        anthropic_messages_count_tokens: call_with::<ops::AnthropicMessagesCountTokens>(
+            |request, model| {
+                let body = json(&request.payload, model);
+                ("/messages/count_tokens".into(), HttpRequestBody::Json(body.into()))
+            },
+            |request| beta_header(&request.anthropic_beta),
+        ),
         openai_completions: call::<ops::OpenAICompletions>(|payload, model| {
             (
                 "/completions".into(),
@@ -284,11 +313,14 @@ impl Upstream for MockUpstream {
     }
 }
 
-/// Nothing outside is there.
-struct Nowhere;
+/// Only web search is there outside.
+struct Outside(Arc<Script>);
 
-impl Fetcher for Nowhere {
-    fn fetch(&self, _: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+impl Fetcher for Outside {
+    fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+        if request.url.starts_with("https://api.tavily.com/") {
+            return self.0.direct_fetch(request);
+        }
         let answer = Answer {
             status: Some(404),
             chunks: Some(Vec::new()),
@@ -337,7 +369,7 @@ impl Server {
                 transport: script.clone(),
                 runtime_location: Some("LOCAL".into()),
             },
-            external: Arc::new(Nowhere),
+            external: Arc::new(Outside(script.clone())),
             dumps: dumps.clone(),
             runtime_location: "LOCAL".into(),
         }));

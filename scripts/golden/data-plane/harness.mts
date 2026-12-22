@@ -62,8 +62,10 @@ export interface Suite {
   vary?: () => Record<string, unknown>;
   /** The rules of an alias for one of its models. */
   rules?: () => unknown;
+  /** What an operator changes before a request. */
+  before?: () => string[];
   /** A request. The body is not yet `realize`d; a string is sent as it is. */
-  request: () => { path: string; body: unknown; credentials?: [string, string][] };
+  request: () => { path: string; body: unknown; credentials?: [string, string][]; headers?: [string, string][] };
   received?: (response: Received) => void;
   answer: (sent: Sent, body: Any) => Answer;
 }
@@ -100,7 +102,7 @@ export const PRICING = [
 const TABLES = [
   'users', 'api_keys', 'client_settings', 'access_records', 'upstreams', 'upstream_models', 'model_aliases', 'site_settings',
 ];
-const RECORDED = ['usage', 'usage_requests', 'performance_summary', 'performance_buckets', 'request_logs', 'dump_records', 'upstream_metrics'];
+const RECORDED = ['search_usage', 'usage', 'usage_requests', 'performance_summary', 'performance_buckets', 'request_logs', 'dump_records', 'upstream_metrics'];
 
 const literal = (value: unknown) => value === null ? 'NULL' : typeof value === 'string' ? `'${value.replaceAll("'", "''")}'` : String(value);
 const base64 = (bytes: Uint8Array | string) => Buffer.from(bytes as Any).toString('base64');
@@ -222,7 +224,7 @@ export const createHarness = async (suite: Suite) => {
 
   // --- The upstream ---------------------------------------------------------
   let exchanges: { sent: Sent; answer: Answer }[] = [];
-  platform.initFetch(async (input: Any, init: Any) => {
+  const answerFetch = async (input: Any, init: Any) => {
     const bytes = isReplayableBody(init.body) ? await readReplayableBody(init.body) : new Uint8Array(await new Response(init.body).arrayBuffer());
     const sent: Sent = { url: String(input), method: init.method, headers: [...new Headers(init.headers)] as [string, string][], body: new TextDecoder().decode(bytes) };
     let body: unknown;
@@ -241,7 +243,10 @@ export const createHarness = async (suite: Suite) => {
       },
     });
     return new Response(status === 204 || status === 304 ? null : stream, { status, headers });
-  }, { decoders: nodeHttpContentDecoders });
+  };
+  platform.initFetch(answerFetch, { decoders: nodeHttpContentDecoders });
+  // Of web search, which has no proxies.
+  globalThis.fetch = answerFetch as typeof fetch;
 
   // --- Requests -------------------------------------------------------------
   const credentials = (): [string, string][] => {
@@ -256,12 +261,13 @@ export const createHarness = async (suite: Suite) => {
   const run = async () => {
     clock += oneOf([0, 1, 900, 61_000, 3_600_000]);
     const before = chance(12) ? [`INSERT OR REPLACE INTO site_settings (id, updated_at, request_log_enabled, request_log_record_ip) VALUES (1, 'x', ${pick(2)}, ${pick(2)})`] : [];
+    before.push(...suite.before?.() ?? []);
     for (const sql of before) await db.exec(sql);
-    const { path, body, credentials: known } = suite.request();
+    const { path, body, credentials: known, headers: more = [] } = suite.request();
     const text = typeof body === 'string' ? body : realize(body);
     const own = known ?? credentials();
     const headers = [
-      ...own, ...(chance(92) ? [['content-type', chance(90) ? 'application/json' : 'text/plain']] : []), ...CLIENT.filter(() => chance(15)),
+      ...own, ...(chance(92) ? [['content-type', chance(90) ? 'application/json' : 'text/plain']] : []), ...CLIENT.filter(([name]) => chance(15) && !more.some(([other]) => other === name)), ...more,
       ...(chance(1) ? [['x-floway-session', 's']] : []), ...(chance(1) ? [['x-floway-admin-key', 's']] : []),
     ] as [string, string][];
     exchanges = [];
