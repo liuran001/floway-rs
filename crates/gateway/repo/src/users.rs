@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::ctx::Ctx;
 
+/// The admin the first migration creates, whom `ADMIN_KEY` signs in.
+pub const SEED_ADMIN_USER_ID: i64 = 1;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct User {

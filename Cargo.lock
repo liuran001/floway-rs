@@ -817,6 +817,27 @@ dependencies = [
 [[package]]
 name = "floway-gateway-runtime"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "brotli",
+ "floway-gateway-contracts",
+ "floway-gateway-repo",
+ "floway-json",
+ "floway-platform",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "rand",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+ "zstd",
+]
 
 [[package]]
 name = "floway-http"
