@@ -10,6 +10,7 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use bytes::Bytes;
 use floway_gateway_app::{Gateway, upstream_registry};
+use floway_gateway_contracts::dump::{DumpMetadata, DumpUpstreamRef};
 use floway_gateway_data_plane::{CodexCatalogs, Environment};
 use floway_gateway_dial::{DialEnvironment, ProxyEntry, Transport};
 use floway_gateway_dump::{DumpBroker, DumpStore, Dumps};
@@ -29,6 +30,9 @@ use tower::ServiceExt as _;
 #[derive(Deserialize)]
 struct Vectors {
     setup: Vec<String>,
+    /// What is in the file store.
+    #[serde(default)]
+    files: BTreeMap<String, String>,
     tables: Vec<String>,
     cases: Vec<Case>,
 }
@@ -41,6 +45,9 @@ struct Case {
     reset: bool,
     env: BTreeMap<String, String>,
     request: Request,
+    /// What is recorded for API keys while the response is open, which ends it.
+    #[serde(default)]
+    published: BTreeMap<String, Vec<Value>>,
     exchanges: Vec<Exchange>,
     response: Response,
     /// Tables with the rows that went and those that came.
@@ -300,6 +307,7 @@ struct Server {
     world: Arc<World>,
     repo: Repo,
     outside: Outside,
+    broker: DumpBroker,
     tables: Vec<String>,
     /// By the variables of its environment.
     routers: HashMap<BTreeMap<String, String>, Router>,
@@ -320,6 +328,7 @@ impl Server {
             repo: Repo::new(db, FileStore::open(directory.path()).unwrap(), world.clone()),
             world,
             outside: Outside::default(),
+            broker: DumpBroker::default(),
             tables,
             routers: HashMap::new(),
             _files: directory,
@@ -327,7 +336,7 @@ impl Server {
     }
 
     fn router(&mut self, env: &BTreeMap<String, String>) -> Router {
-        let (repo, outside) = (&self.repo, &self.outside);
+        let (repo, outside, broker) = (&self.repo, &self.outside, &self.broker);
         let made = self.routers.entry(env.clone()).or_insert_with(|| {
             let admin_key = env.get("ADMIN_KEY").filter(|key| !key.is_empty());
             let is_production = env.get("NODE_ENV").is_some_and(|name| name == "production");
@@ -347,7 +356,7 @@ impl Server {
                 images: Arc::new(CachedImageProcessor::new(repo.clone())),
                 dumps: Dumps {
                     store: DumpStore::new(repo.clone()),
-                    broker: DumpBroker::default(),
+                    broker: broker.clone(),
                 },
                 codex_catalogs: CodexCatalogs::default(),
                 runtime_location,
@@ -379,6 +388,23 @@ fn is_internal(status: u16, body: &Value) -> bool {
     status == 500 && body["error"]["type"] == "internal_error"
 }
 
+/// The first of the issues that a `ZodError` lists.
+fn zod_issue(message: &str) -> Option<String> {
+    let issues: Vec<Value> = serde_json::from_str(message).ok()?;
+    Some(issues.first()?["message"].as_str()?.to_owned())
+}
+
+/// Recorded requests have their upstream after their status when they are
+/// announced and at the end when they are listed. Here it is always at the end.
+fn upstream_last(data: &str) -> String {
+    let mut data: Value = serde_json::from_str(data).unwrap();
+    let dump = data.as_object_mut().unwrap();
+    if let Some(upstream) = dump.shift_remove("upstream") {
+        dump.insert("upstream".to_owned(), upstream);
+    }
+    data.to_string()
+}
+
 /// The body of a response without what each implementation has its own of.
 fn settled(status: u16, body: &[u8]) -> String {
     let mut text = String::from_utf8_lossy(body).into_owned();
@@ -386,12 +412,27 @@ fn settled(status: u16, body: &[u8]) -> String {
         // What is wrong with it has other words in each implementation.
         text = format!("{what}Invalid regular expression");
     }
+    if text.starts_with("event: ") {
+        let lines = text.lines().map(|line| match line.strip_prefix("data: ") {
+            Some(data) => upstream_last(data),
+            None => line.to_owned(),
+        });
+        return lines.collect::<Vec<_>>().join("\n");
+    }
     let Ok(mut parsed) = serde_json::from_str::<Value>(&text) else {
         return text;
     };
     if is_internal(status, &parsed) {
-        let error = &parsed["error"];
-        return format!("internal error: {}", error["message"]);
+        let message = parsed["error"]["message"].as_str().unwrap_or_default();
+        // What is stored cannot be read. Zod lists everything that is wrong.
+        let is_malformed = zod_issue(message).is_some() || message.contains(" is malformed: ");
+        return format!("internal error: {}", if is_malformed { "malformed" } else { message });
+    }
+    if parsed["error"]["name"] == "ZodError" {
+        // Agent Setup alone answers with every issue, and not in the shape of
+        // the other routes.
+        let issue = parsed["error"]["message"].as_str().and_then(zod_issue);
+        return json!({ "error": issue.unwrap() }).to_string();
     }
     let Some(runtime) = parsed.get_mut("runtime").and_then(Value::as_object_mut) else {
         return text;
@@ -405,6 +446,24 @@ fn settled(status: u16, body: &[u8]) -> String {
     parsed.to_string()
 }
 
+/// Headers that the server puts on by itself.
+const OF_THE_CONNECTION: [&str; 3] = ["connection", "content-length", "transfer-encoding"];
+
+/// `DumpMetadata`, which nothing but this reads.
+fn published(mut dump: Value) -> DumpMetadata {
+    let upstream = dump.as_object_mut().unwrap().shift_remove("upstream").unwrap();
+    let text = |name: &str| upstream[name].as_str().map(str::to_owned);
+    DumpMetadata {
+        persisted: serde_json::from_value(dump).unwrap(),
+        upstream: text("id").map(|id| DumpUpstreamRef {
+            id,
+            name: text("name").unwrap(),
+            kind: text("kind").unwrap(),
+            hue: upstream["hue"].as_i64().unwrap(),
+        }),
+    }
+}
+
 fn unbase64(text: &str) -> Vec<u8> {
     floway_json::decode_canonical_base64(text).unwrap()
 }
@@ -413,9 +472,12 @@ async fn replay(name: &str, text: &str) -> usize {
     let vectors: Vectors = serde_json::from_str(text).unwrap();
     let setup = vectors.setup.join(";\n");
     let mut server = Server::new(vectors.tables).await;
+    for (key, body) in &vectors.files {
+        server.repo.files().put_blocking(key, &unbase64(body)).unwrap();
+    }
     let mut expected = Tables::new();
     let mut failures = 0;
-    for (index, case) in vectors.cases.into_iter().enumerate() {
+    for (index, mut case) in vectors.cases.into_iter().enumerate() {
         server.world.now.store(case.at, Ordering::Relaxed);
         if case.reset {
             server.sql(setup.clone()).await;
@@ -440,11 +502,21 @@ async fn replay(name: &str, text: &str) -> usize {
         let mut answered: Vec<(String, String)> = response
             .headers()
             .iter()
-            .filter(|(name, _)| *name != "content-length")
+            .filter(|(name, _)| !OF_THE_CONNECTION.contains(&name.as_str()))
             .map(|(name, value)| (name.to_string(), String::from_utf8_lossy(value.as_bytes()).into_owned()))
             .collect();
         answered.sort();
-        let answer = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        for (key, dumps) in case.published {
+            for dump in dumps {
+                server.broker.publish(&key, published(dump));
+            }
+            server.broker.close(&key);
+        }
+        let mut answer = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        if method == "HEAD" {
+            // Which the server does not send.
+            answer.clear();
+        }
 
         let mut differences = std::mem::take(&mut *server.outside.differences.lock().unwrap());
         let mut compare = |what: &str, theirs: &dyn std::fmt::Display, ours: &dyn std::fmt::Display| {
@@ -454,6 +526,11 @@ async fn replay(name: &str, text: &str) -> usize {
             }
         };
         compare("status", &case.response.status, &status);
+        if let Some(hash) = case.response.body.strip_prefix("sha256:") {
+            let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &answer);
+            compare("hash of the body", &hash, &floway_json::encode_hex(digest.as_ref()));
+            case.response.body = floway_json::encode_base64(&answer);
+        }
         let said = settled(case.response.status, &unbase64(&case.response.body));
         // What JavaScript says of a missing property is not repeated, only that
         // the request is refused.
@@ -461,6 +538,7 @@ async fn replay(name: &str, text: &str) -> usize {
             compare("body", &said, &settled(status, &answer));
         }
         let mut headers = case.response.headers;
+        headers.retain(|(name, _)| !OF_THE_CONNECTION.contains(&name.as_str()));
         headers.sort();
         compare("headers", &format!("{headers:?}"), &format!("{answered:?}"));
         for left in server.outside.script.lock().unwrap().drain(..) {
@@ -522,6 +600,7 @@ suites! {
     oauth: "oauth.generated.json",
     proxies: "proxies.generated.json",
     monitoring: "monitoring.generated.json",
+    tools: "tools.generated.json",
 }
 
 /// The files that the environment names.

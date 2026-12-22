@@ -576,15 +576,19 @@ pub fn request_log_settings_body() -> Schema {
 /// `z.preprocess(Number, number)` of a query parameter; a blank one counts as
 /// given without a value.
 fn numeric_query(number: Schema) -> Schema {
+    coerced_query(number, true)
+}
+
+fn coerced_query(number: Schema, without_blank: bool) -> Schema {
     unknown()
-        .transform(|value| {
+        .transform(move |value| {
             let text = match &value {
                 Some(Value::String(text)) => text.as_str(),
                 Some(_) => return Err("Invalid input: expected number, received NaN".to_owned()),
                 None => "",
             };
             let refused = |received: &str| Err(format!("Invalid input: expected number, received {received}"));
-            if text.is_empty() {
+            if text.is_empty() && without_blank {
                 return refused("undefined");
             }
             match to_number(text) {
@@ -619,6 +623,15 @@ pub fn request_logs_list_query() -> Schema {
         ("page", numeric_query(positive_integer())),
         ("limit", numeric_query(positive_integer().at_most(200.0))),
         ("include_facets", flag_query()),
+    ])
+}
+
+pub fn dump_list_query() -> Schema {
+    object(vec![
+        ("limit", coerced_query(positive_integer().at_most(200.0), false)),
+        ("before", string().min_length(1).optional()),
+        ("q", string().trim().max_length(200).optional()),
+        ("failures", flag_query()),
     ])
 }
 

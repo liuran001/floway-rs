@@ -14,7 +14,7 @@ use axum::response::Response;
 use axum::routing::{MethodRouter, any};
 use axum::{Extension, Router};
 use floway_gateway_catalog::ModelsRefresher;
-use floway_gateway_control_plane::{ControlPlane, Services, admin_only, control_plane_routes};
+use floway_gateway_control_plane::{ControlPlane, Services, admin_only, agent_setup_scripts, control_plane_routes};
 use floway_gateway_data_plane::{CodexCatalogs, Environment, data_plane_routes};
 use floway_gateway_dial::DialEnvironment;
 use floway_gateway_dump::{DumpBroker, DumpStore, Dumps};
@@ -131,6 +131,7 @@ impl Gateway {
             .layer(from_fn(internal_errors))
             .layer(from_fn(middleware::cors))
             .layer(from_fn(middleware::access_log))
+            .layer(from_fn_with_state(self.control_plane.clone(), agent_setup_scripts))
     }
 
     /// The work that is due every minute.

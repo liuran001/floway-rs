@@ -48,7 +48,6 @@ pub fn to_public_model(model: InternalModel) -> PublicModel {
         pricing: model.pricing,
         generation: model.generation,
         aliased_from: model.aliased_from,
-        unlisted: false,
     }
 }
 

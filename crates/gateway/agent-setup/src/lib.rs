@@ -2,13 +2,19 @@
 //! the agents share with them. Mirrors `gateway/agent-setup/{shared,runtime}`
 //! in the Floway TypeScript tree.
 
+mod configuration;
 mod endpoint;
 mod pi_thinking;
+mod render;
 pub mod repository;
+mod scripts;
 
+pub use configuration::{AgentSetupConfiguration, agent_setup_configuration};
 pub use endpoint::{InvalidAgentSetupEndpointError, normalize_agent_setup_endpoint};
 pub use pi_thinking::{PI_THINKING_LEVELS, PiThinkingLevelMap, TooManyEffortsError};
+pub use render::{NulError, SetupScript};
 pub use repository::*;
+pub use scripts::{OMP_EXTENSION, PI_EXTENSION, ScriptAgent, ScriptLanguage};
 
 /// The provider id that agents know Floway by unless the operator names one.
 pub const DEFAULT_AGENT_SETUP_PROVIDER: &str = "floway";

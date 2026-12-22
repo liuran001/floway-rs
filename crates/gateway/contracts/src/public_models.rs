@@ -44,9 +44,6 @@ pub struct PublicModel {
     pub generation: Option<GenerationModelInfo>,
     #[serde(rename = "aliasedFrom", skip_serializing_if = "Option::is_none")]
     pub aliased_from: Option<AliasedFrom>,
-    /// The id is accepted but not listed. Only the dashboard asks for such.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub unlisted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

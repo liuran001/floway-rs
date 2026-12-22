@@ -2,12 +2,15 @@
 //! TypeScript tree; the routes are those of `gateway/control-plane/src/routes.ts`.
 
 mod access_control;
+mod agent_setup;
 mod api_keys;
 mod auth;
 mod client_settings;
+mod dump;
 mod groups;
 mod http;
 mod model_aliases;
+mod models;
 mod oauth;
 mod performance;
 mod proxies;
@@ -26,6 +29,7 @@ use axum::routing::{delete, get, patch, post, put};
 use floway_gateway_runtime::auth::control_plane_auth;
 use serde_json::{Value, json};
 
+pub use agent_setup::agent_setup_scripts;
 pub use http::{ControlPlane, Services, admin_only};
 
 /// Routes that need no authentication.
@@ -85,7 +89,13 @@ fn account_routes() -> Router<ControlPlane> {
         .route("/api/request-logs/stats", get(request_logs::stats))
         .route("/api/request-logs/export", get(request_logs::export))
         .route("/api/request-logs/{id}", get(request_logs::detail))
+        .route("/api/models", get(models::list))
         .route("/api/proxy-options", get(proxies::options))
+        .route("/api/dump/keys/{keyId}/records", get(dump::list))
+        .route("/api/dump/keys/{keyId}/records/{recordId}", get(dump::detail))
+        .route("/api/dump/keys/{keyId}/stream", get(dump::stream))
+        .route("/api/setup", post(agent_setup::create).put(agent_setup::update))
+        .route("/api/setup/heartbeat", post(agent_setup::heartbeat))
 }
 
 /// Routes of administrators.

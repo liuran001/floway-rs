@@ -2,10 +2,10 @@
 // outside: what the dashboard gets, what others are sent and which rows change.
 
 import { createHash, pbkdf2Sync } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { chance, oneOf, pick, realize } from '../translate/random.mts';
@@ -43,7 +43,15 @@ export interface Sent { url: string; method: string; headers: [string, string][]
 /** The connection fails with `fails` after `body`, or instead of it. */
 export interface Answer { status?: number; headers?: [string, string][]; body?: string; fails?: string }
 /** A request of the dashboard. */
-export interface Ask { path: string; method?: string; body?: unknown; headers?: [string, string][]; as?: [string, string][] }
+export interface Ask {
+  path: string;
+  method?: string;
+  body?: unknown;
+  headers?: [string, string][];
+  as?: [string, string][];
+  /** What is recorded for API keys while the response is open, which ends it. */
+  published?: Record<string, unknown[]>;
+}
 /** What a suite may know of the server that it asks. */
 export interface World {
   now: number;
@@ -59,7 +67,7 @@ export interface Suite {
   /** What a client learns from a response. */
   received?: (ask: Ask, status: number, body: Any) => void;
   /** Rows besides the usual ones. */
-  prepare?: (repo: Any, db: Any) => Promise<void>;
+  prepare?: (repo: Any, db: Any, dumps: Any) => Promise<void>;
   /** What is forgotten when the database is set up again. */
   reset?: () => void;
 }
@@ -277,15 +285,21 @@ export const createHarness = async (suite: Suite) => {
   const rows = async (sql: string): Promise<Any[]> => (await db.prepare(sql).all()).results;
   const names = async () => (await rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%migrations' ORDER BY rowid")).map(({ name }) => name);
   await seeded(repo, db);
-  await suite.prepare?.(repo, db);
+  await suite.prepare?.(repo, db, dumps);
+  const kept = readdirSync(directory, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)).sort();
+  const stored = Object.fromEntries(kept.map(path => [relative(directory, path).replaceAll('\\', '/'), base64(readFileSync(path))]));
   const tables = await names();
-  const setup: string[] = [...tables].reverse().map(table => `DELETE FROM ${table}`);
+  // The rows are put back as they were, without what triggers make of that.
+  const triggers = await rows("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY rowid");
+  const setup: string[] = triggers.map(({ name }) => `DROP TRIGGER ${name}`);
+  setup.push(...[...tables].reverse().map(table => `DELETE FROM ${table}`));
   setup.push('DELETE FROM sqlite_sequence');
   for (const table of tables) {
     for (const row of await rows(`SELECT * FROM ${table}`)) {
       setup.push(`INSERT INTO ${table} (${Object.keys(row).map(name => `"${name}"`).join(', ')}) VALUES (${Object.values(row).map(literal).join(', ')})`);
     }
   }
+  setup.push(...triggers.map(({ sql }) => sql));
   const contents = async () => Object.fromEntries(await Promise.all(tables.map(async table => [table, (await rows(`SELECT * FROM ${table}`)).map(line).sort()] as const)));
   let known: Record<string, string[]> = {};
   const without = (lines: string[], others: string[]) => {
@@ -334,6 +348,10 @@ export const createHarness = async (suite: Suite) => {
     exchanges = [];
     const host = headers.find(([name]) => name === 'host')![1];
     const response: Response = await app.request(`http://${host}${path}`, { method, headers, ...hasBody ? { body: Buffer.from(text) } : {} });
+    for (const [key, dumps] of Object.entries(ask.published ?? {})) {
+      for (const dump of dumps) await broker.publish(key, dump);
+      await broker.closeChannel(key, '');
+    }
     const body = Buffer.from(await response.arrayBuffer());
     await flushBackground();
     try {
@@ -349,12 +367,12 @@ export const createHarness = async (suite: Suite) => {
     known = now;
     return {
       at: clock, drawn: asked * 1000, ...(isReset ? { reset: true } : {}), env,
-      request: { path, method, headers, body: base64(text) }, exchanges,
+      request: { path, method, headers, body: base64(text) }, ...(ask.published === undefined ? {} : { published: ask.published }), exchanges,
       response: { status: response.status, headers: [...response.headers].filter(([name]) => name !== 'content-length'), body: base64(body) },
       changes,
     };
   };
-  return { setup, tables, run, close: () => rmSync(directory, { recursive: true, force: true }) };
+  return { setup, files: stored, tables, run, close: () => rmSync(directory, { recursive: true, force: true }) };
 };
 
 /** The credentials that there are at first. */

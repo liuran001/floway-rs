@@ -909,8 +909,12 @@ dependencies = [
 name = "floway-gateway-agent-setup"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "floway-json",
+ "floway-schema",
  "floway-upstream-shared",
  "serde",
+ "serde_json",
  "thiserror",
  "url",
 ]
@@ -920,9 +924,11 @@ name = "floway-gateway-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "axum",
  "bytes",
  "floway-gateway-catalog",
+ "floway-gateway-contracts",
  "floway-gateway-control-plane",
  "floway-gateway-data-plane",
  "floway-gateway-dial",
@@ -1008,6 +1014,8 @@ dependencies = [
  "axum",
  "bcrypt",
  "floway-gateway-access-control",
+ "floway-gateway-agent-setup",
+ "floway-gateway-catalog",
  "floway-gateway-contracts",
  "floway-gateway-dial",
  "floway-gateway-dump",
@@ -1031,6 +1039,7 @@ dependencies = [
  "serde_json",
  "sha1 0.11.0",
  "tokio",
+ "tracing",
  "url",
 ]
 

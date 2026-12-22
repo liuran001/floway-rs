@@ -175,4 +175,7 @@ environment must drop them, and the binary refuses to start while
 | Attestation statements of passkeys | Signatures of `packed`, `tpm`, `android-key`, `android-safetynet`, `apple` and `fido-u2f` statements are checked. | Read, not checked. | Floway asks for none (`attestationType: 'none'`), and nothing depends on the maker of the authenticator. |
 | `nodeVersion` and `heapUsedBytes` of `/api/system/status` | Node's. | `null`. | There is no Node. |
 | JavaScript's own words for malformed control-plane input | E.g. `Cannot read properties of undefined (reading 'length')` with status 400. | What is missing, with the same status. | Only the wording differs. |
+| Malformed bodies of `/api/setup` | Zod's own error object with every issue, as nothing else in the control plane answers. | `{"error": "<first issue>"}` with the same status, as on every other route. | The dashboard shows a text. |
+| A request-log export that fails midway | Logged, and the download ends as if it were complete. | The connection is broken off. | Nobody takes a part for the whole. |
+| Failures of a setup script in the log | The name and stack of the error. | Which step failed. | Neither may tell the token or the API key. |
 | Control-plane changes that meet each other | Several statements with a check for a conflict in between. | Each request's reads and writes are one step for the database. | The same answers without the races. |
