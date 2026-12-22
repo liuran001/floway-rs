@@ -20,18 +20,18 @@ fn efforts(model: &UpstreamModel) -> Option<&ReasoningEffort> {
     model.generation.as_ref()?.reasoning.as_ref()?.effort.as_ref()
 }
 
-/// `readChatGPTSupportsDisabledReasoning`: whether ChatGPT's catalog says that
-/// a model takes the wire effort of Codex's Persistent. The public list of
-/// efforts leaves presets of clients out.
+/// `readChatGPTSupportsDisabledReasoning`: whether a model takes the wire
+/// effort of Codex's Persistent, if ChatGPT's catalog says so. The public list
+/// of efforts leaves presets of clients out.
 /// <https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37>
-fn chatgpt_supports_disabled_reasoning(kind: &str, model: &UpstreamModel) -> Result<bool> {
+pub fn chatgpt_supports_disabled_reasoning(kind: &str, model: &UpstreamModel) -> Result<Option<bool>> {
     let data = model.upstream_data.as_ref().filter(|_| kind == "chatgpt");
     let Some(flag) = data.and_then(|data| data.get("supportsDisabledReasoning")) else {
-        return Ok(false);
+        return Ok(None);
     };
     let flag = flag.as_bool();
     ensure!(flag.is_some(), "Invalid supportsDisabledReasoning flag");
-    Ok(flag == Some(true))
+    Ok(flag)
 }
 
 /// `modelSupportsNativePersistent`, for an upstream of that kind.
@@ -41,7 +41,7 @@ pub fn supports_native_persistent(kind: &str, model: &UpstreamModel) -> Result<b
     }
     let is_persistent = |effort: &String| effort == CODEX_PERSISTENT_WIRE_EFFORT || effort == "persistent";
     let is_listed = efforts(model).is_some_and(|efforts| efforts.supported.iter().any(is_persistent));
-    Ok(chatgpt_supports_disabled_reasoning(kind, model)? || is_listed)
+    Ok(chatgpt_supports_disabled_reasoning(kind, model)? == Some(true) || is_listed)
 }
 
 fn default_effort(model: &UpstreamModel) -> Option<&str> {

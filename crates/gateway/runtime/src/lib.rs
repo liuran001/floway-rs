@@ -11,7 +11,7 @@ pub mod images;
 pub mod internal_error;
 pub mod short_id;
 
-pub use auth::{ApiKeyCaller, Auth, AuthFailure, AuthFailureReason, AuthMethod, Caller, Credential};
+pub use auth::{ApiKeyCaller, Auth, AuthFailure, AuthFailureReason, AuthMethod, Caller, Credential, query_parameter};
 pub use client_ip::client_ip;
 pub use content_encoding::negotiate_content_encoding;
 pub use encoded_json::encoded_json_response;

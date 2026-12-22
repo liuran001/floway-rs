@@ -241,11 +241,19 @@ impl UpstreamModel {
         self.output_modalities().contains(&Modality::Image)
     }
 
-    /// Conversation takes a chat endpoint and text output: image-only Gemini
-    /// models have the first without the second.
     pub fn supports_text_chat(&self) -> bool {
-        self.supports_text_output() && self.endpoints.has_chat()
+        supports_text_chat(self.kind, self.endpoints, self.generation.as_ref())
     }
+}
+
+/// `modelSupportsTextChat`: conversation takes a chat endpoint and text
+/// output. Image-only Gemini models have the first without the second.
+pub fn supports_text_chat(
+    kind: ModelKind,
+    endpoints: ModelEndpoints,
+    generation: Option<&GenerationModelInfo>,
+) -> bool {
+    endpoints.has_chat() && effective_output_modalities(kind, endpoints, generation).contains(&Modality::Text)
 }
 
 pub fn effective_output_modalities(

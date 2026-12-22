@@ -850,8 +850,10 @@ dependencies = [
 name = "floway-gateway-agent-setup"
 version = "0.1.0"
 dependencies = [
+ "floway-upstream-shared",
  "serde",
  "thiserror",
+ "url",
 ]
 
 [[package]]
@@ -916,7 +918,9 @@ dependencies = [
  "anyhow",
  "async-stream",
  "axum",
+ "brotli",
  "bytes",
+ "floway-gateway-agent-setup",
  "floway-gateway-catalog",
  "floway-gateway-contracts",
  "floway-gateway-dial",
@@ -956,6 +960,7 @@ dependencies = [
  "tower",
  "tracing",
  "url",
+ "zstd",
 ]
 
 [[package]]

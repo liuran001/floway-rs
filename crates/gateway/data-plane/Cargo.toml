@@ -11,6 +11,7 @@ anyhow.workspace = true
 async-stream.workspace = true
 axum = { workspace = true, features = ["ws"] }
 bytes.workspace = true
+floway-gateway-agent-setup.workspace = true
 floway-gateway-catalog.workspace = true
 floway-gateway-contracts.workspace = true
 floway-gateway-dial.workspace = true
@@ -45,6 +46,7 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+brotli.workspace = true
 floway-proxy.workspace = true
 hyper = { workspace = true, features = ["server"] }
 hyper-util = { workspace = true, features = ["service"] }
@@ -53,6 +55,7 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite.workspace = true
 tower.workspace = true
+zstd.workspace = true
 
 [lints]
 workspace = true

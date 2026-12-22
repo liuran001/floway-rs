@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::body::Body;
 use bytes::Bytes;
-use floway_gateway_data_plane::{Environment, data_plane_routes};
+use floway_gateway_data_plane::{CodexCatalogs, Environment, data_plane_routes};
 use floway_gateway_dial::{DialEnvironment, ProxyEntry, Transport};
 use floway_gateway_dump::{DumpBroker, DumpStore, Dumps};
 use floway_gateway_repo::{MigrationSource, Repo, RepoEnv, SqlDatabase, apply_migrations};
@@ -104,7 +104,12 @@ pub struct Script {
 
 /// Whether the request goes to the web, not to an upstream.
 pub fn is_outside(url: &str) -> bool {
-    let hosts = ["https://api.tavily.com/", "https://img.example/", "http://img.example/"];
+    let hosts = [
+        "https://api.tavily.com/",
+        "https://img.example/",
+        "http://img.example/",
+        "https://raw.githubusercontent.com/",
+    ];
     hosts.iter().any(|host| url.starts_with(host))
 }
 
@@ -588,6 +593,7 @@ impl Server {
             external_resources: Arc::new(Outside(script.clone())),
             images: Arc::new(MockImages),
             dumps: dumps.clone(),
+            codex_catalogs: CodexCatalogs::default(),
             runtime_location: "LOCAL".into(),
         }));
         Self {

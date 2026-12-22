@@ -1,17 +1,20 @@
 //! JSON answers in the coding the client prefers. Port of
 //! `encodedJsonResponse` in `gateway/runtime/src/encoded-json-response.ts` with
-//! the encoders of `platforms/node/src/http-content-encoders.ts`.
+//! the encoders of `libs/platform/src/http-content-encoders.ts` and
+//! `platforms/node/src/http-content-encoders.ts`.
 
 use anyhow::Context as _;
 use axum::body::Body;
 use axum::response::Response;
+use floway_platform::gzip::{deflate_bytes, gzip_bytes};
 use http::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, VARY};
 use http::{HeaderMap, HeaderValue, StatusCode};
 
 use crate::content_encoding::negotiate_content_encoding;
 use crate::headers::header_text;
 
-const ENCODINGS: &[&str] = &["zstd", "br"];
+/// Ordered by compression ratio and encode latency on repetitive catalog JSON.
+const ENCODINGS: &[&str] = &["zstd", "br", "gzip", "deflate"];
 
 /// Quality 4 keeps dynamic JSON in the single-digit millisecond range while
 /// staying close to Brotli's best ratio; 11 is for static assets.
@@ -39,17 +42,21 @@ fn append_vary(headers: &mut HeaderMap, token: &str) {
 }
 
 fn encode(json: &[u8], coding: &str) -> std::io::Result<Vec<u8>> {
-    if coding == "zstd" {
-        return zstd::bulk::compress(json, zstd::DEFAULT_COMPRESSION_LEVEL);
+    match coding {
+        "zstd" => zstd::bulk::compress(json, zstd::DEFAULT_COMPRESSION_LEVEL),
+        "gzip" => gzip_bytes(json),
+        "deflate" => deflate_bytes(json),
+        _ => {
+            let params = brotli::enc::BrotliEncoderParams {
+                quality: BROTLI_DYNAMIC_QUALITY,
+                size_hint: json.len(),
+                ..Default::default()
+            };
+            let mut encoded = Vec::with_capacity(json.len() / 4);
+            brotli::BrotliCompress(&mut &json[..], &mut encoded, &params)?;
+            Ok(encoded)
+        }
     }
-    let params = brotli::enc::BrotliEncoderParams {
-        quality: BROTLI_DYNAMIC_QUALITY,
-        size_hint: json.len(),
-        ..Default::default()
-    };
-    let mut encoded = Vec::with_capacity(json.len() / 4);
-    brotli::BrotliCompress(&mut &json[..], &mut encoded, &params)?;
-    Ok(encoded)
 }
 
 /// `json` as an answer with `status` and `headers`, in the coding the
@@ -92,6 +99,7 @@ pub async fn encoded_json_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use floway_platform::gzip::{gunzip_bytes, inflate_bytes};
     use http_body_util::BodyExt as _;
 
     async fn answer(accept: Option<&str>, headers: HeaderMap) -> (HeaderMap, Vec<u8>) {
@@ -127,9 +135,13 @@ mod tests {
         brotli::BrotliDecompress(&mut &br[..], &mut decoded).unwrap();
         assert_eq!(decoded, plain);
 
-        let (headers, gzip) = answer(Some("gzip"), HeaderMap::new()).await;
-        assert!(!headers.contains_key(CONTENT_ENCODING));
-        assert_eq!(gzip, plain);
+        let (headers, gzip) = answer(Some("deflate, x-gzip"), HeaderMap::new()).await;
+        assert_eq!(headers[CONTENT_ENCODING], "gzip");
+        assert_eq!(gunzip_bytes(&gzip).unwrap(), plain);
+
+        let (headers, deflate) = answer(Some("deflate"), HeaderMap::new()).await;
+        assert_eq!(headers[CONTENT_ENCODING], "deflate");
+        assert_eq!(inflate_bytes(&deflate).unwrap(), plain);
     }
 
     #[tokio::test]

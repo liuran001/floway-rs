@@ -4,10 +4,13 @@
 //! here, each calling the next. A client that leaves drops the future or the
 //! stream, and the values that must settle do so when they are dropped.
 
+mod codex;
 pub mod hosts;
+mod models;
 pub mod pipelines;
 mod routes;
 mod shared;
 
+pub use codex::CodexCatalogs;
 pub use pipelines::common::Environment;
 pub use routes::data_plane_routes;

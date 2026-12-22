@@ -11,12 +11,13 @@ import { connected, generation } from './data-plane/chat.mts';
 import { audio, decision, rerank } from './data-plane/dialects.mts';
 import { createHarness, type Suite } from './data-plane/harness.mts';
 import { images } from './data-plane/images.mts';
+import { models } from './data-plane/models.mts';
 import { search } from './data-plane/search.mts';
 import { text } from './data-plane/text.mts';
 import { reseed } from './translate/random.mts';
 import { repoRoot } from './translate/setup.mts';
 
-const SUITES: Record<string, Suite> = { text, search, images, audio, rerank, decision, chat: generation('openaiChatCompletions'), messages: generation('anthropicMessages'), gemini: generation('geminiGenerateContent'), responses: generation('openaiResponses'), websocket: connected() };
+const SUITES: Record<string, Suite> = { text, models, search, images, audio, rerank, decision, chat: generation('openaiChatCompletions'), messages: generation('anthropicMessages'), gemini: generation('geminiGenerateContent'), responses: generation('openaiResponses'), websocket: connected() };
 
 const [name = '', count = '200', seed = '7', file = join(repoRoot, `crates/gateway/data-plane/tests/${name}.generated.json`)] = process.argv.slice(2);
 const suite = SUITES[name];
@@ -31,6 +32,6 @@ for (let at = 0; at < Number(count); at++) {
   statuses[made.response.status] = (statuses[made.response.status] ?? 0) + 1;
 }
 close();
-const json = `{"setup":${JSON.stringify(setup)},\n"cases":[\n${cases.map(made => JSON.stringify(made)).join(',\n')}\n]}\n`;
+const json = `{${suite.digests ? '"digests":true,\n' : ''}"setup":${JSON.stringify(setup)},\n"cases":[\n${cases.map(made => JSON.stringify(made)).join(',\n')}\n]}\n`;
 writeFileSync(file, json);
 console.log(`wrote ${cases.length} requests to ${file} (${json.length} bytes)`, statuses);

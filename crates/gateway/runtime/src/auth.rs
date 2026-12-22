@@ -178,7 +178,8 @@ fn without_bearer(value: &str) -> &str {
     }
 }
 
-fn query_parameter(uri: &Uri, name: &str) -> Option<String> {
+/// The first value a query gives for `name`.
+pub fn query_parameter(uri: &Uri, name: &str) -> Option<String> {
     url::form_urlencoded::parse(uri.query()?.as_bytes())
         .find(|(key, _)| key == name)
         .map(|(_, value)| value.into_owned())

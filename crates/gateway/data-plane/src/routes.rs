@@ -9,8 +9,9 @@ use axum::routing::{MethodFilter, on};
 use floway_protocols::decision::DecisionProtocol;
 use floway_protocols::rerank::RerankProtocol;
 
-use crate::hosts::http::Route;
+use crate::hosts::http::{ListingRoute, Route};
 use crate::hosts::websocket::WebSocketRoute;
+use crate::models::{is_gemini_client, serve_gemini_model_info, serve_models};
 use crate::pipelines::alpha_search::alpha_search;
 use crate::pipelines::audio::openai_audio_transcriptions;
 use crate::pipelines::chat::anthropic_messages::anthropic_messages;
@@ -170,6 +171,32 @@ pub fn data_plane_routes(environment: Arc<Environment>) -> Router {
             decision::render_host_error,
             DecisionProtocol::GeminiDecisions
         ),
+    );
+    let mut list = |paths: &[&str], route: ListingRoute| {
+        for path in paths {
+            let environment = environment.clone();
+            let serve = move |request: Request| route.serve(environment.clone(), request);
+            router = std::mem::take(&mut router).route(path, on(MethodFilter::GET, serve));
+        }
+    };
+    let models = |render_error| ListingRoute {
+        run: |environment, caller, parts| Box::pin(serve_models(environment, caller, parts)),
+        render_error,
+    };
+    list(&["/azure-api.codex/models"], models(|_| render_openai_host_error));
+    list(
+        &["/v1/models", "/models", "/v1beta/models"],
+        models(|headers| match is_gemini_client(headers) {
+            true => render_gemini_host_error,
+            false => render_openai_host_error,
+        }),
+    );
+    list(
+        &["/v1/models/{*action}", "/v1beta/models/{*action}"],
+        ListingRoute {
+            run: |environment, caller, parts| Box::pin(serve_gemini_model_info(environment, caller, parts)),
+            render_error: |_| render_gemini_host_error,
+        },
     );
     for path in responses {
         let environment = environment.clone();

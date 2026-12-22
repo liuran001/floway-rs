@@ -6,7 +6,7 @@ mod compact;
 mod encode;
 mod errors;
 mod hosted;
-mod persistent_effort;
+pub mod persistent_effort;
 mod resource;
 pub mod session;
 mod shape;

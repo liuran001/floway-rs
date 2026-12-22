@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from 'node:zlib';
 
 import { chance, many, oneOf, pick, prose, realize, some, word } from '../translate/random.mts';
 import { repoRoot, ts } from '../translate/setup.mts';
@@ -66,9 +67,15 @@ export interface Suite {
   /** What an operator changes before a request. */
   before?: () => string[];
   /** A request. The body is not yet `realize`d; a string or bytes are sent as they are. */
-  request: () => { path: string; body: unknown; credentials?: [string, string][]; headers?: [string, string][] };
+  request: () => { path: string; body?: unknown; method?: 'GET'; credentials?: [string, string][]; headers?: [string, string][] };
   received?: (response: Received) => void;
   answer: (sent: Sent, body: Any) => Answer;
+  /** What is not as usual about an upstream. */
+  upstream?: (id: string) => object;
+  /** Aliases besides the usual one. */
+  aliases?: () => { name: string; kind: string; [more: string]: unknown }[];
+  /** Texts that are long are shown by their digests. */
+  digests?: boolean;
   /** Requests are messages on WebSockets. */
   isSocket?: boolean;
 }
@@ -119,6 +126,11 @@ const imageProcessor = {
 
 const literal = (value: unknown) => value === null ? 'NULL' : typeof value === 'string' ? `'${value.replaceAll("'", "''")}'` : String(value);
 const base64 = (bytes: Uint8Array | string) => Buffer.from(bytes as Any).toString('base64');
+
+const DECODERS: Record<string, (bytes: Buffer) => Buffer> = { br: brotliDecompressSync, deflate: inflateSync, gzip: gunzipSync, zstd: zstdDecompressSync };
+
+/** The JSON `text` with the digests of its long strings in their place. */
+const digested = (text: string) => text.replace(/"(?:[^"\\]|\\.){1000,}"/g, long => `"${createHash('sha256').update(long).digest('hex')}"`);
 
 /** `text` in pieces that split anywhere, also within a character. */
 export const chunked = (text: string): string[] => {
@@ -196,7 +208,7 @@ export const createHarness = async (suite: Suite) => {
   initBackgroundSchedulerResolver(() => suite.isSocket ? () => {} : trackBackground);
   // `copilot` does nothing that a client asks for.
   installMockUpstreamRegistrations([
-    createMockUpstreamRegistration({ kind: 'custom' }), createMockUpstreamRegistration({ kind: 'copilot', pipelines: {} }),
+    createMockUpstreamRegistration({ kind: 'custom' }), createMockUpstreamRegistration({ kind: 'copilot', pipelines: {} }), createMockUpstreamRegistration({ kind: 'chatgpt', pipelines: {} }),
   ]);
   const app = new Hono().onError((error: Any, c: Any) => internalErrorResponse(error, c));
   mountDataPlane(app);
@@ -218,7 +230,7 @@ export const createHarness = async (suite: Suite) => {
       ...model, upstreamModelId: chance(60) ? model.id : `${model.id}@${id}`, ...vary(model),
     }));
     await repo.upstreams.insert({
-      upstream: upstream(id!, at, kind!),
+      upstream: { ...upstream(id!, at, kind!), ...suite.upstream?.(id!) },
       modelsWrite: { models: models.map(model => ({ source: 'auto', model })), cacheAction: { kind: 'set-fresh', revision: 44, fetchedAt: 1 } },
     });
   }
@@ -227,6 +239,12 @@ export const createHarness = async (suite: Suite) => {
     id: 'a1', name: 'alias', kind: suite.models[0]!.kind, selection: 'first-available', displayName: null, visibleInModelsList: true,
     targets, announcedMetadata: null, sortOrder: 0, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   });
+  for (const [at, alias] of (suite.aliases?.() ?? []).entries()) {
+    await repo.modelAliases.insert({
+      id: `b${at}`, selection: 'first-available', displayName: null, visibleInModelsList: true, announcedMetadata: null, sortOrder: at,
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...alias,
+    });
+  }
   const rows = async (table: string): Promise<Any[]> => (await db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results;
   const setup: string[] = [...TABLES].reverse().map(table => `DELETE FROM ${table}`);
   for (const table of TABLES) {
@@ -240,9 +258,9 @@ export const createHarness = async (suite: Suite) => {
 
   // --- The upstream ---------------------------------------------------------
   let exchanges: { sent: Sent; answer: Answer }[] = [];
-  const answerFetch = async (input: Any, init: Any) => {
+  const answerFetch = async (input: Any, init: Any = {}) => {
     const bytes = isReplayableBody(init.body) ? await readReplayableBody(init.body) : new Uint8Array(await new Response(init.body).arrayBuffer());
-    const sent: Sent = { url: String(input), method: init.method, headers: [...new Headers(init.headers)] as [string, string][], body: new TextDecoder().decode(bytes) };
+    const sent: Sent = { url: String(input), method: init.method ?? 'GET', headers: [...new Headers(init.headers)] as [string, string][], body: new TextDecoder().decode(bytes) };
     let body: unknown;
     try { body = JSON.parse(sent.body); } catch { body = undefined; }
     const answer = suite.answer(sent, body);
@@ -361,8 +379,8 @@ export const createHarness = async (suite: Suite) => {
     const before = chance(12) ? [`INSERT OR REPLACE INTO site_settings (id, updated_at, request_log_enabled, request_log_record_ip) VALUES (1, 'x', ${pick(2)}, ${pick(2)})`] : [];
     before.push(...suite.before?.() ?? []);
     for (const sql of before) await db.exec(sql);
-    const { path, body, credentials: known, headers: more = [] } = suite.request();
-    const text = typeof body === 'string' || body instanceof Uint8Array ? body : realize(body);
+    const { path, body, method = 'POST', credentials: known, headers: more = [] } = suite.request();
+    const text = typeof body === 'string' || body instanceof Uint8Array ? body : body === undefined ? '' : realize(body);
     const own = known ?? credentials();
     const headers = [
       ...own, ...(chance(92) ? [['content-type', chance(90) ? 'application/json' : 'text/plain']] : []).filter(() => !more.some(([name]) => name === 'content-type')), ...CLIENT.filter(([name]) => chance(15) && !more.some(([other]) => other === name)), ...more,
@@ -375,8 +393,9 @@ export const createHarness = async (suite: Suite) => {
       await settled();
       return { at: clock, before, request, exchanges, response: { ...response, body: base64(answer), failed: null }, ...await writtenDown() };
     }
-    const request = { path, method: 'POST', headers, body: base64(text) };
-    const response: Response = await app.request(path, { method: 'POST', headers, body: Buffer.from(text as string) });
+    const request = { path, method, headers, body: base64(text) };
+    const host = headers.find(([name]) => name === 'host')?.[1] ?? 'localhost';
+    const response: Response = await app.request(`http://${host}${path}`, { method, headers, ...method === 'GET' ? {} : { body: Buffer.from(text as string) } });
     const received: Buffer[] = [];
     let failed: string | null = null;
     try {
@@ -388,9 +407,13 @@ export const createHarness = async (suite: Suite) => {
     await flushBackground();
     await new Promise(resolve => setTimeout(resolve, 0));
     await flushBackground();
+    // Every encoder writes bytes of its own.
+    const coding = response.headers.get('content-encoding');
+    const answered = coding === null ? Buffer.concat(received) : DECODERS[coding](Buffer.concat(received));
     return {
       at: clock, before, request, exchanges,
-      response: { status: response.status, headers: [...response.headers], body: base64(Buffer.concat(received)), failed },
+      // How long it is the host adds elsewhere.
+      response: { status: response.status, headers: [...response.headers].filter(([name]) => name !== 'content-length'), body: base64(suite.digests ? digested(answered.toString()) : answered), failed },
       ...await writtenDown(),
     };
   };

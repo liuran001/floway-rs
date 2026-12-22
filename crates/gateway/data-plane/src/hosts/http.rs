@@ -23,6 +23,7 @@ use floway_json::string::trim;
 use floway_protocols::common::HttpRequestBody;
 use floway_protocols::common::media_type::MediaType;
 use futures_util::{FutureExt, Stream, StreamExt};
+use http::request::Parts;
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 
 use super::multipart::{decode_lossy, decode_strict, parse_multipart};
@@ -177,6 +178,36 @@ pub fn unrecorded(rendered: InboundResponse) -> Result<Response> {
     response(status, &rendered.head.headers.to_wire(), Body::from(bytes))
 }
 
+/// `answer`, or how a route says that Floway failed.
+fn answer_or_fail(answer: Result<Response>, render_error: fn(HostError<'_>) -> InboundResponse) -> Response {
+    answer.unwrap_or_else(|error| {
+        tracing::error!("answering a request failed: {error:#}");
+        let rendered = unrecorded(render_error(HostError::Panic(&error)));
+        rendered.expect("errors are rendered without upstream headers")
+    })
+}
+
+/// A route that lists what Floway has. Nobody keeps a record of its requests.
+#[derive(Clone, Copy)]
+pub struct ListingRoute {
+    pub run: fn(Arc<Environment>, ApiKeyCaller, Parts) -> BoxFuture<'static, Result<Response>>,
+    /// How the protocol of a client with these headers says that Floway failed.
+    pub render_error: fn(&HeaderMap) -> fn(HostError<'_>) -> InboundResponse,
+}
+
+impl ListingRoute {
+    pub async fn serve(self, environment: Arc<Environment>, request: Request) -> Response {
+        let (parts, _) = request.into_parts();
+        let render_error = (self.render_error)(&parts.headers);
+        let answered = match environment.auth.data_plane(&parts.headers, &parts.uri).await {
+            Ok(Ok(caller)) => (self.run)(environment, caller, parts).await,
+            Ok(Err(failure)) => unrecorded(render_error(HostError::Unauthorized(&failure))),
+            Err(error) => Err(error),
+        };
+        answer_or_fail(answered, render_error)
+    }
+}
+
 /// The record of a request that is written when the request is over, however
 /// it ends.
 struct Record {
@@ -302,11 +333,7 @@ impl Route {
             Ok(Err(failure)) => unrecorded((self.render_error)(HostError::Unauthorized(&failure))),
             Err(error) => Err(error),
         };
-        answered.unwrap_or_else(|error| {
-            tracing::error!("answering a request failed: {error:#}");
-            let rendered = unrecorded((self.render_error)(HostError::Panic(&error)));
-            rendered.expect("errors are rendered without upstream headers")
-        })
+        answer_or_fail(answered, self.render_error)
     }
 
     async fn answer(self, environment: Arc<Environment>, caller: ApiKeyCaller, request: Request) -> Result<Response> {

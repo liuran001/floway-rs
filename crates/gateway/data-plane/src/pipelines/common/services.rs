@@ -27,6 +27,7 @@ use floway_upstream_shared::record::UpstreamSnapshot;
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
 
+use crate::codex::CodexCatalogs;
 use crate::pipelines::chat::ChatCodecs;
 
 /// What all requests share.
@@ -36,13 +37,14 @@ pub struct Environment {
     pub auth: Auth,
     pub upstreams: UpstreamRegistry,
     pub dial: DialEnvironment,
-    /// Reaches web search backends.
+    /// Reaches web search backends and Codex's releases.
     pub external: Arc<dyn Fetcher>,
     /// Reaches hosts that a request or a model names, and does not follow
     /// redirects.
     pub external_resources: Arc<dyn Fetcher>,
     pub images: Arc<dyn ImageProcessor>,
     pub dumps: Dumps,
+    pub codex_catalogs: CodexCatalogs,
     pub runtime_location: String,
 }
 

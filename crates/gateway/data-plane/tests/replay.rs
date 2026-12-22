@@ -12,6 +12,7 @@ use std::time::Duration;
 use axum::body::Body;
 use floway_gateway_data_plane::pipelines::chat::affinity::{AffinityCodec, Carried};
 use floway_gateway_data_plane::pipelines::chat::sidecar::{SidecarDomain, Sidecars, to_json};
+use floway_platform::gzip::{gunzip_bytes, inflate_bytes};
 use floway_translate::SidecarCodec;
 use futures_util::{SinkExt, StreamExt};
 use rusqlite::types::ValueRef;
@@ -22,6 +23,9 @@ use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Deserialize)]
 struct Vectors {
+    /// Long texts of answers are shown by their digests.
+    #[serde(default)]
+    digests: bool,
     setup: Vec<String>,
     cases: Vec<Case>,
 }
@@ -171,6 +175,42 @@ fn response_id(text: &[u8], quote: usize) -> Option<(usize, usize)> {
         .windows(delimiter.len())
         .position(|part| part == delimiter.as_bytes())?;
     (length == 22).then_some((opening.len(), opening.len() + length))
+}
+
+/// `text`, which is JSON, with the digests of its long strings in their place.
+fn digested(text: &str) -> String {
+    let (mut out, mut from) = (String::new(), 0);
+    let bytes = text.as_bytes();
+    while let Some(start) = bytes[from..].iter().position(|byte| *byte == b'"') {
+        let start = from + start;
+        let mut end = start + 1;
+        while bytes[end] != b'"' {
+            end += if bytes[end] == b'\\' { 2 } else { 1 };
+        }
+        out.push_str(&text[from..start]);
+        let string = &text[start..=end];
+        // As JavaScript counts characters: an escape is one here.
+        if escaped_length(&string[1..string.len() - 1]) >= 1000 {
+            out.push_str(&format!("\"{}\"", floway_platform::sha256_hex(string.as_bytes())));
+        } else {
+            out.push_str(string);
+        }
+        from = end + 1;
+    }
+    out + &text[from..]
+}
+
+/// The characters of the inside of a JSON string, an escape of two being one.
+fn escaped_length(text: &str) -> usize {
+    let mut units = floway_json::string::code_units(text);
+    let mut length = 0;
+    while let Some(unit) = units.next() {
+        if unit == u16::from(b'\\') {
+            units.next();
+        }
+        length += 1;
+    }
+    length
 }
 
 /// Of the API keys of the vectors.
@@ -465,7 +505,7 @@ fn opened(envelope: Value) -> Value {
     let Some(payload) = envelope.get("payload").and_then(Value::as_str) else {
         return envelope;
     };
-    let text = floway_platform::gzip::gunzip_bytes(&unbase64(payload)).unwrap();
+    let text = gunzip_bytes(&unbase64(payload)).unwrap();
     serde_json::from_slice(&text).unwrap()
 }
 
@@ -772,7 +812,31 @@ async fn replay(vectors: &str) {
             failed,
         } = answered;
 
+        // Every encoder writes bytes of its own.
+        let coding = headers.iter().find(|(name, _)| name == "content-encoding");
+        let received = match coding.map(|(_, coding)| coding.as_str()) {
+            None => received,
+            Some("br") => {
+                let mut plain = Vec::new();
+                brotli::BrotliDecompress(&mut &received[..], &mut plain).unwrap();
+                plain
+            }
+            Some("deflate") => inflate_bytes(&received).unwrap(),
+            Some("gzip") => gunzip_bytes(&received).unwrap(),
+            Some("zstd") => zstd::decode_all(&received[..]).unwrap(),
+            Some(coding) => panic!("an answer in {coding}"),
+        };
+        let received = match vectors.digests {
+            true => digested(std::str::from_utf8(&received).unwrap()).into_bytes(),
+            false => received,
+        };
         let text = |bytes: &[u8]| settled(&String::from_utf8_lossy(bytes));
+        let shown = |bytes: &[u8]| match vectors.digests {
+            // A listed model's members come in the order its upstream wrote
+            // them, which says nothing.
+            true => serde_json::from_str(&text(bytes)).unwrap_or_else(|_| json!(text(bytes))),
+            false => json!(text(bytes)),
+        };
         let wire = wire(&server).await;
         let asked = std::mem::take(&mut *server.script.sent.lock().unwrap());
         let mut asked: Vec<_> = asked.iter().map(|sent| settled(&format!("{sent:?}"))).collect();
@@ -804,7 +868,7 @@ async fn replay(vectors: &str) {
         let same = [
             compare("status", &json!(status), &json!(theirs.status), &label),
             compare("headers", &json!(headers), &json!(theirs.headers), &label),
-            compare("body", &json!(text(&received)), &json!(text(&expected)), &label),
+            compare("body", &shown(&received), &shown(&expected), &label),
             compare("failure", &json!(failed), &json!(theirs.failed), &label),
             compare("sent", &json!(asked), &json!(sent), &label),
             compare("sent to the web", &json!(outside), &json!(outside_sent), &label),
@@ -829,6 +893,11 @@ async fn replay(vectors: &str) {
 #[tokio::test]
 async fn embeddings_and_completions_are_served_alike() {
     replay(include_str!("text.generated.json")).await;
+}
+
+#[tokio::test]
+async fn models_are_listed_alike() {
+    replay(include_str!("models.generated.json")).await;
 }
 
 #[tokio::test]
