@@ -1,3 +1,17 @@
+diff --git a/web/app/src/components/backup-restore/file.ts b/web/app/src/components/backup-restore/file.ts
+index d729081..33c0dc0 100644
+--- a/web/app/src/components/backup-restore/file.ts
++++ b/web/app/src/components/backup-restore/file.ts
+@@ -28,7 +28,8 @@ const backupFileSchema = z.object({
+     performance: z.array(z.unknown()).exactOptional(),
+     performanceIncluded: z.boolean(),
+     searchConfig: z.unknown(),
+-    siteSettings: z.object({ siteName: z.string().nullable() }).strict(),
++    // The server checks what else belongs to them.
++    siteSettings: z.looseObject({ siteName: z.string().nullable() }),
+     clientSettings: z.array(z.unknown()),
+   }).strict().superRefine((data, ctx) => {
+     if (data.performanceIncluded !== (data.performance !== undefined)) {
 diff --git a/web/app/src/components/overview/system-status-card.tsx b/web/app/src/components/overview/system-status-card.tsx
 index 64e6438..8de31fb 100644
 --- a/web/app/src/components/overview/system-status-card.tsx

@@ -165,7 +165,8 @@ const openTab = async (browser, baseUrl, token) => {
     if (method === 'Network.requestWillBeSent') {
       const url = params.request.url;
       if (url.startsWith(baseUrl) && !url.includes('/assets/')) page.asked.set(params.requestId, `${params.request.method} ${url.slice(baseUrl.length)}`);
-      page.open.add(params.requestId);
+      // A worker's own script never reports that it is loaded.
+      if (!/\.worker-/.test(url)) page.open.set(params.requestId, url);
     } else if (method === 'Network.responseReceived') {
       const asked = page.asked.get(params.requestId);
       if (asked) page.answers.push(`${asked} ${params.response.status}`);
@@ -180,7 +181,7 @@ const openTab = async (browser, baseUrl, token) => {
       page.errors.push(params.entry.text);
     }
   });
-  const fresh = () => { page = { at: Date.now(), asked: new Map(), answers: [], errors: [], open: new Set() }; };
+  const fresh = () => { page = { at: Date.now(), asked: new Map(), answers: [], errors: [], open: new Map() }; };
   fresh();
   for (const domain of ['Page', 'Network', 'Runtime', 'Log']) await send(`${domain}.enable`);
   // Fonts from elsewhere say nothing about the servers.
@@ -197,20 +198,24 @@ const openTab = async (browser, baseUrl, token) => {
       if (now !== text) [text, since] = [now, Date.now()];
       if (Date.now() - since > IDLE_MS && Date.now() - page.at > IDLE_MS && page.open.size === 0) return;
     }
-    page.errors.push(`not at rest after 20 seconds: ${[...page.open].map(id => page.asked.get(id)).join(', ')}`);
+    page.errors.push(`not at rest after 20 seconds: ${[...page.open.values()].join(', ') || 'nothing is loading'}; the page last changed ${Date.now() - since} ms ago, the last event came ${Date.now() - page.at} ms ago`);
   };
   const look = async () => {
       await settle();
+      const toasts = await evaluate("[...document.querySelectorAll('.fui-Toaster')].flatMap(toaster => toaster.innerText.split('\\n').map(line => line.trim()))");
       return {
         at: await evaluate('location.pathname + location.search'),
         title: await evaluate('document.title'),
         lines: ((await evaluate('document.body.innerText')) ?? '').split('\n').map(line => line.trim()).filter(Boolean)
+          // Messages that go away by themselves.
+          .filter(line => !toasts.includes(line))
           // What the process says of itself, with its value in the next line.
           .filter((line, at, lines) => !['Uptime', 'Process memory', '运行时长', '进程内存'].some(name => name === line || name === lines[at - 1])),
         // Values and names a reader sees without their being text.
         controls: await evaluate(`[...document.querySelectorAll('input, textarea, select, [aria-label], [role=img], [aria-checked]')].map(e => [e.tagName, e.getAttribute('aria-label'), e.getAttribute('aria-checked'), e.type === 'checkbox' ? e.checked : e.value, e.disabled].join('|'))`),
-        // How often is up to the timing of the browser.
-        answers: [...new Set(page.answers)].toSorted(),
+        // How often is up to the timing of the browser, and so is whether
+        // a new upstream has its models by the time the page asks.
+        answers: [...new Set(page.answers)].filter(answer => !answer.endsWith('/list-models 200')).toSorted(),
         errors: page.errors,
       };
   };
@@ -218,7 +223,7 @@ const openTab = async (browser, baseUrl, token) => {
   const locate = name => `(() => {
     const plain = text => text?.replace(/\\s+/g, ' ').trim();
     const named = e => [e.getAttribute('aria-label'), ...(e.getAttribute('aria-labelledby') ?? '').split(' ').map(id => id && document.getElementById(id)?.innerText), ...[...e.labels ?? []].map(label => label.innerText), e.placeholder, e.innerText].map(plain);
-    const dialog = [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].at(-1) ?? document;
+    const dialog = [...document.querySelectorAll('[role=dialog], [role=alertdialog], .fui-PopoverSurface')].at(-1) ?? document;
     const found = [...dialog.querySelectorAll('button, a, input, textarea, [role=button], [role=option], [role=menuitem], [role=tab], [role=switch], [role=radio]')].filter(e => !e.disabled && (e.type === 'file' || e.checkVisibility()));
     return found.find(e => named(e).includes(${JSON.stringify(name)}));
   })()`;
@@ -237,6 +242,7 @@ const openTab = async (browser, baseUrl, token) => {
       await on(name, 'function() { this.focus(); this.select?.(); }');
       await send('Input.insertText', { text });
     },
+    reload: async () => { await send('Page.reload'); },
     attach: async file => {
       const { result } = await send('Runtime.evaluate', { expression: "document.querySelector('input[type=file]')" });
       await send('DOM.setFileInputFiles', { files: [file], objectId: result.objectId });
@@ -274,15 +280,22 @@ const JOURNEYS = ids => [
   ['chat in the playground', 'administrator', '/dashboard/playground', ['fill', 'Write a message', 'Hello there'], ['click', 'Send']],
   ['create an API key', 'administrator', KEYS, ['click', 'New API key'], ['fill', 'Name', 'By hand'], ['click', 'Create and return']],
   ['disable an API key', 'administrator', KEYS, ['click', 'Enable second']],
-  ['create an upstream', 'administrator', `${UPSTREAMS}/new/custom`, ['fill', 'Upstream name', 'By hand'], ['fill', 'Base URL', mock.url], ['fill', 'API key', 'sk-hand'], ['click', 'Save changes']],
+  ['create an upstream', 'administrator', `${UPSTREAMS}/new/custom`, ['fill', 'Upstream name', 'By hand'], ['fill', 'Base URL', mock.url], ['fill', 'API key', 'sk-hand'], ['click', 'Save changes'], ['reload']],
   ['change an upstream', 'administrator', `${UPSTREAMS}/${ids.upstream}`, ['fill', 'Upstream name', 'Renamed'], ['fill', 'Model name prefix', 'mock/'], ['click', 'Save changes'], ['click', 'Refresh models']],
   ['copy an upstream', 'administrator', `${UPSTREAMS}/${ids.upstream}/copy`, ['click', 'Save changes']],
   ['create a user', 'administrator', USERS, ['click', 'New user'], ['fill', 'Username', 'carol'], ['fill', 'Initial password', 'pw'], ['click', 'New user']],
   ['delete a user', 'administrator', USERS, ['click', 'Delete user bob'], ['click', 'Delete user']],
   ['create a proxy', 'administrator', PROXIES, ['click', 'New proxy'], ['fill', 'Name', 'By hand'], ['fill', 'Host', 'other.example'], ['click', 'Save proxy']],
   ['delete a proxy', 'administrator', PROXIES, ['click', 'Delete proxy Plain'], ['click', 'Delete']],
+  ['create an alias', 'administrator', '/dashboard/providers/model-aliases', ['click', 'New alias'], ['fill', 'Alias ID', 'by-hand'], ['fill', 'Target model ID', 'mock-model'], ['click', 'Save']],
+  ['delete an alias', 'administrator', '/dashboard/providers/model-aliases', ['click', 'Delete alias smart'], ['click', 'Delete']],
+  ['name the site', 'administrator', '/dashboard/admin/site-settings', ['fill', 'Site name', 'Our gateway'], ['fill', 'Site announcement', '**Hello** all'], ['click', 'Save'], ['reload']],
+  ['set up request logs', 'administrator', '/dashboard/admin/site-settings', ['fill', 'Automatic retention (days)', '60'], ['click', 'Record client IP'], ['click', 'Save request log settings'], ['reload']],
+  ['read the announcement', 'alice', '/dashboard'],
+  ['delete a rule', 'administrator', '/dashboard/admin/permissions', ['click', 'Delete rule'], ['click', 'Delete rule']],
+  ['save preferences', 'alice', '/dashboard/settings', ['click', 'UI text editor'], ['click', 'Password']],
   ['filter the requests', 'administrator', '/dashboard/monitor/requests', ['click', 'Failures only'], ['click', 'Only me']],
-  ['restore a backup', 'administrator', '/dashboard/admin/backup-restore', ['click', 'Export backup'], ['attach', ids.backup]],
+  ['restore a backup', 'administrator', '/dashboard/admin/backup-restore', ['click', 'Export backup'], ['attach', ids.backup], ['click', 'Replace existing data'], ['click', 'Import backup'], ['click', 'Import backup']],
   ['sign in', 'nobody', '/', ['fill', 'Password', ADMIN_KEY], ['click', 'Sign in']],
 ];
 
@@ -295,6 +308,8 @@ const settled = (page, port) => JSON.parse(JSON.stringify(page)
   .replace(/(api\/setup\/)[\w-]{43}/g, '$1TOKEN')
   .replace(/\b(just now|now|\d+ ?(seconds?|minutes?|sec\.?|min\.?|[smh]) ago|in \d+ (seconds?|minutes?))\b/gi, 'AGO')
   .replace(/\b\d+(\.\d+)? (B|kB|KB|MB|byte)\b/g, 'SIZE')
+  // The chat of the first action, among the recent requests.
+  .replace(/(1\.2K \/ 56\t)\d+ms/g, '$1TIME')
   .replace(/([?&](start|end|start_ms|end_ms|from|to)=)[^&" ]+/g, '$1AT'));
 
 const differences = (left, right) => {
