@@ -3,6 +3,7 @@
 // port. A step names `<domain>.<method>` on SqlRepo; `args` are JSON values
 // passed positionally; `at` moves the frozen clock (epoch ms) before the call.
 
+import { expiryScenarios } from './repo-expiry-scenarios.mts';
 import { monitoringScenarios } from './repo-monitoring-scenarios.mts';
 
 export interface Step {
@@ -905,4 +906,5 @@ export const scenarios: Scenario[] = [
     ],
   },
   ...monitoringScenarios,
+  ...expiryScenarios,
 ];

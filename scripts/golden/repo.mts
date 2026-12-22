@@ -155,6 +155,9 @@ type Any = Record<string, any>;
 const special: Record<string, (db: SqlDb, repo: Any, ...args: any[]) => Promise<unknown>> = {
   // Changes the database behind the repository's back.
   $sql: (db, _repo, sql: string) => db.exec(sql),
+  // A query's rows, each as a list of SQL-independent JSON values.
+  $rows: async (db, _repo, sql: string) =>
+    (await db.prepare(sql).all<Record<string, unknown>>()).results.map(row => Object.values(row)),
   // `upstreams.replace` from the row as stored now: `patch` edits the new
   // record, `previousPatch` the one the caller believes is current.
   $replaceUpstream: async (_db, repo, id: string, patch: Any, { previousPatch, ...rest }: Any = {}) => {

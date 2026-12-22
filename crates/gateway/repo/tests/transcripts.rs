@@ -209,5 +209,5 @@ fn rust_repo_replays_typescript_transcripts() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(transcripts.len(), 47);
+    assert_eq!(transcripts.len(), 56);
 }

@@ -82685,6 +82685,6159 @@
      ]
     ]
    }
+  },
+  {
+   "name": "responses snapshots: storing and visibility",
+   "setup": [
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('k1', 1, 'k1', 'sk-k1', '2026', '0101010101010101010101010101010101010101010101010101010101010101', NULL)",
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('k2', 1, 'k2', 'sk-k2', '2026', '0202020202020202020202020202020202020202020202020202020202020202', NULL)"
+   ],
+   "steps": [
+    {
+     "call": "openaiResponsesSnapshots.findOldestRefreshedAt",
+     "args": [
+      "k1"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "s1",
+       "apiKeyId": "k1",
+       "itemIds": [
+        "s1-a",
+        "s1-b"
+       ],
+       "refreshedAt": 1767323045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.lookup",
+     "args": [
+      "k1",
+      "s1",
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "s1",
+      "apiKeyId": "k1",
+      "itemIds": [
+       "s1-a",
+       "s1-b"
+      ],
+      "refreshedAt": 1767312000000
+     }
+    },
+    {
+     "call": "openaiResponsesSnapshots.lookup",
+     "args": [
+      "k1",
+      "s1",
+      1767312000000
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "s1",
+      "apiKeyId": "k1",
+      "itemIds": [
+       "s1-a",
+       "s1-b"
+      ],
+      "refreshedAt": 1767312000000
+     }
+    },
+    {
+     "call": "openaiResponsesSnapshots.lookup",
+     "args": [
+      "k1",
+      "s1",
+      1767312000001
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.lookup",
+     "args": [
+      "k2",
+      "s1",
+      0
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.lookup",
+     "args": [
+      "k1",
+      "none",
+      0
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "s1",
+       "apiKeyId": "k1",
+       "itemIds": [
+        "same-day"
+       ],
+       "refreshedAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "s1",
+       "apiKeyId": "k1",
+       "itemIds": [
+        "earlier"
+       ],
+       "refreshedAt": 1767236645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.lookup",
+     "args": [
+      "k1",
+      "s1",
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "s1",
+      "apiKeyId": "k1",
+      "itemIds": [
+       "s1-a",
+       "s1-b"
+      ],
+      "refreshedAt": 1767312000000
+     }
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "s1",
+       "apiKeyId": "k1",
+       "itemIds": [
+        "later \"quoted\"",
+        "é😀"
+       ],
+       "refreshedAt": 1767409445678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.lookup",
+     "args": [
+      "k1",
+      "s1",
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "s1",
+      "apiKeyId": "k1",
+      "itemIds": [
+       "later \"quoted\"",
+       "é😀"
+      ],
+      "refreshedAt": 1767398400000
+     }
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "s1",
+       "apiKeyId": "k2",
+       "itemIds": [],
+       "refreshedAt": 1767323045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.lookup",
+     "args": [
+      "k2",
+      "s1",
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "s1",
+      "apiKeyId": "k2",
+      "itemIds": [],
+      "refreshedAt": 1767312000000
+     }
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "s0",
+       "apiKeyId": "k1",
+       "itemIds": [
+        "s0-a",
+        "s0-b"
+       ],
+       "refreshedAt": 86400000
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.findOldestRefreshedAt",
+     "args": [
+      "k1"
+     ],
+     "at": 1767323045678,
+     "result": 86400000
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "zero",
+       "apiKeyId": "k2",
+       "itemIds": [
+        "zero-a",
+        "zero-b"
+       ],
+       "refreshedAt": 0
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "s2",
+       "apiKeyId": "k2",
+       "itemIds": [
+        "s2-a",
+        "s2-b"
+       ],
+       "refreshedAt": 86399999
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "s3",
+       "apiKeyId": "k2",
+       "itemIds": [
+        "s3-a",
+        "s3-b"
+       ],
+       "refreshedAt": 86400000
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "bad",
+       "apiKeyId": "k1",
+       "itemIds": [
+        "bad-a",
+        "bad-b"
+       ],
+       "refreshedAt": -1
+      }
+     ],
+     "at": 1767323045678,
+     "error": "OpenAI Responses refresh timestamp must be a non-negative safe integer"
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "max",
+       "apiKeyId": "k2",
+       "itemIds": [
+        "max-a",
+        "max-b"
+       ],
+       "refreshedAt": 9007199254740991
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT api_key_id, id, refreshed_at FROM responses_snapshots ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "k1",
+       "s0",
+       86400000
+      ],
+      [
+       "k1",
+       "s1",
+       1767398400000
+      ],
+      [
+       "k2",
+       "max",
+       9007199222400000
+      ],
+      [
+       "k2",
+       "s1",
+       1767312000000
+      ],
+      [
+       "k2",
+       "s2",
+       0
+      ],
+      [
+       "k2",
+       "s3",
+       86400000
+      ],
+      [
+       "k2",
+       "zero",
+       0
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "responses",
+       "k1",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k2",
+       0,
+       0,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "UPDATE responses_snapshots SET item_ids_json = '[1' WHERE id = 's0'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT api_key_id, id, refreshed_at FROM responses_snapshots ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": []
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "api_keys": [
+     [
+      "'k1'",
+      "1",
+      "'k1'",
+      "'sk-k1'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'0101010101010101010101010101010101010101010101010101010101010101'"
+     ],
+     [
+      "'k2'",
+      "1",
+      "'k2'",
+      "'sk-k2'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'0202020202020202020202020202020202020202020202020202020202020202'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "expiration_sweeps": [
+     [
+      "'responses'",
+      "'k1'",
+      "0",
+      "0",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'k2'",
+      "0",
+      "0",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "responses snapshots: expiry follows the effective retention",
+   "setup": [
+    "INSERT INTO users (id, username, created_at) VALUES (2, 'u2', '2026'), (3, 'u3', '2026')",
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('own', 2, 'own', 'sk-own', '2026', '0101010101010101010101010101010101010101010101010101010101010101', NULL)",
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('user', 2, 'user', 'sk-user', '2026', '0202020202020202020202020202020202020202020202020202020202020202', NULL)",
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('global', 3, 'global', 'sk-global', '2026', '0303030303030303030303030303030303030303030303030303030303030303', NULL)",
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('none', 2, 'none', 'sk-none', '2026', '0404040404040404040404040404040404040404040404040404040404040404', NULL)",
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('gone', 2, 'gone', 'sk-gone', '2026', '0505050505050505050505050505050505050505050505050505050505050505', '2026-01-01')",
+    "INSERT INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES ('key', 'own', '{\"openaiResponsesRetentionSeconds\":86400}', '2026')",
+    "INSERT INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES ('key', 'none', '{\"openaiResponsesRetentionSeconds\":0}', '2026')",
+    "INSERT INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES ('user', '2', '{\"openaiResponsesRetentionSeconds\":172800}', '2026')",
+    "INSERT INTO client_settings (scope, scope_id, settings_json, updated_at) VALUES ('global', 'global', '{\"openaiResponsesRetentionSeconds\":259200}', '2026')"
+   ],
+   "steps": [
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d0",
+       "apiKeyId": "own",
+       "itemIds": [
+        "d0-a",
+        "d0-b"
+       ],
+       "refreshedAt": 1767323045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d1",
+       "apiKeyId": "own",
+       "itemIds": [
+        "d1-a",
+        "d1-b"
+       ],
+       "refreshedAt": 1767236645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d2",
+       "apiKeyId": "own",
+       "itemIds": [
+        "d2-a",
+        "d2-b"
+       ],
+       "refreshedAt": 1767150245678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d3",
+       "apiKeyId": "own",
+       "itemIds": [
+        "d3-a",
+        "d3-b"
+       ],
+       "refreshedAt": 1767063845678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d4",
+       "apiKeyId": "own",
+       "itemIds": [
+        "d4-a",
+        "d4-b"
+       ],
+       "refreshedAt": 1766977445678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d5",
+       "apiKeyId": "own",
+       "itemIds": [
+        "d5-a",
+        "d5-b"
+       ],
+       "refreshedAt": 1766891045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d6",
+       "apiKeyId": "own",
+       "itemIds": [
+        "d6-a",
+        "d6-b"
+       ],
+       "refreshedAt": 1766804645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d0",
+       "apiKeyId": "user",
+       "itemIds": [
+        "d0-a",
+        "d0-b"
+       ],
+       "refreshedAt": 1767323045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d1",
+       "apiKeyId": "user",
+       "itemIds": [
+        "d1-a",
+        "d1-b"
+       ],
+       "refreshedAt": 1767236645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d2",
+       "apiKeyId": "user",
+       "itemIds": [
+        "d2-a",
+        "d2-b"
+       ],
+       "refreshedAt": 1767150245678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d3",
+       "apiKeyId": "user",
+       "itemIds": [
+        "d3-a",
+        "d3-b"
+       ],
+       "refreshedAt": 1767063845678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d4",
+       "apiKeyId": "user",
+       "itemIds": [
+        "d4-a",
+        "d4-b"
+       ],
+       "refreshedAt": 1766977445678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d5",
+       "apiKeyId": "user",
+       "itemIds": [
+        "d5-a",
+        "d5-b"
+       ],
+       "refreshedAt": 1766891045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d6",
+       "apiKeyId": "user",
+       "itemIds": [
+        "d6-a",
+        "d6-b"
+       ],
+       "refreshedAt": 1766804645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d0",
+       "apiKeyId": "global",
+       "itemIds": [
+        "d0-a",
+        "d0-b"
+       ],
+       "refreshedAt": 1767323045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d1",
+       "apiKeyId": "global",
+       "itemIds": [
+        "d1-a",
+        "d1-b"
+       ],
+       "refreshedAt": 1767236645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d2",
+       "apiKeyId": "global",
+       "itemIds": [
+        "d2-a",
+        "d2-b"
+       ],
+       "refreshedAt": 1767150245678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d3",
+       "apiKeyId": "global",
+       "itemIds": [
+        "d3-a",
+        "d3-b"
+       ],
+       "refreshedAt": 1767063845678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d4",
+       "apiKeyId": "global",
+       "itemIds": [
+        "d4-a",
+        "d4-b"
+       ],
+       "refreshedAt": 1766977445678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d5",
+       "apiKeyId": "global",
+       "itemIds": [
+        "d5-a",
+        "d5-b"
+       ],
+       "refreshedAt": 1766891045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d6",
+       "apiKeyId": "global",
+       "itemIds": [
+        "d6-a",
+        "d6-b"
+       ],
+       "refreshedAt": 1766804645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d0",
+       "apiKeyId": "none",
+       "itemIds": [
+        "d0-a",
+        "d0-b"
+       ],
+       "refreshedAt": 1767323045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d1",
+       "apiKeyId": "none",
+       "itemIds": [
+        "d1-a",
+        "d1-b"
+       ],
+       "refreshedAt": 1767236645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d2",
+       "apiKeyId": "none",
+       "itemIds": [
+        "d2-a",
+        "d2-b"
+       ],
+       "refreshedAt": 1767150245678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d3",
+       "apiKeyId": "none",
+       "itemIds": [
+        "d3-a",
+        "d3-b"
+       ],
+       "refreshedAt": 1767063845678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d4",
+       "apiKeyId": "none",
+       "itemIds": [
+        "d4-a",
+        "d4-b"
+       ],
+       "refreshedAt": 1766977445678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d5",
+       "apiKeyId": "none",
+       "itemIds": [
+        "d5-a",
+        "d5-b"
+       ],
+       "refreshedAt": 1766891045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d6",
+       "apiKeyId": "none",
+       "itemIds": [
+        "d6-a",
+        "d6-b"
+       ],
+       "refreshedAt": 1766804645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d0",
+       "apiKeyId": "gone",
+       "itemIds": [
+        "d0-a",
+        "d0-b"
+       ],
+       "refreshedAt": 1767323045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d1",
+       "apiKeyId": "gone",
+       "itemIds": [
+        "d1-a",
+        "d1-b"
+       ],
+       "refreshedAt": 1767236645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d2",
+       "apiKeyId": "gone",
+       "itemIds": [
+        "d2-a",
+        "d2-b"
+       ],
+       "refreshedAt": 1767150245678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d3",
+       "apiKeyId": "gone",
+       "itemIds": [
+        "d3-a",
+        "d3-b"
+       ],
+       "refreshedAt": 1767063845678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d4",
+       "apiKeyId": "gone",
+       "itemIds": [
+        "d4-a",
+        "d4-b"
+       ],
+       "refreshedAt": 1766977445678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d5",
+       "apiKeyId": "gone",
+       "itemIds": [
+        "d5-a",
+        "d5-b"
+       ],
+       "refreshedAt": 1766891045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d6",
+       "apiKeyId": "gone",
+       "itemIds": [
+        "d6-a",
+        "d6-b"
+       ],
+       "refreshedAt": 1766804645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d0",
+       "apiKeyId": "ghost",
+       "itemIds": [
+        "d0-a",
+        "d0-b"
+       ],
+       "refreshedAt": 1767323045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d1",
+       "apiKeyId": "ghost",
+       "itemIds": [
+        "d1-a",
+        "d1-b"
+       ],
+       "refreshedAt": 1767236645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d2",
+       "apiKeyId": "ghost",
+       "itemIds": [
+        "d2-a",
+        "d2-b"
+       ],
+       "refreshedAt": 1767150245678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d3",
+       "apiKeyId": "ghost",
+       "itemIds": [
+        "d3-a",
+        "d3-b"
+       ],
+       "refreshedAt": 1767063845678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d4",
+       "apiKeyId": "ghost",
+       "itemIds": [
+        "d4-a",
+        "d4-b"
+       ],
+       "refreshedAt": 1766977445678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d5",
+       "apiKeyId": "ghost",
+       "itemIds": [
+        "d5-a",
+        "d5-b"
+       ],
+       "refreshedAt": 1766891045678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.insert",
+     "args": [
+      {
+       "id": "d6",
+       "apiKeyId": "ghost",
+       "itemIds": [
+        "d6-a",
+        "d6-b"
+       ],
+       "refreshedAt": 1766804645678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "responses",
+       "ghost",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "global",
+       1767139200001,
+       6,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "gone",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "none",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "own",
+       1766966400001,
+       6,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "user",
+       1767052800001,
+       6,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "own",
+      1766966400000,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 0
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "own",
+      1766966400001,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 1
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "own",
+      1767323045678,
+      2
+     ],
+     "at": 1767323045678,
+     "result": 2
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT api_key_id, id, refreshed_at FROM responses_snapshots ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "ghost",
+       "d0",
+       1767312000000
+      ],
+      [
+       "ghost",
+       "d1",
+       1767225600000
+      ],
+      [
+       "ghost",
+       "d2",
+       1767139200000
+      ],
+      [
+       "ghost",
+       "d3",
+       1767052800000
+      ],
+      [
+       "ghost",
+       "d4",
+       1766966400000
+      ],
+      [
+       "ghost",
+       "d5",
+       1766880000000
+      ],
+      [
+       "ghost",
+       "d6",
+       1766793600000
+      ],
+      [
+       "global",
+       "d0",
+       1767312000000
+      ],
+      [
+       "global",
+       "d1",
+       1767225600000
+      ],
+      [
+       "global",
+       "d2",
+       1767139200000
+      ],
+      [
+       "global",
+       "d3",
+       1767052800000
+      ],
+      [
+       "global",
+       "d4",
+       1766966400000
+      ],
+      [
+       "global",
+       "d5",
+       1766880000000
+      ],
+      [
+       "global",
+       "d6",
+       1766793600000
+      ],
+      [
+       "gone",
+       "d0",
+       1767312000000
+      ],
+      [
+       "gone",
+       "d1",
+       1767225600000
+      ],
+      [
+       "gone",
+       "d2",
+       1767139200000
+      ],
+      [
+       "gone",
+       "d3",
+       1767052800000
+      ],
+      [
+       "gone",
+       "d4",
+       1766966400000
+      ],
+      [
+       "gone",
+       "d5",
+       1766880000000
+      ],
+      [
+       "gone",
+       "d6",
+       1766793600000
+      ],
+      [
+       "none",
+       "d0",
+       1767312000000
+      ],
+      [
+       "none",
+       "d1",
+       1767225600000
+      ],
+      [
+       "none",
+       "d2",
+       1767139200000
+      ],
+      [
+       "none",
+       "d3",
+       1767052800000
+      ],
+      [
+       "none",
+       "d4",
+       1766966400000
+      ],
+      [
+       "none",
+       "d5",
+       1766880000000
+      ],
+      [
+       "none",
+       "d6",
+       1766793600000
+      ],
+      [
+       "own",
+       "d0",
+       1767312000000
+      ],
+      [
+       "own",
+       "d1",
+       1767225600000
+      ],
+      [
+       "own",
+       "d2",
+       1767139200000
+      ],
+      [
+       "own",
+       "d3",
+       1767052800000
+      ],
+      [
+       "user",
+       "d0",
+       1767312000000
+      ],
+      [
+       "user",
+       "d1",
+       1767225600000
+      ],
+      [
+       "user",
+       "d2",
+       1767139200000
+      ],
+      [
+       "user",
+       "d3",
+       1767052800000
+      ],
+      [
+       "user",
+       "d4",
+       1766966400000
+      ],
+      [
+       "user",
+       "d5",
+       1766880000000
+      ],
+      [
+       "user",
+       "d6",
+       1766793600000
+      ]
+     ]
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "own",
+      1767323045678,
+      0
+     ],
+     "at": 1767323045678,
+     "result": 0
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "own",
+      1767323045678,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 2
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "user",
+      1767323045678,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 4
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "global",
+      1767323045678,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 3
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "none",
+      1767323045678,
+      3
+     ],
+     "at": 1767323045678,
+     "result": 3
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "gone",
+      1767323045678,
+      3
+     ],
+     "at": 1767323045678,
+     "result": 3
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "ghost",
+      1767323045678,
+      3
+     ],
+     "at": 1767323045678,
+     "result": 3
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT api_key_id, id, refreshed_at FROM responses_snapshots ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "ghost",
+       "d0",
+       1767312000000
+      ],
+      [
+       "ghost",
+       "d1",
+       1767225600000
+      ],
+      [
+       "ghost",
+       "d2",
+       1767139200000
+      ],
+      [
+       "ghost",
+       "d3",
+       1767052800000
+      ],
+      [
+       "global",
+       "d0",
+       1767312000000
+      ],
+      [
+       "global",
+       "d1",
+       1767225600000
+      ],
+      [
+       "global",
+       "d2",
+       1767139200000
+      ],
+      [
+       "global",
+       "d3",
+       1767052800000
+      ],
+      [
+       "gone",
+       "d0",
+       1767312000000
+      ],
+      [
+       "gone",
+       "d1",
+       1767225600000
+      ],
+      [
+       "gone",
+       "d2",
+       1767139200000
+      ],
+      [
+       "gone",
+       "d3",
+       1767052800000
+      ],
+      [
+       "none",
+       "d0",
+       1767312000000
+      ],
+      [
+       "none",
+       "d1",
+       1767225600000
+      ],
+      [
+       "none",
+       "d2",
+       1767139200000
+      ],
+      [
+       "none",
+       "d3",
+       1767052800000
+      ],
+      [
+       "own",
+       "d0",
+       1767312000000
+      ],
+      [
+       "own",
+       "d1",
+       1767225600000
+      ],
+      [
+       "user",
+       "d0",
+       1767312000000
+      ],
+      [
+       "user",
+       "d1",
+       1767225600000
+      ],
+      [
+       "user",
+       "d2",
+       1767139200000
+      ]
+     ]
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "ghost",
+      1767323045678,
+      4
+     ],
+     "at": 1767323045678,
+     "result": 4
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "ghost",
+      1767323045678,
+      4
+     ],
+     "at": 1767323045678,
+     "result": 0
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM client_settings WHERE scope = 'key'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "none",
+      1767323045678,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 1
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT api_key_id, id, refreshed_at FROM responses_snapshots ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "global",
+       "d0",
+       1767312000000
+      ],
+      [
+       "global",
+       "d1",
+       1767225600000
+      ],
+      [
+       "global",
+       "d2",
+       1767139200000
+      ],
+      [
+       "global",
+       "d3",
+       1767052800000
+      ],
+      [
+       "gone",
+       "d0",
+       1767312000000
+      ],
+      [
+       "gone",
+       "d1",
+       1767225600000
+      ],
+      [
+       "gone",
+       "d2",
+       1767139200000
+      ],
+      [
+       "gone",
+       "d3",
+       1767052800000
+      ],
+      [
+       "none",
+       "d0",
+       1767312000000
+      ],
+      [
+       "none",
+       "d1",
+       1767225600000
+      ],
+      [
+       "none",
+       "d2",
+       1767139200000
+      ],
+      [
+       "own",
+       "d0",
+       1767312000000
+      ],
+      [
+       "own",
+       "d1",
+       1767225600000
+      ],
+      [
+       "user",
+       "d0",
+       1767312000000
+      ],
+      [
+       "user",
+       "d1",
+       1767225600000
+      ],
+      [
+       "user",
+       "d2",
+       1767139200000
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM client_settings"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "openaiResponsesSnapshots.deleteExpiredBatch",
+     "args": [
+      "global",
+      1767323045678,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 4
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "api_keys": [
+     [
+      "'global'",
+      "3",
+      "'global'",
+      "'sk-global'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'0303030303030303030303030303030303030303030303030303030303030303'"
+     ],
+     [
+      "'gone'",
+      "2",
+      "'gone'",
+      "'sk-gone'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "'2026-01-01'",
+      "NULL",
+      "'0505050505050505050505050505050505050505050505050505050505050505'"
+     ],
+     [
+      "'none'",
+      "2",
+      "'none'",
+      "'sk-none'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'0404040404040404040404040404040404040404040404040404040404040404'"
+     ],
+     [
+      "'own'",
+      "2",
+      "'own'",
+      "'sk-own'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'0101010101010101010101010101010101010101010101010101010101010101'"
+     ],
+     [
+      "'user'",
+      "2",
+      "'user'",
+      "'sk-user'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'0202020202020202020202020202020202020202020202020202020202020202'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "expiration_sweeps": [
+     [
+      "'responses'",
+      "'ghost'",
+      "0",
+      "0",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'global'",
+      "0",
+      "7",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'gone'",
+      "0",
+      "2",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'none'",
+      "0",
+      "3",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'own'",
+      "0",
+      "9",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'user'",
+      "0",
+      "8",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "responses_snapshots": [
+     [
+      "'d0'",
+      "'gone'",
+      "'[\"d0-a\",\"d0-b\"]'",
+      "1767312000000"
+     ],
+     [
+      "'d0'",
+      "'none'",
+      "'[\"d0-a\",\"d0-b\"]'",
+      "1767312000000"
+     ],
+     [
+      "'d0'",
+      "'own'",
+      "'[\"d0-a\",\"d0-b\"]'",
+      "1767312000000"
+     ],
+     [
+      "'d0'",
+      "'user'",
+      "'[\"d0-a\",\"d0-b\"]'",
+      "1767312000000"
+     ],
+     [
+      "'d1'",
+      "'gone'",
+      "'[\"d1-a\",\"d1-b\"]'",
+      "1767225600000"
+     ],
+     [
+      "'d1'",
+      "'none'",
+      "'[\"d1-a\",\"d1-b\"]'",
+      "1767225600000"
+     ],
+     [
+      "'d1'",
+      "'own'",
+      "'[\"d1-a\",\"d1-b\"]'",
+      "1767225600000"
+     ],
+     [
+      "'d1'",
+      "'user'",
+      "'[\"d1-a\",\"d1-b\"]'",
+      "1767225600000"
+     ],
+     [
+      "'d2'",
+      "'gone'",
+      "'[\"d2-a\",\"d2-b\"]'",
+      "1767139200000"
+     ],
+     [
+      "'d2'",
+      "'none'",
+      "'[\"d2-a\",\"d2-b\"]'",
+      "1767139200000"
+     ],
+     [
+      "'d2'",
+      "'user'",
+      "'[\"d2-a\",\"d2-b\"]'",
+      "1767139200000"
+     ],
+     [
+      "'d3'",
+      "'gone'",
+      "'[\"d3-a\",\"d3-b\"]'",
+      "1767052800000"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "2",
+      "'u2'",
+      "NULL",
+      "0",
+      "'2026'",
+      "NULL",
+      "0",
+      "1"
+     ],
+     [
+      "3",
+      "'u3'",
+      "NULL",
+      "0",
+      "'2026'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "upstream responses state: prefixes, ancestors and expiry",
+   "setup": [],
+   "steps": [
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "a"
+      ],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "a",
+       "responseId": "resp-a",
+       "parentPrefixHash": null,
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "b",
+       "responseId": "resp-b",
+       "parentPrefixHash": "a",
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "c",
+       "responseId": "resp-c",
+       "parentPrefixHash": "b",
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "d",
+       "responseId": "resp-d",
+       "parentPrefixHash": "c",
+       "expiresAt": 1767323045683
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u2",
+       "apiKeyId": "k1",
+       "prefixHash": "a",
+       "responseId": "resp-a",
+       "parentPrefixHash": null,
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k2",
+       "prefixHash": "b",
+       "responseId": "resp-b",
+       "parentPrefixHash": "a",
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "x",
+       "c",
+       "b",
+       "a"
+      ],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": {
+      "prefixHash": "c",
+      "responseId": "resp-c",
+      "expiresAt": 1767323046678
+     }
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "a",
+       "b",
+       "c"
+      ],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": {
+      "prefixHash": "a",
+      "responseId": "resp-a",
+      "expiresAt": 1767323046678
+     }
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "d",
+       "a"
+      ],
+      1767323045682
+     ],
+     "at": 1767323045678,
+     "result": {
+      "prefixHash": "d",
+      "responseId": "resp-d",
+      "expiresAt": 1767323045683
+     }
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "d",
+       "a"
+      ],
+      1767323045683
+     ],
+     "at": 1767323045678,
+     "result": {
+      "prefixHash": "a",
+      "responseId": "resp-a",
+      "expiresAt": 1767323046678
+     }
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "a"
+      ],
+      1767323046678
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u2",
+      "k1",
+      [
+       "c"
+      ],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k2",
+      [
+       "c"
+      ],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "c",
+       "responseId": "earlier",
+       "parentPrefixHash": null,
+       "expiresAt": 1767323046677
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "c"
+      ],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": {
+      "prefixHash": "c",
+      "responseId": "resp-c",
+      "expiresAt": 1767323046678
+     }
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "c",
+       "responseId": "same",
+       "parentPrefixHash": null,
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "c"
+      ],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": {
+      "prefixHash": "c",
+      "responseId": "same",
+      "expiresAt": 1767323046678
+     }
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT upstream_id, api_key_id, prefix_hash, parent_prefix_hash FROM upstream_responses_state ORDER BY 1, 2, 3"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "u1",
+       "k1",
+       "a",
+       null
+      ],
+      [
+       "u1",
+       "k1",
+       "b",
+       "a"
+      ],
+      [
+       "u1",
+       "k1",
+       "c",
+       null
+      ],
+      [
+       "u1",
+       "k1",
+       "d",
+       "c"
+      ],
+      [
+       "u1",
+       "k2",
+       "b",
+       "a"
+      ],
+      [
+       "u2",
+       "k1",
+       "a",
+       null
+      ]
+     ]
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "c",
+       "responseId": "later",
+       "parentPrefixHash": "b",
+       "expiresAt": 1767323047678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.lookupLongestPrefix",
+     "args": [
+      "u1",
+      "k1",
+      [
+       "c"
+      ],
+      1767323045678
+     ],
+     "at": 1767323045678,
+     "result": {
+      "prefixHash": "c",
+      "responseId": "later",
+      "expiresAt": 1767323047678
+     }
+    },
+    {
+     "call": "upstreamResponsesState.deleteAncestors",
+     "args": [
+      "u1",
+      "k1",
+      "none"
+     ],
+     "at": 1767323045678,
+     "result": 0
+    },
+    {
+     "call": "upstreamResponsesState.deleteAncestors",
+     "args": [
+      "u1",
+      "k2",
+      "b"
+     ],
+     "at": 1767323045678,
+     "result": 1
+    },
+    {
+     "call": "upstreamResponsesState.deleteAncestors",
+     "args": [
+      "u1",
+      "k1",
+      "c"
+     ],
+     "at": 1767323045678,
+     "result": 3
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT upstream_id, api_key_id, prefix_hash, parent_prefix_hash FROM upstream_responses_state ORDER BY 1, 2, 3"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "u1",
+       "k1",
+       "d",
+       "c"
+      ],
+      [
+       "u2",
+       "k1",
+       "a",
+       null
+      ]
+     ]
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "w1",
+       "responseId": "resp-w1",
+       "parentPrefixHash": "w2",
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k2",
+       "prefixHash": "w2",
+       "responseId": "resp-w2",
+       "parentPrefixHash": "w3",
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u2",
+       "apiKeyId": "k1",
+       "prefixHash": "w2",
+       "responseId": "resp-w2",
+       "parentPrefixHash": "w4",
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "w3",
+       "responseId": "resp-w3",
+       "parentPrefixHash": null,
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "w4",
+       "responseId": "resp-w4",
+       "parentPrefixHash": null,
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.deleteAncestors",
+     "args": [
+      "u1",
+      "k1",
+      "w1"
+     ],
+     "at": 1767323045678,
+     "result": 1
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT upstream_id, api_key_id, prefix_hash, parent_prefix_hash FROM upstream_responses_state ORDER BY 1, 2, 3"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "u1",
+       "k1",
+       "d",
+       "c"
+      ],
+      [
+       "u1",
+       "k1",
+       "w3",
+       null
+      ],
+      [
+       "u1",
+       "k1",
+       "w4",
+       null
+      ],
+      [
+       "u1",
+       "k2",
+       "w2",
+       "w3"
+      ],
+      [
+       "u2",
+       "k1",
+       "a",
+       null
+      ],
+      [
+       "u2",
+       "k1",
+       "w2",
+       "w4"
+      ]
+     ]
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "p",
+       "responseId": "resp-p",
+       "parentPrefixHash": "q",
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "q",
+       "responseId": "resp-q",
+       "parentPrefixHash": "p",
+       "expiresAt": 1767323046678
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.deleteAncestors",
+     "args": [
+      "u1",
+      "k1",
+      "p"
+     ],
+     "at": 1767323045678,
+     "result": 2
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "INSERT INTO upstream_responses_state\n          WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1004)\n          SELECT 'u1', 'k1', 'n' || i, 'r', 'n' || (i + 1), 1 FROM n"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.deleteAncestors",
+     "args": [
+      "u1",
+      "k1",
+      "n0"
+     ],
+     "at": 1767323045678,
+     "result": 1001
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT upstream_id, api_key_id, prefix_hash, parent_prefix_hash FROM upstream_responses_state ORDER BY 1, 2, 3"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "u1",
+       "k1",
+       "d",
+       "c"
+      ],
+      [
+       "u1",
+       "k1",
+       "n1001",
+       "n1002"
+      ],
+      [
+       "u1",
+       "k1",
+       "n1002",
+       "n1003"
+      ],
+      [
+       "u1",
+       "k1",
+       "n1003",
+       "n1004"
+      ],
+      [
+       "u1",
+       "k1",
+       "n1004",
+       "n1005"
+      ],
+      [
+       "u1",
+       "k1",
+       "w3",
+       null
+      ],
+      [
+       "u1",
+       "k1",
+       "w4",
+       null
+      ],
+      [
+       "u1",
+       "k2",
+       "w2",
+       "w3"
+      ],
+      [
+       "u2",
+       "k1",
+       "a",
+       null
+      ],
+      [
+       "u2",
+       "k1",
+       "w2",
+       "w4"
+      ]
+     ]
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "e1",
+       "responseId": "resp-e1",
+       "parentPrefixHash": null,
+       "expiresAt": 10
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "e2",
+       "responseId": "resp-e2",
+       "parentPrefixHash": null,
+       "expiresAt": 20
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.upsert",
+     "args": [
+      {
+       "upstreamId": "u1",
+       "apiKeyId": "k1",
+       "prefixHash": "e3",
+       "responseId": "resp-e3",
+       "parentPrefixHash": null,
+       "expiresAt": 5
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "upstreamResponsesState.deleteExpiredBatch",
+     "args": [
+      0,
+      10
+     ],
+     "at": 1767323045678,
+     "result": 0
+    },
+    {
+     "call": "upstreamResponsesState.deleteExpiredBatch",
+     "args": [
+      20,
+      5
+     ],
+     "at": 1767323045678,
+     "result": 5
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT upstream_id, api_key_id, prefix_hash, parent_prefix_hash FROM upstream_responses_state ORDER BY 1, 2, 3"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "u1",
+       "k1",
+       "d",
+       "c"
+      ],
+      [
+       "u1",
+       "k1",
+       "e1",
+       null
+      ],
+      [
+       "u1",
+       "k1",
+       "e2",
+       null
+      ],
+      [
+       "u1",
+       "k1",
+       "w3",
+       null
+      ],
+      [
+       "u1",
+       "k1",
+       "w4",
+       null
+      ],
+      [
+       "u1",
+       "k2",
+       "w2",
+       "w3"
+      ],
+      [
+       "u2",
+       "k1",
+       "a",
+       null
+      ],
+      [
+       "u2",
+       "k1",
+       "w2",
+       "w4"
+      ]
+     ]
+    },
+    {
+     "call": "upstreamResponsesState.deleteExpiredBatch",
+     "args": [
+      20,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 2
+    },
+    {
+     "call": "upstreamResponsesState.deleteExpiredBatch",
+     "args": [
+      20,
+      100
+     ],
+     "at": 1767323045678,
+     "result": 0
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "upstream_responses_state": [
+     [
+      "'u1'",
+      "'k1'",
+      "'d'",
+      "'resp-d'",
+      "'c'",
+      "1767323045683"
+     ],
+     [
+      "'u1'",
+      "'k1'",
+      "'w3'",
+      "'resp-w3'",
+      "NULL",
+      "1767323046678"
+     ],
+     [
+      "'u1'",
+      "'k1'",
+      "'w4'",
+      "'resp-w4'",
+      "NULL",
+      "1767323046678"
+     ],
+     [
+      "'u1'",
+      "'k2'",
+      "'w2'",
+      "'resp-w2'",
+      "'w3'",
+      "1767323046678"
+     ],
+     [
+      "'u2'",
+      "'k1'",
+      "'a'",
+      "'resp-a'",
+      "NULL",
+      "1767323046678"
+     ],
+     [
+      "'u2'",
+      "'k1'",
+      "'w2'",
+      "'resp-w2'",
+      "'w4'",
+      "1767323046678"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "spilled files: collection claims",
+   "setup": [
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after, claim_token, claimed_at) VALUES ('owned', 'responses-item', '[\"k1\",\"i\"]', 'owned', null, NULL, NULL)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after, claim_token, claimed_at) VALUES ('due-b', 'responses-item', '[\"k1\",\"i\"]', 'staged', 50, NULL, NULL)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after, claim_token, claimed_at) VALUES ('due-a', 'responses-item', '[\"k1\",\"i\"]', 'retired', 50, NULL, NULL)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after, claim_token, claimed_at) VALUES ('due-0', 'responses-item', '[\"k1\",\"i\"]', 'retired', 40, NULL, NULL)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after, claim_token, claimed_at) VALUES ('later', 'responses-item', '[\"k1\",\"i\"]', 'staged', 101, NULL, NULL)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after, claim_token, claimed_at) VALUES ('exact', 'responses-item', '[\"k1\",\"i\"]', 'staged', 100, NULL, NULL)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after, claim_token, claimed_at) VALUES ('held', 'responses-item', '[\"k1\",\"i\"]', 'retired', 10, 'other', 60)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after, claim_token, claimed_at) VALUES ('stale', 'responses-item', '[\"k1\",\"i\"]', 'retired', 45, 'old', 59)"
+   ],
+   "steps": [
+    {
+     "call": "spilledFiles.claimCollectible",
+     "args": [
+      "t0",
+      39,
+      0,
+      10
+     ],
+     "at": 1767323045678,
+     "result": []
+    },
+    {
+     "call": "spilledFiles.claimCollectible",
+     "args": [
+      "t1",
+      100,
+      60,
+      3
+     ],
+     "at": 1767323045678,
+     "result": [
+      "due-0",
+      "due-a",
+      "stale"
+     ]
+    },
+    {
+     "call": "spilledFiles.claimCollectible",
+     "args": [
+      "t1",
+      100,
+      60,
+      1
+     ],
+     "at": 1767323045678,
+     "result": [
+      "due-0",
+      "due-a",
+      "due-b",
+      "stale"
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT file_key, claim_token, claimed_at FROM spilled_files ORDER BY 1"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "due-0",
+       "t1",
+       100
+      ],
+      [
+       "due-a",
+       "t1",
+       100
+      ],
+      [
+       "due-b",
+       "t1",
+       100
+      ],
+      [
+       "exact",
+       null,
+       null
+      ],
+      [
+       "held",
+       "other",
+       60
+      ],
+      [
+       "later",
+       null,
+       null
+      ],
+      [
+       "owned",
+       null,
+       null
+      ],
+      [
+       "stale",
+       "t1",
+       100
+      ]
+     ]
+    },
+    {
+     "call": "spilledFiles.claimCollectible",
+     "args": [
+      "t1b",
+      100,
+      60,
+      10
+     ],
+     "at": 1767323045678,
+     "result": [
+      "exact"
+     ]
+    },
+    {
+     "call": "spilledFiles.acknowledge",
+     "args": [
+      "t1"
+     ],
+     "at": 1767323045678,
+     "result": 4
+    },
+    {
+     "call": "spilledFiles.acknowledge",
+     "args": [
+      "t1"
+     ],
+     "at": 1767323045678,
+     "result": 0
+    },
+    {
+     "call": "spilledFiles.claimCollectible",
+     "args": [
+      "t2",
+      200,
+      200,
+      10
+     ],
+     "at": 1767323045678,
+     "result": [
+      "exact",
+      "held",
+      "later"
+     ]
+    },
+    {
+     "call": "spilledFiles.acknowledge",
+     "args": [
+      "none"
+     ],
+     "at": 1767323045678,
+     "result": 0
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "spilled_files": [
+     [
+      "'exact'",
+      "'responses-item'",
+      "'[\"k1\",\"i\"]'",
+      "'staged'",
+      "100",
+      "'t2'",
+      "200"
+     ],
+     [
+      "'held'",
+      "'responses-item'",
+      "'[\"k1\",\"i\"]'",
+      "'retired'",
+      "10",
+      "'t2'",
+      "200"
+     ],
+     [
+      "'later'",
+      "'responses-item'",
+      "'[\"k1\",\"i\"]'",
+      "'staged'",
+      "101",
+      "'t2'",
+      "200"
+     ],
+     [
+      "'owned'",
+      "'responses-item'",
+      "'[\"k1\",\"i\"]'",
+      "'owned'",
+      "NULL",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "expiration sweeps: scheduling, claims and completion",
+   "setup": [],
+   "steps": [
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t",
+      1767323045678,
+      0
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "responses",
+      "k2",
+      20
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "dumps",
+      "k2",
+      20
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "dumps",
+      "k1",
+      20
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "responses",
+      "k3",
+      10
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "responses",
+      "k3",
+      30
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "responses",
+      "k2",
+      19
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "responses",
+      "k2",
+      20
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       20,
+       0,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k2",
+       20,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k2",
+       19,
+       2,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k3",
+       10,
+       1,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t1",
+      9,
+      0
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t1",
+      10,
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "k3",
+      "revision": 1
+     }
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t2",
+      100,
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "k2",
+      "revision": 2
+     }
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t3",
+      100,
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "dumps",
+      "keyId": "k1",
+      "revision": 0
+     }
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t4",
+      100,
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "dumps",
+      "keyId": "k2",
+      "revision": 0
+     }
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t5",
+      100,
+      0
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t5",
+      200,
+      10
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t5",
+      200,
+      11
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "k3",
+      "revision": 1
+     }
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t6",
+      200,
+      100
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t6",
+      201,
+      101
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "k2",
+      "revision": 2
+     }
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       20,
+       0,
+       "t3",
+       100
+      ],
+      [
+       "dumps",
+       "k2",
+       20,
+       0,
+       "t4",
+       100
+      ],
+      [
+       "responses",
+       "k2",
+       19,
+       2,
+       "t6",
+       201
+      ],
+      [
+       "responses",
+       "k3",
+       10,
+       1,
+       "t5",
+       200
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "t1",
+      0,
+      {
+       "kind": "drained",
+       "nextDueAt": 500
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "t5",
+      1,
+      {
+       "kind": "drained",
+       "nextDueAt": 500
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "u1",
+      1000,
+      1001
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "k2",
+      "revision": 2
+     }
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "dumps",
+      "k1",
+      300
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "u1",
+      99,
+      {
+       "kind": "drained",
+       "nextDueAt": 250
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       20,
+       1,
+       "t3",
+       100
+      ],
+      [
+       "dumps",
+       "k2",
+       20,
+       0,
+       "t4",
+       100
+      ],
+      [
+       "responses",
+       "k2",
+       19,
+       2,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k3",
+       500,
+       1,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "u2",
+      2000,
+      2001
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "k2",
+      "revision": 2
+     }
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "u2",
+      99,
+      {
+       "kind": "drained",
+       "nextDueAt": 5
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       20,
+       1,
+       "t3",
+       100
+      ],
+      [
+       "dumps",
+       "k2",
+       20,
+       0,
+       "t4",
+       100
+      ],
+      [
+       "responses",
+       "k2",
+       5,
+       2,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k3",
+       500,
+       1,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "u3",
+      2000,
+      2001
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "k2",
+      "revision": 2
+     }
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "u3",
+      99,
+      {
+       "kind": "partial",
+       "retryAt": 9000
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       20,
+       1,
+       "t3",
+       100
+      ],
+      [
+       "dumps",
+       "k2",
+       20,
+       0,
+       "t4",
+       100
+      ],
+      [
+       "responses",
+       "k2",
+       9000,
+       2,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k3",
+       500,
+       1,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "v1",
+      9000,
+      9001
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "dumps",
+      "keyId": "k1",
+      "revision": 1
+     }
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "v1",
+      99,
+      {
+       "kind": "drained",
+       "nextDueAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       20,
+       1,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k2",
+       20,
+       0,
+       "t4",
+       100
+      ],
+      [
+       "responses",
+       "k2",
+       9000,
+       2,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k3",
+       500,
+       1,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "v1",
+      9000,
+      9001
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "dumps",
+      "keyId": "k1",
+      "revision": 1
+     }
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "v1",
+      3,
+      {
+       "kind": "drained",
+       "nextDueAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "v2",
+      9000,
+      9001
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "dumps",
+      "keyId": "k1",
+      "revision": 1
+     }
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "v2",
+      1,
+      {
+       "kind": "drained",
+       "nextDueAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "v2",
+      2,
+      {
+       "kind": "drained",
+       "nextDueAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "v2",
+      0,
+      {
+       "kind": "drained",
+       "nextDueAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k2",
+       20,
+       0,
+       "t4",
+       100
+      ],
+      [
+       "responses",
+       "k2",
+       9000,
+       2,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k3",
+       500,
+       1,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM expiration_sweeps"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "dumps",
+      "m2",
+      5
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "responses",
+      "m1",
+      5
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "dumps",
+      "m1",
+      5
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "w1",
+      9000,
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "dumps",
+      "keyId": "m1",
+      "revision": 0
+     }
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "w2",
+      9000,
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "m1",
+      "revision": 0
+     }
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "w3",
+      9000,
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "dumps",
+      "keyId": "m2",
+      "revision": 0
+     }
+    },
+    {
+     "call": "expirationSweeps.schedule",
+     "args": [
+      "dumps",
+      "m2",
+      5
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "w3",
+      0,
+      {
+       "kind": "drained",
+       "nextDueAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "m1",
+       5,
+       0,
+       "w1",
+       9000
+      ],
+      [
+       "dumps",
+       "m2",
+       5,
+       1,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "m1",
+       5,
+       0,
+       "w2",
+       9000
+      ]
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "expiration_sweeps": [
+     [
+      "'dumps'",
+      "'m1'",
+      "5",
+      "0",
+      "'w1'",
+      "9000"
+     ],
+     [
+      "'dumps'",
+      "'m2'",
+      "5",
+      "1",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'m1'",
+      "5",
+      "0",
+      "'w2'",
+      "9000"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "expiration sweeps: a sweep with rows left cannot drain",
+   "setup": [
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('k1', 1, 'k1', 'sk-k1', '2026', '0101010101010101010101010101010101010101010101010101010101010101', NULL)",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s1', 'k1', '[]', 0)"
+   ],
+   "steps": [
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "responses",
+       "k1",
+       0,
+       0,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.claim",
+     "args": [
+      "t",
+      1767323045678,
+      0
+     ],
+     "at": 1767323045678,
+     "result": {
+      "domain": "responses",
+      "keyId": "k1",
+      "revision": 0
+     }
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "t",
+      0,
+      {
+       "kind": "drained",
+       "nextDueAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "error": "expiration sweep cannot be removed while stored rows remain"
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "responses",
+       "k1",
+       0,
+       0,
+       "t",
+       1767323045678
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.complete",
+     "args": [
+      "t",
+      1,
+      {
+       "kind": "drained",
+       "nextDueAt": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "responses",
+       "k1",
+       0,
+       0,
+       null,
+       null
+      ]
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "api_keys": [
+     [
+      "'k1'",
+      "1",
+      "'k1'",
+      "'sk-k1'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'0101010101010101010101010101010101010101010101010101010101010101'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "expiration_sweeps": [
+     [
+      "'responses'",
+      "'k1'",
+      "0",
+      "0",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "responses_snapshots": [
+     [
+      "'s1'",
+      "'k1'",
+      "'[]'",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "expiration sweeps: backfilling rows older than tracking",
+   "setup": [
+    "INSERT INTO api_keys (id, user_id, name, key, created_at, server_secret, deleted_at) VALUES ('k1', 1, 'k1', 'sk-k1', '2026', '0101010101010101010101010101010101010101010101010101010101010101', NULL)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after) VALUES ('f1', 'dump-request', json_array('k1', 'r1'), 'staged', 1)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after) VALUES ('f2', 'dump-response', json_array('k1', 'r1'), 'staged', 1)",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after) VALUES ('f3', 'dump-response-upstream', json_array('k1', 'r1'), 'staged', 1)",
+    "INSERT INTO dump_records (key_id, id, created_at, meta_json, request_headers_json, request_body_descriptor, response_body_descriptor, response_upstream_body_descriptor)\n     VALUES ('k1', 'r1', 1, '{}', '{}', '{\"key\":\"f1\",\"type\":\"bytes\"}', '{\"key\":\"f2\",\"type\":\"capture\"}', '{\"key\":\"f3\",\"type\":\"events\"}')",
+    "INSERT INTO dump_records (key_id, id, created_at, meta_json, request_headers_json)\n     VALUES ('k2', 'r2', 1, '{}', '{}')",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after) VALUES ('f4', 'dump-response', json_array('k1', 'r3'), 'staged', 1)",
+    "INSERT INTO dump_records (key_id, id, created_at, meta_json, request_headers_json, response_body_descriptor)\n     VALUES ('k1', 'r3', 1, '{}', '{}', '{\"key\":\"f4\",\"type\":\"events\"}')",
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after) VALUES ('f5', 'dump-request', json_array('k3', 'r4'), 'staged', 1)",
+    "INSERT INTO dump_records (key_id, id, created_at, meta_json, request_headers_json, request_body_descriptor)\n     VALUES ('k3', 'r4', 1, '{}', '{}', '{\"key\":\"f5\",\"type\":\"bytes\"}')",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s1', 'k1', '[]', 0)",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s2', 'k2', '[]', 0)",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s3', 'k1', '[]', 0)",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s4', 'k2', '[]', 0)",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s5', 'k1', '[]', 0)",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s6', 'k9', '[]', 0)",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s7', 'k9', '[]', 0)",
+    "DELETE FROM spilled_files WHERE file_key <> 'f4'",
+    "UPDATE spilled_files SET owner_key = 'kept'",
+    "UPDATE expiration_sweeps SET due_at = 77 WHERE key_id = 'k1'",
+    "UPDATE expiration_sweeps SET claim_token = 'c', claimed_at = 1 WHERE key_id = 'k9'",
+    "UPDATE expiration_sweeps SET due_at = 0, revision = 5 WHERE key_id = 'k2'"
+   ],
+   "steps": [
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      0
+     ],
+     "at": 1767323045678,
+     "error": "Retention cleanup backfill limit must be positive: 0"
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      -1
+     ],
+     "at": 1767323045678,
+     "error": "Retention cleanup backfill limit must be positive: -1"
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       0,
+       0
+      ],
+      [
+       "responses_items",
+       0,
+       0
+      ],
+      [
+       "responses_snapshots",
+       0,
+       0
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      5
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       1,
+       0
+      ],
+      [
+       "responses_items",
+       0,
+       1
+      ],
+      [
+       "responses_snapshots",
+       4,
+       0
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k3",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k9",
+       0,
+       0,
+       "c",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files ORDER BY file_key"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "f1",
+       "dump-request",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f2",
+       "dump-response",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f3",
+       "dump-response-upstream",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f4",
+       "dump-response",
+       "kept",
+       "owned",
+       null
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM spilled_files WHERE file_key = 'f1'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      1
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       2,
+       0
+      ],
+      [
+       "responses_items",
+       0,
+       1
+      ],
+      [
+       "responses_snapshots",
+       4,
+       0
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k3",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k9",
+       0,
+       0,
+       "c",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files ORDER BY file_key"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "f2",
+       "dump-response",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f3",
+       "dump-response-upstream",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f4",
+       "dump-response",
+       "kept",
+       "owned",
+       null
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM spilled_files WHERE file_key = 'f1'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      2
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       3,
+       0
+      ],
+      [
+       "responses_items",
+       0,
+       1
+      ],
+      [
+       "responses_snapshots",
+       5,
+       0
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k3",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k9",
+       0,
+       0,
+       "c",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files ORDER BY file_key"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "f2",
+       "dump-response",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f3",
+       "dump-response-upstream",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f4",
+       "dump-response",
+       "kept",
+       "owned",
+       null
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM spilled_files WHERE file_key = 'f1'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      4
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       4,
+       1
+      ],
+      [
+       "responses_items",
+       0,
+       1
+      ],
+      [
+       "responses_snapshots",
+       7,
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k3",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k9",
+       0,
+       1,
+       "c",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files ORDER BY file_key"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "f2",
+       "dump-response",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f3",
+       "dump-response-upstream",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f4",
+       "dump-response",
+       "kept",
+       "owned",
+       null
+      ],
+      [
+       "f5",
+       "dump-request",
+       "[\"k3\",\"r4\"]",
+       "owned",
+       null
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM spilled_files WHERE file_key = 'f1'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      100
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       4,
+       1
+      ],
+      [
+       "responses_items",
+       0,
+       1
+      ],
+      [
+       "responses_snapshots",
+       7,
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k3",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k9",
+       0,
+       1,
+       "c",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files ORDER BY file_key"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "f2",
+       "dump-response",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f3",
+       "dump-response-upstream",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f4",
+       "dump-response",
+       "kept",
+       "owned",
+       null
+      ],
+      [
+       "f5",
+       "dump-request",
+       "[\"k3\",\"r4\"]",
+       "owned",
+       null
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM spilled_files WHERE file_key = 'f1'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      100
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       4,
+       1
+      ],
+      [
+       "responses_items",
+       0,
+       1
+      ],
+      [
+       "responses_snapshots",
+       7,
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "dumps",
+       "k3",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k1",
+       0,
+       1,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k2",
+       0,
+       5,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k9",
+       0,
+       1,
+       "c",
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files ORDER BY file_key"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "f2",
+       "dump-response",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f3",
+       "dump-response-upstream",
+       "[\"k1\",\"r1\"]",
+       "owned",
+       null
+      ],
+      [
+       "f4",
+       "dump-response",
+       "kept",
+       "owned",
+       null
+      ],
+      [
+       "f5",
+       "dump-request",
+       "[\"k3\",\"r4\"]",
+       "owned",
+       null
+      ]
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM spilled_files WHERE file_key = 'f1'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "INSERT INTO cleanup_backfills (source) VALUES ('strange')"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      10
+     ],
+     "at": 1767323045678,
+     "error": "Unknown retention cleanup backfill source: strange"
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "api_keys": [
+     [
+      "'k1'",
+      "1",
+      "'k1'",
+      "'sk-k1'",
+      "1",
+      "'2026'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "'0101010101010101010101010101010101010101010101010101010101010101'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "4",
+      "1"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "1"
+     ],
+     [
+      "'responses_snapshots'",
+      "7",
+      "1"
+     ],
+     [
+      "'strange'",
+      "0",
+      "0"
+     ]
+    ],
+    "dump_records": [
+     [
+      "'k1'",
+      "'r1'",
+      "1",
+      "NULL",
+      "'{}'",
+      "'{}'",
+      "NULL",
+      "'{\"key\":\"f1\",\"type\":\"bytes\"}'",
+      "'{\"key\":\"f2\",\"type\":\"capture\"}'",
+      "'{\"key\":\"f3\",\"type\":\"events\"}'"
+     ],
+     [
+      "'k1'",
+      "'r3'",
+      "1",
+      "NULL",
+      "'{}'",
+      "'{}'",
+      "NULL",
+      "NULL",
+      "'{\"key\":\"f4\",\"type\":\"events\"}'",
+      "NULL"
+     ],
+     [
+      "'k2'",
+      "'r2'",
+      "1",
+      "NULL",
+      "'{}'",
+      "'{}'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'k3'",
+      "'r4'",
+      "1",
+      "NULL",
+      "'{}'",
+      "'{}'",
+      "NULL",
+      "'{\"key\":\"f5\",\"type\":\"bytes\"}'",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "expiration_sweeps": [
+     [
+      "'dumps'",
+      "'k1'",
+      "0",
+      "1",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'dumps'",
+      "'k2'",
+      "0",
+      "5",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'dumps'",
+      "'k3'",
+      "0",
+      "0",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'k1'",
+      "0",
+      "1",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'k2'",
+      "0",
+      "5",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'k9'",
+      "0",
+      "1",
+      "'c'",
+      "1"
+     ]
+    ],
+    "responses_snapshots": [
+     [
+      "'s1'",
+      "'k1'",
+      "'[]'",
+      "0"
+     ],
+     [
+      "'s2'",
+      "'k2'",
+      "'[]'",
+      "0"
+     ],
+     [
+      "'s3'",
+      "'k1'",
+      "'[]'",
+      "0"
+     ],
+     [
+      "'s4'",
+      "'k2'",
+      "'[]'",
+      "0"
+     ],
+     [
+      "'s5'",
+      "'k1'",
+      "'[]'",
+      "0"
+     ],
+     [
+      "'s6'",
+      "'k9'",
+      "'[]'",
+      "0"
+     ],
+     [
+      "'s7'",
+      "'k9'",
+      "'[]'",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "spilled_files": [
+     [
+      "'f2'",
+      "'dump-response'",
+      "'[\"k1\",\"r1\"]'",
+      "'owned'",
+      "NULL",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'f3'",
+      "'dump-response-upstream'",
+      "'[\"k1\",\"r1\"]'",
+      "'owned'",
+      "NULL",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'f4'",
+      "'dump-response'",
+      "'kept'",
+      "'owned'",
+      "NULL",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'f5'",
+      "'dump-request'",
+      "'[\"k3\",\"r4\"]'",
+      "'owned'",
+      "NULL",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "expiration sweeps: a backfill larger than every table",
+   "setup": [
+    "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after) VALUES ('f1', 'dump-request', json_array('k1', 'r1'), 'staged', 1)",
+    "INSERT INTO dump_records (key_id, id, created_at, meta_json, request_headers_json, request_body_descriptor)\n     VALUES ('k1', 'r1', 1, '{}', '{}', '{\"key\":\"f1\",\"type\":\"bytes\"}')",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s1', 'k1', '[]', 0)",
+    "INSERT INTO responses_snapshots (id, api_key_id, item_ids_json, refreshed_at) VALUES ('s2', 'k1', '[]', 0)"
+   ],
+   "steps": [
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      6
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       1,
+       1
+      ],
+      [
+       "responses_items",
+       0,
+       1
+      ],
+      [
+       "responses_snapshots",
+       2,
+       1
+      ]
+     ]
+    },
+    {
+     "call": "expirationSweeps.backfillCleanupTracking",
+     "args": [
+      6
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM cleanup_backfills ORDER BY source"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dump_records",
+       1,
+       1
+      ],
+      [
+       "responses_items",
+       0,
+       1
+      ],
+      [
+       "responses_snapshots",
+       2,
+       1
+      ]
+     ]
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT domain, key_id, due_at, revision, claim_token, claimed_at FROM expiration_sweeps ORDER BY 1, 2"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       "dumps",
+       "k1",
+       0,
+       0,
+       null,
+       null
+      ],
+      [
+       "responses",
+       "k1",
+       0,
+       0,
+       null,
+       null
+      ]
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "1",
+      "1"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "1"
+     ],
+     [
+      "'responses_snapshots'",
+      "2",
+      "1"
+     ]
+    ],
+    "dump_records": [
+     [
+      "'k1'",
+      "'r1'",
+      "1",
+      "NULL",
+      "'{}'",
+      "'{}'",
+      "NULL",
+      "'{\"key\":\"f1\",\"type\":\"bytes\"}'",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "expiration_sweeps": [
+     [
+      "'dumps'",
+      "'k1'",
+      "0",
+      "0",
+      "NULL",
+      "NULL"
+     ],
+     [
+      "'responses'",
+      "'k1'",
+      "0",
+      "0",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "responses_snapshots": [
+     [
+      "'s1'",
+      "'k1'",
+      "'[]'",
+      "0"
+     ],
+     [
+      "'s2'",
+      "'k1'",
+      "'[]'",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "spilled_files": [
+     [
+      "'f1'",
+      "'dump-request'",
+      "'[\"k1\",\"r1\"]'",
+      "'owned'",
+      "NULL",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "scheduled maintenance: one lease at a time",
+   "setup": [],
+   "steps": [
+    {
+     "call": "scheduledMaintenance.renew",
+     "args": [
+      "a",
+      1
+     ],
+     "at": 1767323045678,
+     "error": "Scheduled maintenance lease was lost before renewal"
+    },
+    {
+     "call": "scheduledMaintenance.tryClaim",
+     "args": [
+      "a",
+      100,
+      0
+     ],
+     "at": 1767323045678,
+     "result": true
+    },
+    {
+     "call": "scheduledMaintenance.tryClaim",
+     "args": [
+      "b",
+      100,
+      100
+     ],
+     "at": 1767323045678,
+     "result": false
+    },
+    {
+     "call": "scheduledMaintenance.renew",
+     "args": [
+      "a",
+      150
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "scheduledMaintenance.tryClaim",
+     "args": [
+      "b",
+      200,
+      150
+     ],
+     "at": 1767323045678,
+     "result": false
+    },
+    {
+     "call": "scheduledMaintenance.tryClaim",
+     "args": [
+      "b",
+      200,
+      151
+     ],
+     "at": 1767323045678,
+     "result": true
+    },
+    {
+     "call": "scheduledMaintenance.renew",
+     "args": [
+      "a",
+      250
+     ],
+     "at": 1767323045678,
+     "error": "Scheduled maintenance lease was lost before renewal"
+    },
+    {
+     "call": "scheduledMaintenance.release",
+     "args": [
+      "a"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM scheduled_maintenance"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       1,
+       "b",
+       200
+      ]
+     ]
+    },
+    {
+     "call": "scheduledMaintenance.release",
+     "args": [
+      "b"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "$rows",
+     "args": [
+      "SELECT * FROM scheduled_maintenance"
+     ],
+     "at": 1767323045678,
+     "result": [
+      [
+       1,
+       null,
+       null
+      ]
+     ]
+    },
+    {
+     "call": "scheduledMaintenance.tryClaim",
+     "args": [
+      "a",
+      300,
+      0
+     ],
+     "at": 1767323045678,
+     "result": true
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "'a'",
+      "300"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
   }
  ]
 }

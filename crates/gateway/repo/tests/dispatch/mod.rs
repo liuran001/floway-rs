@@ -11,6 +11,7 @@ use floway_gateway_repo::proxies::{ProxyDialBackoffPolicy, ProxyPatch};
 use floway_gateway_repo::upstreams::{StoredUpstreamRecord, UpstreamCatalogFilter, UpstreamReplaceInput};
 use floway_gateway_repo::usage::WebSearchUsageFilter;
 use floway_gateway_repo::users::{Group, GroupWithMembers, NewUser, User};
+use rusqlite::types::ValueRef;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -93,6 +94,24 @@ fn save_state(ctx: Ctx<'_>, a: &[Value]) -> anyhow::Result<Value> {
         Ok(Value::Object(next))
     })?;
     Ok(Value::Array(seen))
+}
+
+/// See `$rows` in `scripts/golden/repo.mts`.
+fn rows(ctx: Ctx<'_>, sql: &str) -> anyhow::Result<Value> {
+    let rows = ctx.all(sql, [], |row| {
+        (0..row.as_ref().column_count())
+            .map(|at| {
+                Ok(match row.get_ref(at)? {
+                    ValueRef::Null => Value::Null,
+                    ValueRef::Integer(value) => json!(value),
+                    ValueRef::Real(value) => json!(value),
+                    ValueRef::Text(value) => json!(String::from_utf8_lossy(value)),
+                    ValueRef::Blob(_) => unreachable!("no scenario selects a blob"),
+                })
+            })
+            .collect::<rusqlite::Result<Value>>()
+    })?;
+    Ok(Value::Array(rows))
 }
 
 /// Field `name` of an options object.
@@ -504,6 +523,72 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, args: &[Value]) -> anyhow::Result<Valu
         "requestLogs.deleteBeforeBatch" => out(ctx.request_logs().delete_before_batch(arg(a, 0), arg(a, 1))?),
         "requestLogs.countBefore" => out(ctx.request_logs().count_before(arg(a, 0))?),
         "requestLogs.deleteAll" => out(ctx.request_logs().delete_all()?),
+
+        "openaiResponsesSnapshots.lookup" => {
+            out(ctx
+                .openai_responses_snapshots()
+                .lookup(&arg::<String>(a, 0), &arg::<String>(a, 1), arg(a, 2))?)
+        }
+        "openaiResponsesSnapshots.insert" => out(ctx.openai_responses_snapshots().insert(&arg(a, 0))?),
+        "openaiResponsesSnapshots.deleteExpiredBatch" => {
+            out(ctx
+                .openai_responses_snapshots()
+                .delete_expired_batch(&arg::<String>(a, 0), arg(a, 1), arg(a, 2))?)
+        }
+        "openaiResponsesSnapshots.findOldestRefreshedAt" => out(ctx
+            .openai_responses_snapshots()
+            .find_oldest_refreshed_at(&arg::<String>(a, 0))?),
+        "openaiResponsesSnapshots.deleteAll" => out(ctx.openai_responses_snapshots().delete_all()?),
+
+        "upstreamResponsesState.lookupLongestPrefix" => out(ctx.upstream_responses_state().lookup_longest_prefix(
+            &arg::<String>(a, 0),
+            &arg::<String>(a, 1),
+            &arg::<Vec<String>>(a, 2),
+            arg(a, 3),
+        )?),
+        "upstreamResponsesState.upsert" => out(ctx.upstream_responses_state().upsert(&arg(a, 0))?),
+        "upstreamResponsesState.deleteAncestors" => out(ctx.upstream_responses_state().delete_ancestors(
+            &arg::<String>(a, 0),
+            &arg::<String>(a, 1),
+            &arg::<String>(a, 2),
+        )?),
+        "upstreamResponsesState.deleteExpiredBatch" => out(ctx
+            .upstream_responses_state()
+            .delete_expired_batch(arg(a, 0), arg(a, 1))?),
+
+        "spilledFiles.claimCollectible" => {
+            out(ctx
+                .spilled_files()
+                .claim_collectible(&arg::<String>(a, 0), arg(a, 1), arg(a, 2), arg(a, 3))?)
+        }
+        "spilledFiles.acknowledge" => out(ctx.spilled_files().acknowledge(&arg::<String>(a, 0))?),
+
+        "expirationSweeps.backfillCleanupTracking" => {
+            out(ctx.expiration_sweeps().backfill_cleanup_tracking(arg(a, 0))?)
+        }
+        "expirationSweeps.schedule" => {
+            out(ctx
+                .expiration_sweeps()
+                .schedule(arg(a, 0), &arg::<String>(a, 1), arg(a, 2))?)
+        }
+        "expirationSweeps.claim" => out(ctx
+            .expiration_sweeps()
+            .claim(&arg::<String>(a, 0), arg(a, 1), arg(a, 2))?),
+        "expirationSweeps.complete" => {
+            out(ctx
+                .expiration_sweeps()
+                .complete(&arg::<String>(a, 0), arg(a, 1), arg(a, 2))?)
+        }
+
+        "scheduledMaintenance.tryClaim" => {
+            out(ctx
+                .scheduled_maintenance()
+                .try_claim(&arg::<String>(a, 0), arg(a, 1), arg(a, 2))?)
+        }
+        "scheduledMaintenance.renew" => out(ctx.scheduled_maintenance().renew(&arg::<String>(a, 0), arg(a, 1))?),
+        "scheduledMaintenance.release" => out(ctx.scheduled_maintenance().release(&arg::<String>(a, 0))?),
+
+        "$rows" => rows(ctx, &arg::<String>(a, 0)),
 
         "modelAliases.deleteAll" => out(ctx.model_aliases().delete_all()?),
 

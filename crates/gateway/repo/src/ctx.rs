@@ -18,11 +18,15 @@ use crate::accounts::{
 };
 use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
+use crate::expiration_sweeps::ExpirationSweeps;
 use crate::model_aliases::ModelAliases;
+use crate::openai_responses::{OpenAIResponsesSnapshots, UpstreamResponsesState};
 use crate::performance::Performance;
 use crate::proxies::{Proxies, ProxyBackoffs};
 use crate::request_logs::{RequestLogStatsCache, RequestLogs};
+use crate::scheduled_maintenance::ScheduledMaintenance;
 use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
+use crate::spilled_files::SpilledFiles;
 use crate::time::iso_string;
 use crate::upstreams::{UpstreamMetrics, UpstreamModels, Upstreams};
 use crate::usage::{Usage, WebSearchUsage};
@@ -231,6 +235,26 @@ impl<'c> Ctx<'c> {
 
     pub fn request_logs(self) -> RequestLogs<'c> {
         RequestLogs(self)
+    }
+
+    pub fn openai_responses_snapshots(self) -> OpenAIResponsesSnapshots<'c> {
+        OpenAIResponsesSnapshots(self)
+    }
+
+    pub fn upstream_responses_state(self) -> UpstreamResponsesState<'c> {
+        UpstreamResponsesState(self)
+    }
+
+    pub fn spilled_files(self) -> SpilledFiles<'c> {
+        SpilledFiles(self)
+    }
+
+    pub fn expiration_sweeps(self) -> ExpirationSweeps<'c> {
+        ExpirationSweeps(self)
+    }
+
+    pub fn scheduled_maintenance(self) -> ScheduledMaintenance<'c> {
+        ScheduledMaintenance(self)
     }
 
     /// `.all()`: every row through `map`.
