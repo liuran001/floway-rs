@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the static single-file binaries for Linux x64 and arm64 (musl).
+# Builds the static single-file binaries for Linux x64 and arm64 (musl) into
+# dist/linux-amd64 and dist/linux-arm64.
 # Usage: scripts/build-linux.sh [target ...]
 #   FLOWAY_WEB_DIST_BUILD_DIR  dashboard bundle to embed (default: web/dist, made by scripts/build-web.mjs)
 #   CARGO_TARGET_DIR           cargo output directory
@@ -13,6 +14,13 @@ targets=("$@")
 for target in "${targets[@]}"; do
   cargo zigbuild --release --locked -p floway --target "$target"
   bin="${CARGO_TARGET_DIR:-target}/$target/release/floway"
-  file "$bin"
-  ls -l "$bin"
+  case "$target" in
+    x86_64-*) out=dist/linux-amd64 ;;
+    aarch64-*) out=dist/linux-arm64 ;;
+    *) out="dist/$target" ;;
+  esac
+  mkdir -p "$out"
+  cp "$bin" "$out/floway"
+  file "$out/floway"
+  ls -l "$out/floway"
 done

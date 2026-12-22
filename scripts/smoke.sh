@@ -32,7 +32,7 @@ check asset-304 304 -H 'accept-encoding: br' -H "if-none-match: $etag" "$base$as
 check missing-asset 404 "$base/assets/does-not-exist.js"
 check headers-file 404 "$base/_headers"
 check license 200 "$base/LICENSE"
-check unknown-api 404 "$base/api/not-ported-yet"
+check unknown-api 401 "$base/api/no-such-route"
 check traversal 404 "$base/..%2F..%2Fetc%2Fpasswd"
 echo "migrations recorded: $(sqlite3 data/floway.db 'select count(*) from _migrations' 2>/dev/null || echo 'n/a (no sqlite3 cli)')"
 echo "RSS after requests: $(awk '/VmRSS/{print $2, $3}' /proc/$pid/status)"

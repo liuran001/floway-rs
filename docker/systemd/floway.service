@@ -1,0 +1,18 @@
+[Unit]
+Description=Floway LLM gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/floway
+Environment=NODE_ENV=production HOST=0.0.0.0 PORT=8788 RUNTIME_LOCATION=LOCAL
+Environment=FLOWAY_DB_PATH=/var/lib/floway/floway.db FLOWAY_FILES_DIR=/var/lib/floway/files
+EnvironmentFile=/etc/floway.env
+DynamicUser=yes
+StateDirectory=floway
+Restart=always
+# The exit code of a stop by SIGTERM, as in Node.
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target
