@@ -3,6 +3,8 @@
 
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::api_keys::{ApiKey, ApiKeyUpdate};
+use floway_gateway_repo::model_aliases::ModelAliasRecord;
+use floway_gateway_repo::proxies::{ProxyDialBackoffPolicy, ProxyPatch};
 use floway_gateway_repo::users::{Group, GroupWithMembers, NewUser, User};
 use serde_json::Value;
 
@@ -31,7 +33,15 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, a: &[Value]) -> anyhow::Result<Value> 
         "users.listIncludingDeleted" => out(ctx.users().list_including_deleted()?),
         "users.getById" => out(ctx.users().get_by_id(arg(a, 0))?),
         "users.findByUsername" => out(ctx.users().find_by_username(&arg::<String>(a, 0))?),
-        "users.createNewUser" => out(ctx.users().create_new_user(&arg::<NewUser>(a, 0))?),
+        "users.createNewUser" => {
+            // TS returns `{ ...template, enabled, id }`: key order follows the
+            // caller's template, which a Rust struct does not carry.
+            let created = out(ctx.users().create_new_user(&arg::<NewUser>(a, 0))?)?;
+            let mut spread = a[0].as_object().cloned().unwrap_or_default();
+            spread.insert("enabled".into(), created["enabled"].clone());
+            spread.insert("id".into(), created["id"].clone());
+            Ok(Value::Object(spread))
+        }
         "users.save" => out(ctx
             .users()
             .save(&arg::<User>(a, 0), opt_arg::<Vec<i64>>(a, 1).as_deref())?),
@@ -175,6 +185,38 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, a: &[Value]) -> anyhow::Result<Value> 
         "clientSettings.deleteAll" => out(ctx.client_settings().delete_all()?),
         "webSearchConfig.get" => out(ctx.web_search_config().get()?),
         "webSearchConfig.save" => out(ctx.web_search_config().save(&arg(a, 0))?),
+
+        "proxies.list" => out(ctx.proxies().list()?),
+        "proxies.getById" => out(ctx.proxies().get_by_id(&arg::<String>(a, 0))?),
+        "proxies.insert" => out(ctx.proxies().insert(&arg(a, 0))?),
+        "proxies.patch" => out(ctx.proxies().patch(&arg::<String>(a, 0), &arg::<ProxyPatch>(a, 1))?),
+        "proxies.delete" => out(ctx.proxies().delete(&arg::<String>(a, 0))?),
+        "proxies.deleteAll" => out(ctx.proxies().delete_all()?),
+        "proxies.save" => out(ctx.proxies().save(&arg(a, 0))?),
+        "proxies.findUpstreamsReferencing" => out(ctx.proxies().find_upstreams_referencing(&arg::<String>(a, 0))?),
+
+        "proxyBackoffs.recordDialFailure" => out(ctx.proxy_backoffs().record_dial_failure(
+            &arg::<String>(a, 0),
+            &arg::<String>(a, 1),
+            &arg::<String>(a, 2),
+            arg::<ProxyDialBackoffPolicy>(a, 3),
+        )?),
+        "proxyBackoffs.recordDialSuccess" => out(ctx
+            .proxy_backoffs()
+            .record_dial_success(&arg::<String>(a, 0), &arg::<String>(a, 1))?),
+        "proxyBackoffs.listForUpstream" => out(ctx.proxy_backoffs().list_for_upstream(&arg::<String>(a, 0))?),
+        "proxyBackoffs.listForProxy" => out(ctx.proxy_backoffs().list_for_proxy(&arg::<String>(a, 0))?),
+        "proxyBackoffs.listAll" => out(ctx.proxy_backoffs().list_all()?),
+        "proxyBackoffs.resetForProxy" => out(ctx.proxy_backoffs().reset_for_proxy(&arg::<String>(a, 0))?),
+        "proxyBackoffs.reset" => out(ctx.proxy_backoffs().reset(&arg::<String>(a, 0), &arg::<String>(a, 1))?),
+
+        "modelAliases.list" => out(ctx.model_aliases().list()?),
+        "modelAliases.getByName" => out(ctx.model_aliases().get_by_name(&arg::<String>(a, 0))?),
+        "modelAliases.getById" => out(ctx.model_aliases().get_by_id(&arg::<String>(a, 0))?),
+        "modelAliases.insert" => out(ctx.model_aliases().insert(&arg::<ModelAliasRecord>(a, 0))?),
+        "modelAliases.update" => out(ctx.model_aliases().update(&arg::<ModelAliasRecord>(a, 0))?),
+        "modelAliases.delete" => out(ctx.model_aliases().delete(&arg::<String>(a, 0))?),
+        "modelAliases.deleteAll" => out(ctx.model_aliases().delete_all()?),
 
         _ => panic!("no dispatch for {call}"),
     }

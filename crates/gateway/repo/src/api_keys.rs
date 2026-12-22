@@ -20,10 +20,10 @@ pub struct ApiKey {
     pub created_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<String>,
+    pub enabled: bool,
     /// `None` = do not narrow the user's Model.Use grants; a list limits them
     /// to these upstreams in this priority order.
     pub upstream_ids: Option<Vec<String>>,
-    pub enabled: bool,
     pub deleted_at: Option<String>,
     /// `None` = dump capture disabled; a positive integer = seconds of retention.
     pub dump_retention_seconds: Option<i64>,

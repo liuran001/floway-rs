@@ -1,4 +1,5 @@
-//! Client settings against `scripts/golden/client-settings.mts`.
+//! Client settings against `scripts/golden/client-settings.mts`. Values
+//! compare as text so key order counts.
 
 use floway_gateway_contracts::client_settings::{
     ClientSettingsLayers, ClientSettingsOverrides, match_codex_auto_approval_model, parse_client_settings_overrides,
@@ -67,6 +68,6 @@ fn matches_auto_approval_models_like_typescript() {
         let slugs: Vec<String> = serde_json::from_value(case["slugs"].clone()).unwrap();
         let patterns: Vec<String> = serde_json::from_value(case["patterns"].clone()).unwrap();
         let actual = serde_json::to_value(match_codex_auto_approval_model(&slugs, &patterns)).unwrap();
-        assert_eq!(actual, case["result"], "{slugs:?} {patterns:?}");
+        assert_eq!(actual.to_string(), case["result"].to_string(), "{slugs:?} {patterns:?}");
     }
 }

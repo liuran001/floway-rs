@@ -8510,6 +8510,2234 @@
      ]
     ]
    }
+  },
+  {
+   "name": "proxies",
+   "setup": [
+    "INSERT INTO upstreams (id, kind, name, created_at, updated_at, config_json, hue, proxy_fallback_list_json) VALUES ('u1', 'openai', 'u1', 'x', 'x', '{}', 0, '[{\"id\":\"p2\"},{\"id\":\"p2\",\"x\":1}]')",
+    "INSERT INTO upstreams (id, kind, name, created_at, updated_at, config_json, hue, proxy_fallback_list_json) VALUES ('u2', 'openai', 'u2', 'x', 'x', '{}', 0, '[{\"id\":\"p2\"}]')",
+    "INSERT INTO upstreams (id, kind, name, created_at, updated_at, config_json, hue, proxy_fallback_list_json) VALUES ('u3', 'openai', 'u3', 'x', 'x', '{}', 0, '[]')"
+   ],
+   "steps": [
+    {
+     "call": "proxies.insert",
+     "args": [
+      {
+       "id": "p1",
+       "name": "One",
+       "url": "http://a:1",
+       "dialTimeoutSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "p1",
+      "name": "One",
+      "url": "http://a:1",
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z",
+      "dialTimeoutSeconds": null
+     }
+    },
+    {
+     "call": "proxies.insert",
+     "args": [
+      {
+       "id": "p2",
+       "name": "Two",
+       "url": "socks5://b:2",
+       "dialTimeoutSeconds": 30
+      }
+     ],
+     "at": 1767323046678,
+     "result": {
+      "id": "p2",
+      "name": "Two",
+      "url": "socks5://b:2",
+      "createdAt": "2026-01-02T03:04:06.678Z",
+      "updatedAt": "2026-01-02T03:04:06.678Z",
+      "dialTimeoutSeconds": 30
+     }
+    },
+    {
+     "call": "proxies.insert",
+     "args": [
+      {
+       "id": "p0",
+       "name": "Zero",
+       "url": "http://z:0",
+       "dialTimeoutSeconds": 5
+      }
+     ],
+     "at": 1767323044678,
+     "result": {
+      "id": "p0",
+      "name": "Zero",
+      "url": "http://z:0",
+      "createdAt": "2026-01-02T03:04:04.678Z",
+      "updatedAt": "2026-01-02T03:04:04.678Z",
+      "dialTimeoutSeconds": 5
+     }
+    },
+    {
+     "call": "proxies.insert",
+     "args": [
+      {
+       "id": "pa",
+       "name": "A",
+       "url": "http://pa",
+       "dialTimeoutSeconds": null
+      }
+     ],
+     "at": 1767323046178,
+     "result": {
+      "id": "pa",
+      "name": "A",
+      "url": "http://pa",
+      "createdAt": "2026-01-02T03:04:06.178Z",
+      "updatedAt": "2026-01-02T03:04:06.178Z",
+      "dialTimeoutSeconds": null
+     }
+    },
+    {
+     "call": "proxies.insert",
+     "args": [
+      {
+       "id": "p1",
+       "name": "Dup",
+       "url": "http://d",
+       "dialTimeoutSeconds": null
+      }
+     ],
+     "at": 1767323046178,
+     "error": "UNIQUE constraint failed: proxies.id"
+    },
+    {
+     "call": "proxies.list",
+     "args": [],
+     "at": 1767323046178,
+     "result": [
+      {
+       "id": "p0",
+       "name": "Zero",
+       "url": "http://z:0",
+       "createdAt": "2026-01-02T03:04:04.678Z",
+       "updatedAt": "2026-01-02T03:04:04.678Z",
+       "dialTimeoutSeconds": 5
+      },
+      {
+       "id": "p1",
+       "name": "One",
+       "url": "http://a:1",
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-01-02T03:04:05.678Z",
+       "dialTimeoutSeconds": null
+      },
+      {
+       "id": "pa",
+       "name": "A",
+       "url": "http://pa",
+       "createdAt": "2026-01-02T03:04:06.178Z",
+       "updatedAt": "2026-01-02T03:04:06.178Z",
+       "dialTimeoutSeconds": null
+      },
+      {
+       "id": "p2",
+       "name": "Two",
+       "url": "socks5://b:2",
+       "createdAt": "2026-01-02T03:04:06.678Z",
+       "updatedAt": "2026-01-02T03:04:06.678Z",
+       "dialTimeoutSeconds": 30
+      }
+     ]
+    },
+    {
+     "call": "proxies.getById",
+     "args": [
+      "p1"
+     ],
+     "at": 1767323046178,
+     "result": {
+      "id": "p1",
+      "name": "One",
+      "url": "http://a:1",
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z",
+      "dialTimeoutSeconds": null
+     }
+    },
+    {
+     "call": "proxies.getById",
+     "args": [
+      "nope"
+     ],
+     "at": 1767323046178,
+     "result": null
+    },
+    {
+     "call": "proxies.patch",
+     "args": [
+      "p1",
+      {
+       "name": "Uno"
+      }
+     ],
+     "at": 1767323047678,
+     "result": {
+      "record": {
+       "id": "p1",
+       "name": "Uno",
+       "url": "http://a:1",
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-01-02T03:04:07.678Z",
+       "dialTimeoutSeconds": null
+      },
+      "urlChanged": false
+     }
+    },
+    {
+     "call": "proxies.patch",
+     "args": [
+      "p1",
+      {
+       "url": "http://a:1"
+      }
+     ],
+     "at": 1767323048678,
+     "result": {
+      "record": {
+       "id": "p1",
+       "name": "Uno",
+       "url": "http://a:1",
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-01-02T03:04:08.678Z",
+       "dialTimeoutSeconds": null
+      },
+      "urlChanged": false
+     }
+    },
+    {
+     "call": "proxies.patch",
+     "args": [
+      "p1",
+      {
+       "url": "http://b:1",
+       "dialTimeoutSeconds": 10
+      }
+     ],
+     "at": 1767323049678,
+     "result": {
+      "record": {
+       "id": "p1",
+       "name": "Uno",
+       "url": "http://b:1",
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-01-02T03:04:09.678Z",
+       "dialTimeoutSeconds": 10
+      },
+      "urlChanged": true
+     }
+    },
+    {
+     "call": "proxies.patch",
+     "args": [
+      "p1",
+      {
+       "dialTimeoutSeconds": null
+      }
+     ],
+     "at": 1767323050678,
+     "result": {
+      "record": {
+       "id": "p1",
+       "name": "Uno",
+       "url": "http://b:1",
+       "createdAt": "2026-01-02T03:04:05.678Z",
+       "updatedAt": "2026-01-02T03:04:10.678Z",
+       "dialTimeoutSeconds": null
+      },
+      "urlChanged": false
+     }
+    },
+    {
+     "call": "proxies.patch",
+     "args": [
+      "p2",
+      {}
+     ],
+     "at": 1767323051678,
+     "result": {
+      "record": {
+       "id": "p2",
+       "name": "Two",
+       "url": "socks5://b:2",
+       "createdAt": "2026-01-02T03:04:06.678Z",
+       "updatedAt": "2026-01-02T03:04:11.678Z",
+       "dialTimeoutSeconds": 30
+      },
+      "urlChanged": false
+     }
+    },
+    {
+     "call": "proxies.patch",
+     "args": [
+      "nope",
+      {
+       "name": "x"
+      }
+     ],
+     "at": 1767323051678,
+     "result": null
+    },
+    {
+     "call": "proxies.findUpstreamsReferencing",
+     "args": [
+      "p2"
+     ],
+     "at": 1767323051678,
+     "result": [
+      "u1",
+      "u2"
+     ]
+    },
+    {
+     "call": "proxies.findUpstreamsReferencing",
+     "args": [
+      "p1"
+     ],
+     "at": 1767323051678,
+     "result": []
+    },
+    {
+     "call": "proxies.delete",
+     "args": [
+      "p2"
+     ],
+     "at": 1767323051678,
+     "result": false
+    },
+    {
+     "call": "proxies.delete",
+     "args": [
+      "p1"
+     ],
+     "at": 1767323051678,
+     "result": true
+    },
+    {
+     "call": "proxies.delete",
+     "args": [
+      "p1"
+     ],
+     "at": 1767323051678,
+     "result": false
+    },
+    {
+     "call": "proxies.save",
+     "args": [
+      {
+       "id": "p0",
+       "name": "Zero!",
+       "url": "http://z:9",
+       "dialTimeoutSeconds": null
+      }
+     ],
+     "at": 1767323052678,
+     "result": null
+    },
+    {
+     "call": "proxies.save",
+     "args": [
+      {
+       "id": "p4",
+       "name": "Four",
+       "url": "http://f",
+       "dialTimeoutSeconds": 600
+      }
+     ],
+     "at": 1767323053678,
+     "result": null
+    },
+    {
+     "call": "proxies.list",
+     "args": [],
+     "at": 1767323053678,
+     "result": [
+      {
+       "id": "p0",
+       "name": "Zero!",
+       "url": "http://z:9",
+       "createdAt": "2026-01-02T03:04:04.678Z",
+       "updatedAt": "2026-01-02T03:04:12.678Z",
+       "dialTimeoutSeconds": null
+      },
+      {
+       "id": "pa",
+       "name": "A",
+       "url": "http://pa",
+       "createdAt": "2026-01-02T03:04:06.178Z",
+       "updatedAt": "2026-01-02T03:04:06.178Z",
+       "dialTimeoutSeconds": null
+      },
+      {
+       "id": "p2",
+       "name": "Two",
+       "url": "socks5://b:2",
+       "createdAt": "2026-01-02T03:04:06.678Z",
+       "updatedAt": "2026-01-02T03:04:11.678Z",
+       "dialTimeoutSeconds": 30
+      },
+      {
+       "id": "p4",
+       "name": "Four",
+       "url": "http://f",
+       "createdAt": "2026-01-02T03:04:13.678Z",
+       "updatedAt": "2026-01-02T03:04:13.678Z",
+       "dialTimeoutSeconds": 600
+      }
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "proxies": [
+     [
+      "'p0'",
+      "'Zero!'",
+      "'http://z:9'",
+      "NULL",
+      "'2026-01-02T03:04:04.678Z'",
+      "'2026-01-02T03:04:12.678Z'"
+     ],
+     [
+      "'p2'",
+      "'Two'",
+      "'socks5://b:2'",
+      "30",
+      "'2026-01-02T03:04:06.678Z'",
+      "'2026-01-02T03:04:11.678Z'"
+     ],
+     [
+      "'p4'",
+      "'Four'",
+      "'http://f'",
+      "600",
+      "'2026-01-02T03:04:13.678Z'",
+      "'2026-01-02T03:04:13.678Z'"
+     ],
+     [
+      "'pa'",
+      "'A'",
+      "'http://pa'",
+      "NULL",
+      "'2026-01-02T03:04:06.178Z'",
+      "'2026-01-02T03:04:06.178Z'"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "upstreams": [
+     [
+      "'u1'",
+      "'openai'",
+      "'u1'",
+      "1",
+      "0",
+      "'x'",
+      "'x'",
+      "'{}'",
+      "NULL",
+      "'{}'",
+      "'[]'",
+      "'[{\"id\":\"p2\"},{\"id\":\"p2\",\"x\":1}]'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "0",
+      "0",
+      "1",
+      "0"
+     ],
+     [
+      "'u2'",
+      "'openai'",
+      "'u2'",
+      "1",
+      "0",
+      "'x'",
+      "'x'",
+      "'{}'",
+      "NULL",
+      "'{}'",
+      "'[]'",
+      "'[{\"id\":\"p2\"}]'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "0",
+      "0",
+      "1",
+      "0"
+     ],
+     [
+      "'u3'",
+      "'openai'",
+      "'u3'",
+      "1",
+      "0",
+      "'x'",
+      "'x'",
+      "'{}'",
+      "NULL",
+      "'{}'",
+      "'[]'",
+      "'[]'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "0",
+      "0",
+      "1",
+      "0"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "proxies: deleteAll",
+   "setup": [],
+   "steps": [
+    {
+     "call": "proxies.insert",
+     "args": [
+      {
+       "id": "p1",
+       "name": "One",
+       "url": "http://a",
+       "dialTimeoutSeconds": null
+      }
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "p1",
+      "name": "One",
+      "url": "http://a",
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z",
+      "dialTimeoutSeconds": null
+     }
+    },
+    {
+     "call": "proxies.deleteAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "proxies.list",
+     "args": [],
+     "at": 1767323045678,
+     "result": []
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "proxyBackoffs",
+   "setup": [
+    "INSERT INTO upstreams (id, kind, name, created_at, updated_at, config_json, hue, proxy_fallback_list_json) VALUES ('u1', 'openai', 'u1', 'x', 'x', '{}', 0, '[]')",
+    "INSERT INTO upstreams (id, kind, name, created_at, updated_at, config_json, hue, proxy_fallback_list_json) VALUES ('u2', 'openai', 'u2', 'x', 'x', '{}', 0, '[]')",
+    "INSERT INTO proxies (id, name, url, created_at, updated_at) VALUES ('p1', 'p1', 'http://a', 'x', 'x'), ('p2', 'p2', 'http://b', 'x', 'x')"
+   ],
+   "steps": [
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 0",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 1",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323047178,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 2",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323048678,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 3",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323050178,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 4",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323051678,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 5",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323053178,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 6",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323054678,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 7",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323056178,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "boom 8",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323057678,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.listAll",
+     "args": [],
+     "at": 1767323057678,
+     "result": [
+      {
+       "proxyId": "p1",
+       "upstreamId": "u1",
+       "failCount": 9,
+       "expiresAt": 1767326657,
+       "lastError": "boom 8",
+       "lastErrorAt": 1767323057
+      }
+     ]
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p2",
+      "u1",
+      "p2 down",
+      {
+       "initialDelaySeconds": 7,
+       "maxDelaySeconds": 100
+      }
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u2",
+      "u2 down",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.listForUpstream",
+     "args": [
+      "u1"
+     ],
+     "at": 1767323046677,
+     "result": [
+      {
+       "proxyId": "p1",
+       "upstreamId": "u1",
+       "failCount": 9,
+       "expiresAt": 1767326657,
+       "lastError": "boom 8",
+       "lastErrorAt": 1767323057
+      },
+      {
+       "proxyId": "p2",
+       "upstreamId": "u1",
+       "failCount": 1,
+       "expiresAt": 1767323053,
+       "lastError": "p2 down",
+       "lastErrorAt": 1767323046
+      }
+     ]
+    },
+    {
+     "call": "proxyBackoffs.listForProxy",
+     "args": [
+      "p1"
+     ],
+     "at": 1767323046677,
+     "result": [
+      {
+       "proxyId": "p1",
+       "upstreamId": "u1",
+       "failCount": 9,
+       "expiresAt": 1767326657,
+       "lastError": "boom 8",
+       "lastErrorAt": 1767323057
+      },
+      {
+       "proxyId": "p1",
+       "upstreamId": "u2",
+       "failCount": 1,
+       "expiresAt": 1767323106,
+       "lastError": "u2 down",
+       "lastErrorAt": 1767323046
+      }
+     ]
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "UPDATE proxy_upstream_backoffs SET fail_count = 70 WHERE proxy_id = 'p2'"
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p2",
+      "u1",
+      "again",
+      {
+       "initialDelaySeconds": 7,
+       "maxDelaySeconds": 100
+      }
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.listForProxy",
+     "args": [
+      "p2"
+     ],
+     "at": 1767323046677,
+     "result": [
+      {
+       "proxyId": "p2",
+       "upstreamId": "u1",
+       "failCount": 71,
+       "expiresAt": 1767323146,
+       "lastError": "again",
+       "lastErrorAt": 1767323046
+      }
+     ]
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p9",
+      "u1",
+      "no proxy",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323046677,
+     "error": "FOREIGN KEY constraint failed"
+    },
+    {
+     "call": "proxyBackoffs.recordDialSuccess",
+     "args": [
+      "p1",
+      "u1"
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.listAll",
+     "args": [],
+     "at": 1767323046677,
+     "result": [
+      {
+       "proxyId": "p2",
+       "upstreamId": "u1",
+       "failCount": 71,
+       "expiresAt": 1767323146,
+       "lastError": "again",
+       "lastErrorAt": 1767323046
+      },
+      {
+       "proxyId": "p1",
+       "upstreamId": "u2",
+       "failCount": 1,
+       "expiresAt": 1767323106,
+       "lastError": "u2 down",
+       "lastErrorAt": 1767323046
+      }
+     ]
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p1",
+      "u1",
+      "back",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.reset",
+     "args": [
+      "p2",
+      "u1"
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.listAll",
+     "args": [],
+     "at": 1767323046677,
+     "result": [
+      {
+       "proxyId": "p1",
+       "upstreamId": "u2",
+       "failCount": 1,
+       "expiresAt": 1767323106,
+       "lastError": "u2 down",
+       "lastErrorAt": 1767323046
+      },
+      {
+       "proxyId": "p1",
+       "upstreamId": "u1",
+       "failCount": 1,
+       "expiresAt": 1767323106,
+       "lastError": "back",
+       "lastErrorAt": 1767323046
+      }
+     ]
+    },
+    {
+     "call": "proxyBackoffs.resetForProxy",
+     "args": [
+      "p1"
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.listAll",
+     "args": [],
+     "at": 1767323046677,
+     "result": []
+    },
+    {
+     "call": "proxyBackoffs.recordDialFailure",
+     "args": [
+      "p2",
+      "u2",
+      "cascade",
+      {
+       "initialDelaySeconds": 60,
+       "maxDelaySeconds": 3600
+      }
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "DELETE FROM proxies WHERE id = 'p2'"
+     ],
+     "at": 1767323046677,
+     "result": null
+    },
+    {
+     "call": "proxyBackoffs.listAll",
+     "args": [],
+     "at": 1767323046677,
+     "result": []
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "proxies": [
+     [
+      "'p1'",
+      "'p1'",
+      "'http://a'",
+      "NULL",
+      "'x'",
+      "'x'"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "upstreams": [
+     [
+      "'u1'",
+      "'openai'",
+      "'u1'",
+      "1",
+      "0",
+      "'x'",
+      "'x'",
+      "'{}'",
+      "NULL",
+      "'{}'",
+      "'[]'",
+      "'[]'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "0",
+      "0",
+      "1",
+      "0"
+     ],
+     [
+      "'u2'",
+      "'openai'",
+      "'u2'",
+      "1",
+      "0",
+      "'x'",
+      "'x'",
+      "'{}'",
+      "NULL",
+      "'{}'",
+      "'[]'",
+      "'[]'",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "NULL",
+      "0",
+      "0",
+      "1",
+      "0"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "modelAliases",
+   "setup": [],
+   "steps": [
+    {
+     "call": "modelAliases.insert",
+     "args": [
+      {
+       "id": "alias-a",
+       "name": "fast",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 2,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.insert",
+     "args": [
+      {
+       "id": "alias-b",
+       "name": "emb",
+       "kind": "embedding",
+       "selection": "random",
+       "displayName": "Embed",
+       "visibleInModelsList": false,
+       "targets": [
+        {
+         "target_model_id": "e1",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": {
+        "limits": {
+         "max_output_tokens": 8192,
+         "context_window": 150000
+        }
+       },
+       "sortOrder": 1,
+       "createdAt": "2026-01-03T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.insert",
+     "args": [
+      {
+       "id": "alias-c",
+       "name": "c",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2026-01-02T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.insert",
+     "args": [
+      {
+       "id": "alias-f",
+       "name": "f",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2025-12-31T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.insert",
+     "args": [
+      {
+       "id": "alias-e",
+       "name": "e",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2026-01-02T12:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.insert",
+     "args": [
+      {
+       "id": "alias-d",
+       "name": "fast",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 2,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "error": "UNIQUE constraint failed: model_aliases.name"
+    },
+    {
+     "call": "modelAliases.list",
+     "args": [],
+     "at": 1767323045678,
+     "result": [
+      {
+       "id": "alias-f",
+       "name": "f",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2025-12-31T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      {
+       "id": "alias-c",
+       "name": "c",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2026-01-02T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      {
+       "id": "alias-e",
+       "name": "e",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2026-01-02T12:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      {
+       "id": "alias-b",
+       "name": "emb",
+       "kind": "embedding",
+       "selection": "random",
+       "displayName": "Embed",
+       "visibleInModelsList": false,
+       "targets": [
+        {
+         "target_model_id": "e1",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": {
+        "limits": {
+         "max_output_tokens": 8192,
+         "context_window": 150000
+        }
+       },
+       "sortOrder": 1,
+       "createdAt": "2026-01-03T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      {
+       "id": "alias-a",
+       "name": "fast",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 2,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ]
+    },
+    {
+     "call": "modelAliases.getByName",
+     "args": [
+      "emb"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "alias-b",
+      "name": "emb",
+      "kind": "embedding",
+      "selection": "random",
+      "displayName": "Embed",
+      "visibleInModelsList": false,
+      "targets": [
+       {
+        "target_model_id": "e1",
+        "rules": {}
+       }
+      ],
+      "announcedMetadata": {
+       "limits": {
+        "max_output_tokens": 8192,
+        "context_window": 150000
+       }
+      },
+      "sortOrder": 1,
+      "createdAt": "2026-01-03T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "modelAliases.getByName",
+     "args": [
+      "nope"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.getById",
+     "args": [
+      "alias-c"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "alias-c",
+      "name": "c",
+      "kind": "generation",
+      "selection": "first-available",
+      "displayName": null,
+      "visibleInModelsList": true,
+      "targets": [
+       {
+        "target_model_id": "gpt-5",
+        "rules": {
+         "reasoning": {
+          "effort": "low",
+          "budget_tokens": 1024
+         }
+        }
+       },
+       {
+        "target_model_id": "m2",
+        "rules": {}
+       }
+      ],
+      "announcedMetadata": null,
+      "sortOrder": 1,
+      "createdAt": "2026-01-02T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "modelAliases.getById",
+     "args": [
+      "nope"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.update",
+     "args": [
+      {
+       "id": "alias-a",
+       "name": "faster",
+       "kind": "generation",
+       "selection": "random",
+       "displayName": "F",
+       "visibleInModelsList": true,
+       "targets": [],
+       "announcedMetadata": {},
+       "sortOrder": 0,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-04T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.update",
+     "args": [
+      {
+       "id": "nope",
+       "name": "fast",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 2,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "error": "alias nope not found"
+    },
+    {
+     "call": "modelAliases.update",
+     "args": [
+      {
+       "id": "alias-c",
+       "name": "emb",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 2,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ],
+     "at": 1767323045678,
+     "error": "UNIQUE constraint failed: model_aliases.name"
+    },
+    {
+     "call": "modelAliases.getById",
+     "args": [
+      "alias-a"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "alias-a",
+      "name": "faster",
+      "kind": "generation",
+      "selection": "random",
+      "displayName": "F",
+      "visibleInModelsList": true,
+      "targets": [],
+      "announcedMetadata": {},
+      "sortOrder": 0,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-04T00:00:00.000Z"
+     }
+    },
+    {
+     "call": "modelAliases.delete",
+     "args": [
+      "alias-b"
+     ],
+     "at": 1767323045678,
+     "result": true
+    },
+    {
+     "call": "modelAliases.delete",
+     "args": [
+      "alias-b"
+     ],
+     "at": 1767323045678,
+     "result": false
+    },
+    {
+     "call": "modelAliases.list",
+     "args": [],
+     "at": 1767323045678,
+     "result": [
+      {
+       "id": "alias-a",
+       "name": "faster",
+       "kind": "generation",
+       "selection": "random",
+       "displayName": "F",
+       "visibleInModelsList": true,
+       "targets": [],
+       "announcedMetadata": {},
+       "sortOrder": 0,
+       "createdAt": "2026-01-01T00:00:00.000Z",
+       "updatedAt": "2026-01-04T00:00:00.000Z"
+      },
+      {
+       "id": "alias-f",
+       "name": "f",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2025-12-31T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      {
+       "id": "alias-c",
+       "name": "c",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2026-01-02T00:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      {
+       "id": "alias-e",
+       "name": "e",
+       "kind": "generation",
+       "selection": "first-available",
+       "displayName": null,
+       "visibleInModelsList": true,
+       "targets": [
+        {
+         "target_model_id": "gpt-5",
+         "rules": {
+          "reasoning": {
+           "effort": "low",
+           "budget_tokens": 1024
+          }
+         }
+        },
+        {
+         "target_model_id": "m2",
+         "rules": {}
+        }
+       ],
+       "announcedMetadata": null,
+       "sortOrder": 1,
+       "createdAt": "2026-01-02T12:00:00.000Z",
+       "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+     ]
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "model_aliases": [
+     [
+      "'alias-a'",
+      "'faster'",
+      "'generation'",
+      "'random'",
+      "'F'",
+      "1",
+      "'[]'",
+      "'{}'",
+      "0",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-04T00:00:00.000Z'"
+     ],
+     [
+      "'alias-c'",
+      "'c'",
+      "'generation'",
+      "'first-available'",
+      "NULL",
+      "1",
+      "'[{\"target_model_id\":\"gpt-5\",\"rules\":{\"reasoning\":{\"effort\":\"low\",\"budget_tokens\":1024}}},{\"target_model_id\":\"m2\",\"rules\":{}}]'",
+      "NULL",
+      "1",
+      "'2026-01-02T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ],
+     [
+      "'alias-e'",
+      "'e'",
+      "'generation'",
+      "'first-available'",
+      "NULL",
+      "1",
+      "'[{\"target_model_id\":\"gpt-5\",\"rules\":{\"reasoning\":{\"effort\":\"low\",\"budget_tokens\":1024}}},{\"target_model_id\":\"m2\",\"rules\":{}}]'",
+      "NULL",
+      "1",
+      "'2026-01-02T12:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ],
+     [
+      "'alias-f'",
+      "'f'",
+      "'generation'",
+      "'first-available'",
+      "NULL",
+      "1",
+      "'[{\"target_model_id\":\"gpt-5\",\"rules\":{\"reasoning\":{\"effort\":\"low\",\"budget_tokens\":1024}}},{\"target_model_id\":\"m2\",\"rules\":{}}]'",
+      "NULL",
+      "1",
+      "'2025-12-31T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "modelAliases: stored JSON as JSON.parse reads it",
+   "setup": [
+    "INSERT INTO model_aliases (id, name, kind, selection, targets, announced_metadata_json, created_at, updated_at) VALUES ('odd', 'odd', 'rerank', 'random', '[{\"target_model_id\":\"r\",\"rules\":{\"b\":1,\"10\":2.50,\"2\":1e2,\"b\":3}}]', '{\"z\":1,\"1\":{\"y\":0.0,\"0\":-0}}', 'x', 'x')"
+   ],
+   "steps": [
+    {
+     "call": "modelAliases.getById",
+     "args": [
+      "odd"
+     ],
+     "at": 1767323045678,
+     "result": {
+      "id": "odd",
+      "name": "odd",
+      "kind": "rerank",
+      "selection": "random",
+      "displayName": null,
+      "visibleInModelsList": true,
+      "targets": [
+       {
+        "target_model_id": "r",
+        "rules": {
+         "2": 100,
+         "10": 2.5,
+         "b": 3
+        }
+       }
+      ],
+      "announcedMetadata": {
+       "1": {
+        "0": 0,
+        "y": 0
+       },
+       "z": 1
+      },
+      "sortOrder": 0,
+      "createdAt": "x",
+      "updatedAt": "x"
+     }
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "INSERT INTO model_aliases (id, name, kind, selection, targets, created_at, updated_at) VALUES ('bad-t', 'bad-t', 'generation', 'random', '[{', 'x', 'x')"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.getById",
+     "args": [
+      "bad-t"
+     ],
+     "at": 1767323045678,
+     "error": "model_aliases.targets JSON is malformed for id=bad-t"
+    },
+    {
+     "call": "modelAliases.list",
+     "args": [],
+     "at": 1767323045678,
+     "error": "model_aliases.targets JSON is malformed for id=bad-t"
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "UPDATE model_aliases SET targets = '[]', announced_metadata_json = 'nope' WHERE id = 'bad-t'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.getByName",
+     "args": [
+      "bad-t"
+     ],
+     "at": 1767323045678,
+     "error": "model_aliases.announced_metadata_json JSON is malformed for id=bad-t"
+    },
+    {
+     "call": "$sql",
+     "args": [
+      "UPDATE model_aliases SET announced_metadata_json = NULL, kind = 'chat' WHERE id = 'bad-t'"
+     ],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.getById",
+     "args": [
+      "bad-t"
+     ],
+     "at": 1767323045678,
+     "error": "model_aliases.kind for bad-t is invalid: \"chat\""
+    },
+    {
+     "call": "modelAliases.deleteAll",
+     "args": [],
+     "at": 1767323045678,
+     "result": null
+    },
+    {
+     "call": "modelAliases.list",
+     "args": [],
+     "at": 1767323045678,
+     "result": []
+    }
+   ],
+   "tables": {
+    "access_records": [
+     [
+      "1",
+      "'user'",
+      "1",
+      "'{\"kind\":\"upstreams\"}'",
+      "'upstreams'",
+      "0",
+      "'{\"Model.Use\":true}'",
+      "'2026-01-01T00:00:00.000Z'",
+      "'2026-01-01T00:00:00.000Z'"
+     ]
+    ],
+    "cleanup_backfills": [
+     [
+      "'dump_records'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_items'",
+      "0",
+      "0"
+     ],
+     [
+      "'responses_snapshots'",
+      "0",
+      "0"
+     ]
+    ],
+    "scheduled_maintenance": [
+     [
+      "1",
+      "NULL",
+      "NULL"
+     ]
+    ],
+    "search_config": [
+     [
+      "1",
+      "'disabled'",
+      "''",
+      "''",
+      "<volatile>",
+      "''",
+      "0",
+      "''",
+      "''"
+     ]
+    ],
+    "site_settings": [
+     [
+      "1",
+      "NULL",
+      "<volatile>",
+      "1",
+      "NULL",
+      "1",
+      "90",
+      "1",
+      "NULL"
+     ]
+    ],
+    "sqlite_sequence": [
+     [
+      "'access_records'",
+      "1"
+     ]
+    ],
+    "users": [
+     [
+      "1",
+      "'admin'",
+      "NULL",
+      "1",
+      "'2026-01-01T00:00:00.000Z'",
+      "NULL",
+      "0",
+      "1"
+     ]
+    ]
+   }
   }
  ]
 }

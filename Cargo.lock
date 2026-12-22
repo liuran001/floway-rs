@@ -756,6 +756,7 @@ dependencies = [
  "floway-gateway-agent-setup",
  "floway-gateway-contracts",
  "floway-json",
+ "floway-upstream-shared",
  "hkdf",
  "rand",
  "rusqlite",
@@ -874,6 +875,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+]
+
+[[package]]
+name = "floway-upstream-shared"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

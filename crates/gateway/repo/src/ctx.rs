@@ -18,6 +18,8 @@ use crate::accounts::{
 };
 use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
+use crate::model_aliases::ModelAliases;
+use crate::proxies::{Proxies, ProxyBackoffs};
 use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
 use crate::time::iso_string;
 use crate::users::{Groups, Users};
@@ -184,6 +186,18 @@ impl<'c> Ctx<'c> {
 
     pub fn groups(self) -> Groups<'c> {
         Groups(self)
+    }
+
+    pub fn proxies(self) -> Proxies<'c> {
+        Proxies(self)
+    }
+
+    pub fn proxy_backoffs(self) -> ProxyBackoffs<'c> {
+        ProxyBackoffs(self)
+    }
+
+    pub fn model_aliases(self) -> ModelAliases<'c> {
+        ModelAliases(self)
     }
 
     /// `.all()`: every row through `map`.

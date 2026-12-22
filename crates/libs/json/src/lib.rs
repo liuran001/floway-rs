@@ -4,16 +4,28 @@
 
 pub mod base_encoding;
 pub mod number;
+pub mod object;
 
 pub use base_encoding::{
     DecodeError, decode_canonical_base64, decode_canonical_base64url, decode_forgiving_base64,
     decode_forgiving_base64url, decode_hex, encode_base64, encode_base64url, encode_hex,
 };
 pub use number::{is_raw_token, js_number, js_number_string, normalize_as_js_numbers, read_finite};
+pub use object::{is_array_index, normalize_js_key_order};
 
 /// `parseJSONWithRawNumbers`: every number keeps its source token.
 pub fn parse_with_raw_numbers(text: &str) -> serde_json::Result<serde_json::Value> {
     serde_json::from_str(text)
+}
+
+/// A plain `JSON.parse`: numbers become JS numbers and object keys take JS
+/// enumeration order, so `serde_json::to_string` of the result is what
+/// `JSON.stringify` of the parsed value writes.
+pub fn parse_as_js(text: &str) -> serde_json::Result<serde_json::Value> {
+    let mut value = serde_json::from_str(text)?;
+    normalize_as_js_numbers(&mut value);
+    normalize_js_key_order(&mut value);
+    Ok(value)
 }
 
 /// `isJsonObject`.

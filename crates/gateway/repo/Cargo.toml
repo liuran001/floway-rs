@@ -12,6 +12,7 @@ floway-gateway-access-control.workspace = true
 floway-gateway-agent-setup.workspace = true
 floway-gateway-contracts.workspace = true
 floway-json.workspace = true
+floway-upstream-shared.workspace = true
 hkdf.workspace = true
 rand.workspace = true
 sha2.workspace = true

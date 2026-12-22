@@ -7,6 +7,8 @@ pub mod api_keys;
 pub mod ctx;
 pub mod database;
 pub mod migrations;
+pub mod model_aliases;
+pub mod proxies;
 pub mod server_secret;
 pub mod settings;
 pub mod time;

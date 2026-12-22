@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/floway", "crates/gateway/*", "crates/libs/*", "crates/spikes/*"]
+members = ["crates/floway", "crates/gateway/*", "crates/libs/*", "crates/spikes/*", "crates/upstreams/*/*"]
 
 [workspace.package]
 edition = "2024"
@@ -20,6 +20,7 @@ floway-json = { path = "crates/libs/json" }
 floway-poly-hash = { path = "crates/libs/poly-hash" }
 floway-pricing = { path = "crates/libs/pricing" }
 floway-proxy = { path = "crates/libs/proxy" }
+floway-upstream-shared = { path = "crates/upstreams/core/shared" }
 
 aes-gcm = "0.11.1"
 anyhow = "1.0.105"

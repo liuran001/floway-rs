@@ -10,8 +10,8 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Instant;
 
-use futures_util::StreamExt;
 use floway_http::{HttpRequest, fetch_on_stream};
+use futures_util::StreamExt;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 const READ_SIZE: usize = 16 * 1024;
@@ -46,7 +46,9 @@ impl AsyncWrite for MemoryStream {
 }
 
 fn main() {
-    let dir = std::env::args().nth(1).expect("usage: fetch_on_stream_bench <scenario dir>");
+    let dir = std::env::args()
+        .nth(1)
+        .expect("usage: fetch_on_stream_bench <scenario dir>");
     let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
     let mut entries: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
     entries.sort();
@@ -64,7 +66,9 @@ fn main() {
                     headers: vec![("Host".into(), "h".into())],
                     body: None,
                 };
-                let response = fetch_on_stream(Box::new(MemoryStream { raw, at: 0 }), &request, None).await.unwrap();
+                let response = fetch_on_stream(Box::new(MemoryStream { raw, at: 0 }), &request, None)
+                    .await
+                    .unwrap();
                 let mut body = response.body.into_stream();
                 let mut bytes = 0;
                 while let Some(chunk) = body.next().await {

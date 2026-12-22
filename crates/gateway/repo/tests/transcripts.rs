@@ -139,7 +139,7 @@ fn rust_repo_replays_typescript_transcripts() {
             } else {
                 dispatch::dispatch(ctx, call, args)
             };
-            let mut actual = match outcome {
+            let actual = match outcome {
                 Ok(value) => json!({ "result": value }),
                 Err(error) => json!({ "error": error.to_string() }),
             };
@@ -147,8 +147,11 @@ fn rust_repo_replays_typescript_transcripts() {
                 Some(error) => json!({ "error": error }),
                 None => json!({ "result": step["result"] }),
             };
-            floway_json::normalize_as_js_numbers(&mut actual);
+            // Only the expected side: Rust must already print numbers as JS
+            // does. Compared as text, since `Value` equality ignores key order
+            // and key order is part of what JS callers see.
             floway_json::normalize_as_js_numbers(&mut expected);
+            let (actual, expected) = (actual.to_string(), expected.to_string());
             if actual != expected {
                 failures.push(format!(
                     "{name} step {i} {call}:\n  expected {expected}\n  actual   {actual}"
@@ -178,5 +181,5 @@ fn rust_repo_replays_typescript_transcripts() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(transcripts.len(), 25);
+    assert_eq!(transcripts.len(), 30);
 }
