@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the static single-file binaries for Linux x64 and arm64 (musl).
 # Usage: scripts/build-linux.sh [target ...]
-#   FLOWAY_WEB_DIST_BUILD_DIR  dashboard bundle to embed (default: floway submodule's web/app/dist/client)
+#   FLOWAY_WEB_DIST_BUILD_DIR  dashboard bundle to embed (default: web/dist, made by scripts/build-web.mjs)
 #   CARGO_TARGET_DIR           cargo output directory
 set -euo pipefail
 cd "$(dirname "$0")/.."

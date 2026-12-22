@@ -119,6 +119,8 @@ impl RepoEnv for World {
 struct Outside {
     script: Arc<Mutex<VecDeque<Exchange>>>,
     differences: Arc<Mutex<Vec<String>>>,
+    /// Answers only when as many requests are waiting.
+    together: Option<Arc<tokio::sync::Barrier>>,
 }
 
 /// As iterating over `Headers` lists them.
@@ -195,6 +197,9 @@ impl Outside {
             headers: header_lines(&request.headers),
             body: String::from_utf8_lossy(&body).into_owned(),
         };
+        if let Some(together) = &self.together {
+            together.wait().await;
+        }
         let expected = {
             let mut script = self.script.lock().unwrap();
             let is_alike = |known: &Exchange| known.sent.url == sent.url && known.sent.method == sent.method;
@@ -705,6 +710,67 @@ suites! {
     upstreams: "upstreams.generated.json",
     upstream_actions: "upstream-actions.generated.json",
     transfer: "transfer.generated.json",
+}
+
+/// The dashboard lists the models of an upstream it just created, while the
+/// server does so by itself. The one that is stored second has its answer too.
+#[tokio::test]
+async fn listings_of_models_that_meet() {
+    let mut server = Server::new(Vec::new()).await;
+    server.world.now.store(1_800_000_000_000, Ordering::Relaxed);
+    server.outside.together = Some(Arc::new(tokio::sync::Barrier::new(2)));
+    let listing = Exchange {
+        sent: Sent {
+            url: "up.example:443 -> https://up.example:443/v1/models".to_owned(),
+            method: "GET".to_owned(),
+            ..Sent::default()
+        },
+        answer: Answer {
+            headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+            body: Some(r#"{"object":"list","data":[{"id":"gpt-5","object":"model"}]}"#.to_owned()),
+            ..Answer::default()
+        },
+    };
+    server.outside.script.lock().unwrap().extend([listing.clone(), listing]);
+    let env = [("ADMIN_KEY", "secret"), ("RUNTIME_LOCATION", "LOCAL")];
+    let router = server.router(&env.map(|(name, value)| (name.to_owned(), value.to_owned())).into());
+    let ask = |path: String, body: Value| {
+        let request = http::Request::post(path)
+            .header("x-floway-admin-key", "secret")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let router = router.clone();
+        async move {
+            let response = router.oneshot(request).await.unwrap();
+            let status = response.status().as_u16();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&body).unwrap())
+        }
+    };
+    let upstream = json!({
+        "kind": "custom",
+        "name": "New",
+        "hue": 0,
+        // So that the only listings are those asked for below.
+        "enabled": false,
+        "config": {
+            "baseUrl": "https://up.example",
+            "apiKey": "key",
+            "authStyle": "bearer",
+            "endpoints": { "openaiChatCompletions": {} },
+            "ingressHeadersRules": [],
+            "modelsFetch": { "enabled": true, "authStyle": "bearer" },
+        },
+    });
+    let (status, created) = ask("/api/upstreams".to_owned(), upstream).await;
+    assert_eq!(status, 201, "{created}");
+    let path = format!("/api/upstreams/{}/list-models", created["id"].as_str().unwrap());
+    let both = tokio::join!(ask(path.clone(), json!({})), ask(path, json!({})));
+    for (status, listed) in <[_; 2]>::from(both) {
+        assert_eq!(status, 200, "{listed}");
+        assert_eq!(listed["data"][0]["upstreamModelId"], "gpt-5", "{listed}");
+    }
 }
 
 /// The files that the environment names.

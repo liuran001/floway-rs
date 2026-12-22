@@ -9,6 +9,7 @@ use floway_gateway_access_control::UpstreamEditLevel;
 use floway_gateway_catalog::{ModelsRefreshError, ModelsRefreshOutcome, Publication};
 use floway_gateway_repo::upstreams::{StoredUpstreamRecord, UpstreamModelSource};
 use floway_gateway_runtime::Caller;
+use floway_upstream_shared::record::UpstreamRecord;
 use regress::Regex;
 use serde_json::{Value, json};
 
@@ -18,19 +19,31 @@ use crate::access_control::resolve_upstream_edit_level;
 use crate::http::{Answer, ControlPlane, Fault, Params, Service, answer, not_found, ok};
 
 const MODEL_LISTING_FAILURE_CODE: &str = "upstream_model_listing_failed";
+const ATTEMPTS: usize = 3;
 const CHANGED: &str = "Upstream changed during models refresh";
 
 /// The upstream if it is still at `version`, with the state of its models.
-async fn still_at(
+/// What a listing depends on is the same; the state holds credentials that
+/// the listing itself may have renewed.
+fn is_unedited(before: &StoredUpstreamRecord, after: &StoredUpstreamRecord) -> bool {
+    let after = UpstreamRecord {
+        state: before.state.clone(),
+        ..after.record.clone()
+    };
+    before.record == after
+}
+
+/// The upstream as it is now, unless `is_same` says that it was changed.
+async fn unchanged(
     control_plane: &ControlPlane,
     id: &str,
-    version: i64,
+    is_same: impl FnOnce(&StoredUpstreamRecord) -> bool,
 ) -> Result<(StoredUpstreamRecord, Value), Fault> {
     let id = id.to_owned();
     let read =
         move |repo: floway_gateway_repo::Ctx<'_>| Ok((repo.upstreams().get_by_id(&id)?, active_count(repo, &id)?));
     let (record, count) = control_plane.call(read).await?;
-    let record = record.filter(|record| record.version == version);
+    let record = record.filter(is_same);
     let record = record.ok_or_else(|| conflict(CHANGED))?;
     let cache = control_plane.vendors().models_cache(&record, count);
     Ok((record, cache))
@@ -56,19 +69,32 @@ pub async fn list_models(State(control_plane): Service, caller: Caller, params: 
     if control_plane.vendors().find(&record.kind).is_none() {
         return Err(conflict(unavailable(&record.kind)));
     }
-    let (id, version) = (&*record.id, record.version);
-    let failure = match control_plane.models.refresh_now(id, version).await {
-        Ok(ModelsRefreshOutcome::Discovered {
-            entries,
-            publication: Publication::Published { version },
-        }) => {
-            let (_, cache) = still_at(&control_plane, id, version).await?;
-            let listed = entries.iter().filter(|entry| entry.source == UpstreamModelSource::Auto);
-            let data: Vec<_> = listed.map(|entry| ListedModel::new(&entry.model)).collect();
-            return ok(&json!({ "kind": record.kind, "data": data, "modelsCache": cache }));
-        }
-        Ok(_) => return Err(conflict(CHANGED)),
-        Err(failure) => failure,
+    let (id, mut version) = (&*record.id, record.version);
+    let mut attempts = 0;
+    let failure = loop {
+        attempts += 1;
+        let (entries, cache) = match control_plane.models.refresh_now(id, version).await {
+            Ok(ModelsRefreshOutcome::Discovered { entries, publication }) => {
+                let (_, cache) = unchanged(&control_plane, id, |now| match publication {
+                    Publication::Published { version } => now.version == version,
+                    // To another listing of the same upstream, such as the one
+                    // that starts by itself when an upstream was saved.
+                    Publication::LostRace => is_unedited(&record, now),
+                })
+                .await?;
+                (entries, cache)
+            }
+            Ok(ModelsRefreshOutcome::Superseded) if attempts < ATTEMPTS => {
+                let (now, _) = unchanged(&control_plane, id, |now| is_unedited(&record, now)).await?;
+                version = now.version;
+                continue;
+            }
+            Ok(_) => return Err(conflict(CHANGED)),
+            Err(failure) => break failure,
+        };
+        let listed = entries.iter().filter(|entry| entry.source == UpstreamModelSource::Auto);
+        let data: Vec<_> = listed.map(|entry| ListedModel::new(&entry.model)).collect();
+        return ok(&json!({ "kind": record.kind, "data": data, "modelsCache": cache }));
     };
     let message = failure.to_string();
     let (status, error) = match failure {
@@ -84,6 +110,6 @@ pub async fn list_models(State(control_plane): Service, caller: Caller, params: 
         ModelsRefreshError::Other(error) if !is_malformed_config(&message) => return Err(error.into()),
         _ => (StatusCode::BAD_REQUEST, message.into()),
     };
-    let (_, cache) = still_at(&control_plane, id, version).await?;
+    let (_, cache) = unchanged(&control_plane, id, |now| now.version == version).await?;
     answer(status, &json!({ "error": error, "modelsCache": cache }))
 }

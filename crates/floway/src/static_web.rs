@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use anyhow::Context as _;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Request;
@@ -31,7 +32,9 @@ use floway_http::decode_uri_component;
 pub(crate) struct EmbeddedAsset {
     pub path: &'static str,
     pub sha256: &'static str,
-    pub raw: &'static [u8],
+    pub len: usize,
+    /// Absent when there are compressed variants.
+    pub raw: Option<&'static [u8]>,
     pub br: Option<&'static [u8]>,
     pub gzip: Option<&'static [u8]>,
 }
@@ -99,11 +102,28 @@ impl AssetSource {
 }
 
 struct Asset {
-    raw: Bytes,
+    len: usize,
+    raw: Option<Bytes>,
     br: Option<Bytes>,
     gzip: Option<Bytes>,
     etag_basis: String,
     modified: Option<SystemTime>,
+}
+
+impl Asset {
+    async fn unpacked(self) -> anyhow::Result<Bytes> {
+        if let Some(raw) = self.raw {
+            return Ok(raw);
+        }
+        let gzip = self.gzip.context("an embedded asset without its bytes")?;
+        Ok(tokio::task::spawn_blocking(move || -> std::io::Result<Bytes> {
+            use std::io::Read as _;
+            let mut raw = Vec::with_capacity(self.len);
+            flate2::read::GzDecoder::new(&gzip[..]).read_to_end(&mut raw)?;
+            Ok(Bytes::from(raw))
+        })
+        .await??)
+    }
 }
 
 impl AssetSource {
@@ -112,10 +132,11 @@ impl AssetSource {
             Self::Embedded => Ok(WEB_ASSETS.binary_search_by(|asset| asset.path.cmp(rel)).ok().map(|i| {
                 let asset = &WEB_ASSETS[i];
                 Asset {
-                    raw: Bytes::from_static(asset.raw),
+                    len: asset.len,
+                    raw: asset.raw.map(Bytes::from_static),
                     br: asset.br.map(Bytes::from_static),
                     gzip: asset.gzip.map(Bytes::from_static),
-                    etag_basis: format!("{:x}-{}", asset.raw.len(), &asset.sha256[..16]),
+                    etag_basis: format!("{:x}-{}", asset.len, &asset.sha256[..16]),
                     modified: None,
                 }
             })),
@@ -140,7 +161,8 @@ impl AssetSource {
                 let modified = meta.modified()?;
                 let modified_ms = modified.duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
                 Ok(Some(Asset {
-                    raw,
+                    len: raw.len(),
+                    raw: Some(raw),
                     br: None,
                     gzip: None,
                     etag_basis: format!("{:x}-{:x}", meta.len(), modified_ms),
@@ -217,7 +239,7 @@ async fn respond(
     immutable: bool,
 ) -> anyhow::Result<Response> {
     let file_type = file_type_for(rel);
-    let can_compress = file_type.compressible && asset.raw.len() >= MIN_COMPRESS_BYTES;
+    let can_compress = file_type.compressible && asset.len >= MIN_COMPRESS_BYTES;
     let accept = headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok());
     let encoding = if can_compress {
         negotiate_content_encoding(accept, STATIC_CONTENT_ENCODINGS)
@@ -255,14 +277,14 @@ async fn respond(
     }
 
     let body = match encoding {
-        None => asset.raw,
+        None => asset.unpacked().await?,
         Some("br") => match asset.br {
             Some(bytes) => bytes,
-            None => compress(asset.raw, Coding::Brotli).await?,
+            None => compress(asset.unpacked().await?, Coding::Brotli).await?,
         },
         Some(_) => match asset.gzip {
             Some(bytes) => bytes,
-            None => compress(asset.raw, Coding::Gzip).await?,
+            None => compress(asset.unpacked().await?, Coding::Gzip).await?,
         },
     };
     builder = builder.header(header::CONTENT_LENGTH, body.len());
@@ -494,6 +516,16 @@ mod tests {
         let t = UNIX_EPOCH + std::time::Duration::from_secs(784_111_777);
         assert_eq!(http_date(t), "Sun, 06 Nov 1994 08:49:37 GMT");
         assert_eq!(parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT"), Some(784_111_777));
+    }
+
+    #[tokio::test]
+    async fn embedded_assets_unpack_to_their_files() {
+        for asset in WEB_ASSETS {
+            let found = AssetSource::Embedded.get(asset.path).await.unwrap().unwrap();
+            let raw = found.unpacked().await.unwrap();
+            assert_eq!(raw.len(), asset.len, "{}", asset.path);
+            assert_eq!(floway_platform::sha256_hex(&raw), asset.sha256, "{}", asset.path);
+        }
     }
 
     #[test]

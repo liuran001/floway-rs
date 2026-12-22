@@ -76,6 +76,7 @@ environment must drop them, and the binary refuses to start while
 | Surface | Requirement | Verified by |
 |---|---|---|
 | Gateway paths | `GATEWAY_PATH_PREFIXES` / `GATEWAY_EXACT_PATHS` route to the gateway (404s included); other GET/HEAD requests are dashboard assets or the SPA fallback. | `gateway_paths::tests`, `static_web::tests` |
+| Dashboard pages | Every page says the same in a browser, for administrators, other users and nobody, and so do the usual actions. | `node parity/pages.mjs` (needs a browser) |
 | Dashboard assets | `/assets/*` immutable for a year, everything else `no-cache`; br/gzip negotiation per `negotiateContentEncoding`; `_headers`/`_redirects` never served; `/LICENSE` served. | `static_web::tests` |
 | Data-plane routes | Every path of `PUBLIC_DATA_PLANE_ROUTES` with the same protocol behavior, upstream status/header passthrough and error envelopes. | parity harness (`parity/expected-pass.txt`), `crates/gateway/data-plane/tests/replay.rs` |
 | Control-plane routes | Same paths, methods, request validation and JSON response shapes the dashboard consumes. | whole requests against the TS server, comparing answers, outbound calls and every table: `crates/gateway/app/tests/control_plane` (`scripts/golden/control-plane.mts`) |
@@ -101,6 +102,7 @@ environment must drop them, and the binary refuses to start while
 | Surface | Node target | Binary | Why it is safe |
 |---|---|---|---|
 | Embedded asset validators | Weak ETag from size and mtime, plus `Last-Modified`. | Weak ETag from size and content hash, no `Last-Modified`. | Embedded files have no mtime; browsers revalidate with `If-None-Match`. |
+| Dashboard | Pages for plugins; Claude subscriptions among the kinds of new upstreams; `Node.js` as the runtime. | Without these, by `web/dashboard.patch`; otherwise the same bundle, built by `scripts/build-web.mjs`. | There are no plugins and no such upstreams. |
 | Missing dashboard bundle | 503 text names `pnpm run build:web`. | 503 text names the binary. | Human-readable only. |
 | Plugins | Plugin runtime, SDK tarballs and plugin routes. | Removed. | Product decision (2026-12-21). |
 | Cloudflare target | Workers, D1, R2, KV, Durable Objects. | Not supported. | Product decision (2026-12-21). |
@@ -178,6 +180,7 @@ environment must drop them, and the binary refuses to start while
 | Malformed bodies of `/api/setup` | Zod's own error object with every issue, as nothing else in the control plane answers. | `{"error": "<first issue>"}` with the same status, as on every other route. | The dashboard shows a text. |
 | A request-log export that fails midway | Logged, and the download ends as if it were complete. | The connection is broken off. | Nobody takes a part for the whole. |
 | Failures of a setup script in the log | The name and stack of the error. | Which step failed. | Neither may tell the token or the API key. |
+| `list-models` right after an upstream was created or saved | 409 `Upstream changed during models refresh` whenever the server's own refresh, which starts at the same time, is stored first. | The listing. | The dashboard shows the 409 as a failure on the page of the new upstream. |
 | Control-plane changes that meet each other | Several statements with a check for a conflict in between. | Each request's reads and writes are one step for the database. | The same answers without the races. |
 | Upstreams in answers of the control plane | The members of configurations, states and `option_defaults` in the order each vendor's code writes them. | The same members, some in another order. | Same JSON objects. |
 | Expiry dates in an imported ChatGPT account | Whatever `Date.parse` of V8 reads, such as `Feb 1 2026`. | Unix seconds or ISO 8601, as the form says. | Exported files hold nothing else. |

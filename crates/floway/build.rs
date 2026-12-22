@@ -1,7 +1,7 @@
 //! Build-time inputs of the single binary:
-//! - the dashboard bundle (`web/app/dist/client` of the pinned `floway`
-//!   submodule, or `FLOWAY_WEB_DIST_BUILD_DIR`), embedded with brotli and gzip
-//!   variants precompressed so serving it costs no CPU;
+//! - the dashboard bundle (`web/dist` as made by `scripts/build-web.mjs`, or
+//!   `FLOWAY_WEB_DIST_BUILD_DIR`), embedded with brotli and gzip variants
+//!   precompressed so serving it costs no CPU;
 //! - the Floway commit this tree is synced to, for `floway version`.
 
 use std::env;
@@ -25,6 +25,12 @@ fn main() {
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let floway_dir = manifest_dir.join("../../floway");
 
+    let commit = floway_commit(&floway_dir);
+    println!(
+        "cargo::rustc-env=FLOWAY_SYNCED_COMMIT={}",
+        commit.as_deref().unwrap_or("unknown")
+    );
+
     println!("cargo::rerun-if-env-changed=FLOWAY_WEB_DIST_BUILD_DIR");
     let dist = match env::var_os("FLOWAY_WEB_DIST_BUILD_DIR") {
         Some(dir) => {
@@ -36,16 +42,32 @@ fn main() {
             );
             Some(dir)
         }
-        None => Some(floway_dir.join("web/app/dist/client")).filter(|dir| dir.is_dir()),
+        None => built_dashboard(&manifest_dir.join("../../web"), commit.as_deref()),
     };
     embed_web(dist.as_deref(), &out_dir);
-    floway_commit(&floway_dir);
+}
+
+/// The bundle in `web/dist`, which must be of the pinned commit and patch.
+fn built_dashboard(web: &Path, commit: Option<&str>) -> Option<PathBuf> {
+    let dist = web.join("dist");
+    for input in [dist.join("floway-commit"), web.join("dashboard.patch")] {
+        println!("cargo::rerun-if-changed={}", input.display());
+    }
+    let built_from = fs::read_to_string(dist.join("floway-commit")).ok()?;
+    let same_patch = fs::read(dist.join("dashboard.patch")).ok() == fs::read(web.join("dashboard.patch")).ok();
+    assert!(
+        commit.is_none_or(|commit| commit == built_from) && same_patch,
+        "web/dist is out of date; run `node scripts/build-web.mjs`"
+    );
+    Some(dist.join("client"))
 }
 
 fn embed_web(dist: Option<&Path>, out_dir: &Path) {
     let mut out = String::new();
     let Some(dist) = dist else {
-        println!("cargo::warning=dashboard bundle not found; the binary will answer dashboard pages with 503");
+        println!(
+            "cargo::warning=web/dist not found (scripts/build-web.mjs makes it); the binary will answer dashboard pages with 503"
+        );
         out.push_str("pub(crate) static WEB_ASSETS: &[EmbeddedAsset] = &[];\n");
         fs::write(out_dir.join("web_assets.rs"), out).unwrap();
         return;
@@ -90,22 +112,28 @@ fn embed_web(dist: Option<&Path>, out_dir: &Path) {
             .map(|(_, ext)| ext.to_ascii_lowercase())
             .unwrap_or_default();
         let compressible = base == "LICENSE" || COMPRESSIBLE.contains(&ext.as_str());
-        let (br, gzip) = if compressible && raw.len() >= MIN_COMPRESS_BYTES {
+        let (raw_bytes, br, gzip) = if compressible && raw.len() >= MIN_COMPRESS_BYTES {
             let br_path = compressed_dir.join(format!("{index}.br"));
             let gz_path = compressed_dir.join(format!("{index}.gz"));
             write_brotli(&raw, &br_path);
             write_gzip(&raw, &gz_path);
+            // The file itself is the gzip variant unpacked.
             (
+                "None".to_owned(),
                 format!("Some(include_bytes!({:?}))", s(&br_path)),
                 format!("Some(include_bytes!({:?}))", s(&gz_path)),
             )
         } else {
-            ("None".to_owned(), "None".to_owned())
+            (
+                format!("Some(include_bytes!({:?}))", s(&path)),
+                "None".to_owned(),
+                "None".to_owned(),
+            )
         };
         writeln!(
             out,
-            "    EmbeddedAsset {{ path: {rel:?}, sha256: {sha256:?}, raw: include_bytes!({:?}), br: {br}, gzip: {gzip} }},",
-            s(&path)
+            "    EmbeddedAsset {{ path: {rel:?}, sha256: {sha256:?}, len: {}, raw: {raw_bytes}, br: {br}, gzip: {gzip} }},",
+            raw.len()
         )
         .unwrap();
     }
@@ -150,7 +178,7 @@ fn write_gzip(raw: &[u8], path: &Path) {
     encoder.finish().unwrap();
 }
 
-fn floway_commit(floway_dir: &Path) {
+fn floway_commit(floway_dir: &Path) -> Option<String> {
     let git = |args: &[&str]| {
         Command::new("git")
             .arg("-C")
@@ -164,8 +192,7 @@ fn floway_commit(floway_dir: &Path) {
     if let Some(git_dir) = git(&["rev-parse", "--absolute-git-dir"]) {
         println!("cargo::rerun-if-changed={git_dir}/HEAD");
     }
-    let commit = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".to_owned());
-    println!("cargo::rustc-env=FLOWAY_SYNCED_COMMIT={commit}");
+    git(&["rev-parse", "HEAD"])
 }
 
 fn hex(bytes: &[u8]) -> String {

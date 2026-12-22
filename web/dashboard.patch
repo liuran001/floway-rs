@@ -1,0 +1,164 @@
+diff --git a/web/app/src/components/overview/system-status-card.tsx b/web/app/src/components/overview/system-status-card.tsx
+index 64e6438..8de31fb 100644
+--- a/web/app/src/components/overview/system-status-card.tsx
++++ b/web/app/src/components/overview/system-status-card.tsx
+@@ -34,9 +34,7 @@ export function OverviewSystemStatusCard({ status }: { status: SystemStatus | nu
+ 
+   const runtimeLabel = status.runtime.kind === 'cloudflare'
+     ? t('overview.system.runtimeCloudflare')
+-    : status.runtime.nodeVersion
+-      ? `${t('overview.system.runtimeNode')} v${status.runtime.nodeVersion}`
+-      : t('overview.system.runtimeNode');
++    : 'Rust';
+ 
+   const logsSummary = !status.requestLogs.enabled
+     ? t('overview.system.logsDisabled')
+diff --git a/web/app/src/components/sidebar/pages.ts b/web/app/src/components/sidebar/pages.ts
+index f76cfc0..0a02a19 100644
+--- a/web/app/src/components/sidebar/pages.ts
++++ b/web/app/src/components/sidebar/pages.ts
+@@ -1,5 +1,4 @@
+ import {
+-  Apps20Color,
+   Chat20Color,
+   Clipboard20Color,
+   Cloud20Color,
+@@ -79,7 +78,6 @@ export const navGroups: NavGroup[] = [
+     items: [
+       { to: '/dashboard/admin/users', labelKey: 'directory.title', icon: People20Color, adminOnly: true },
+       { to: '/dashboard/admin/permissions', labelKey: 'permissions.title', icon: LockShield20Color, permissions: true },
+-      { to: '/dashboard/admin/plugins', labelKey: 'plugins.title', icon: Apps20Color, adminOnly: true },
+       { to: '/dashboard/admin/backup-restore', labelKey: 'backupRestore.title', icon: Database20Color, adminOnly: true },
+       { to: '/dashboard/admin/site-settings', labelKey: 'settings.site.title', icon: Settings20Color, adminOnly: true },
+     ],
+diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
+index daba203..7fa4297 100644
+--- a/web/app/src/i18n/locales/en.ts
++++ b/web/app/src/i18n/locales/en.ts
+@@ -2167,12 +2167,12 @@ const en = {
+         message: 'Uninstall {{name}}?',
+       },
+       degraded: {
+-        upstreamSummary: 'Plugin unavailable',
++        upstreamSummary: 'Not supported',
+         uiUnavailableSummary: 'Settings UI unavailable',
+         modelsUnavailable: 'Unavailable',
+-        upstreamTooltip: 'The plugin for this upstream is disabled or incompatible.',
+-        bannerTitle: 'Plugin for {{name}} is unavailable',
+-        bannerDescription: 'The plugin for this upstream is disabled or incompatible. Saved configuration is shown read-only below.',
++        upstreamTooltip: 'This server does not support this type of upstream.',
++        bannerTitle: '{{name}} is not supported',
++        bannerDescription: 'This server does not support this type of upstream. Saved configuration is shown read-only below.',
+         uiUnavailableBannerTitle: 'Settings UI for {{name}} is unavailable',
+         uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
+         configPreview: 'Saved configuration',
+diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
+index b7ce9a8..6f8d75c 100644
+--- a/web/app/src/i18n/locales/zh-Hans.ts
++++ b/web/app/src/i18n/locales/zh-Hans.ts
+@@ -2140,12 +2140,12 @@ const zhHansCN = {
+         message: '确定要卸载 {{name}} 吗？',
+       },
+       degraded: {
+-        upstreamSummary: '插件不可用',
++        upstreamSummary: '不受支持',
+         uiUnavailableSummary: '设置界面不可用',
+         modelsUnavailable: '不可用',
+-        upstreamTooltip: '该上游对应的插件已禁用或不兼容。',
+-        bannerTitle: '{{name}} 对应的插件不可用',
+-        bannerDescription: '该上游对应的插件已禁用或不兼容。已保存的配置在下方以只读方式展示。',
++        upstreamTooltip: '此服务器不支持该类型的上游。',
++        bannerTitle: '不支持 {{name}}',
++        bannerDescription: '此服务器不支持该类型的上游。已保存的配置在下方以只读方式展示。',
+         uiUnavailableBannerTitle: '{{name}} 的设置界面不可用',
+         uiUnavailableBannerDescription: '请求流量仍正常运行，但连接配置在更新该插件前仅支持只读查看。',
+         configPreview: '已保存配置',
+diff --git a/web/app/src/plugins/loader.ts b/web/app/src/plugins/loader.ts
+index 24d1984..1ddd8d7 100644
+--- a/web/app/src/plugins/loader.ts
++++ b/web/app/src/plugins/loader.ts
+@@ -1,4 +1,4 @@
+-import { api, authFetch, callApi } from '../api/client';
++import { authFetch } from '../api/client';
+ import { i18n } from '../i18n';
+ import {
+   commitWebPluginClientState,
+@@ -399,21 +399,8 @@ const isSameClientEntry = (
+ const runSyncWebPlugins = async (): Promise<void> => {
+   ensureLanguageListener();
+ 
+-  const result = await callApi(() => api.api.plugins['web-runtime'].$get());
+-  if (result.error) {
+-    const syncError = result.error.message || (result.error.status > 0 ? `HTTP ${result.error.status}` : 'Unknown error');
+-    console.error('[plugins] failed to sync web plugins:', result.error.cause ?? result.error);
+-    commitWebPluginClientState({ syncError });
+-    return;
+-  }
+-
+-  const payload = result.data;
+-  if (!Array.isArray(payload?.plugins)) {
+-    const syncError = 'Invalid /api/plugins/web-runtime response payload';
+-    console.error('[plugins] failed to sync web plugins:', syncError);
+-    commitWebPluginClientState({ syncError });
+-    return;
+-  }
++  // This server runs no plugins.
++  const payload: { readonly plugins: readonly PluginWebRuntimeEntry[] } = { plugins: [] };
+ 
+   const previousClientPlugins = getWebPluginClientState().plugins;
+   const nextIds = new Set(payload.plugins.map(entry => entry.id));
+diff --git a/web/app/src/routes.ts b/web/app/src/routes.ts
+index 4a45156..652548f 100644
+--- a/web/app/src/routes.ts
++++ b/web/app/src/routes.ts
+@@ -44,10 +44,6 @@ export default [
+     route('monitor/performance', 'routes/dashboard-monitor-performance.tsx'),
+     route('admin/users', 'routes/dashboard-admin-users.tsx'),
+     route('admin/permissions', 'routes/dashboard-admin-permissions.tsx'),
+-    route('admin/plugins', 'routes/dashboard-admin-plugins-layout.tsx', [
+-      index('routes/dashboard-admin-plugins.tsx'),
+-      route(':pluginId', 'routes/dashboard-admin-plugins-detail.tsx'),
+-    ]),
+     route('admin/backup-restore', 'routes/dashboard-admin-backup-restore.tsx'),
+     route('admin/site-settings', 'routes/dashboard-admin-site-settings.tsx'),
+     route('settings', 'routes/dashboard-settings.tsx'),
+diff --git a/web/app/src/upstreams/index.ts b/web/app/src/upstreams/index.ts
+index d70a0d2..8ffc08e 100644
+--- a/web/app/src/upstreams/index.ts
++++ b/web/app/src/upstreams/index.ts
+@@ -20,7 +20,6 @@ import { createUpstreamContributionDriver } from '../plugins/upstream-driver';
+ import { useUserPreferences } from '../stores/use-preferences';
+ import { azureWebMeta } from '@floway-dev/upstream-azure-web/meta';
+ import { chatgptWebMeta } from '@floway-dev/upstream-chatgpt-web/meta';
+-import { claudeCodeWebMeta } from '@floway-dev/upstream-claude-code-web/meta';
+ import { cloudflareWebMeta } from '@floway-dev/upstream-cloudflare-web/meta';
+ import { copilotWebMeta } from '@floway-dev/upstream-copilot-web/meta';
+ import { customWebMeta } from '@floway-dev/upstream-custom-web/meta';
+@@ -139,11 +138,6 @@ const chatgptEditor = createPreloadableBuiltinEditor(
+     ConfigSection: module.ChatGPTConfig as ConfigSectionComponent,
+   })),
+ );
+-const claudeCodeEditor = createPreloadableBuiltinEditor(
+-  () => import('@floway-dev/upstream-claude-code-web/config-section').then(module => ({
+-    ConfigSection: module.ClaudeCodeConfig as ConfigSectionComponent,
+-  })),
+-);
+ const kimiCodeEditor = createPreloadableBuiltinEditor(
+   () => import('@floway-dev/upstream-kimi-code-web/config-section').then(module => ({
+     ConfigSection: module.KimiCodeConfig as ConfigSectionComponent,
+@@ -162,7 +156,6 @@ const BUILTIN_EDITOR_PRELOADERS: Readonly<Record<string, () => Promise<void>>> =
+   [vertexWebMeta.kind]: vertexEditor.preload,
+   [copilotWebMeta.kind]: copilotEditor.preload,
+   [chatgptWebMeta.kind]: chatgptEditor.preload,
+-  [claudeCodeWebMeta.kind]: claudeCodeEditor.preload,
+   [kimiCodeWebMeta.kind]: kimiCodeEditor.preload,
+   [ollamaWebMeta.kind]: ollamaEditor.preload,
+ };
+@@ -176,7 +169,6 @@ const BUILTIN_UPSTREAM_WEB_REGISTRATIONS: readonly AnyUpstreamWebRegistration[]
+   { ...vertexWebMeta, ...vertexEditor.sections },
+   { ...copilotWebMeta, ...copilotEditor.sections },
+   { ...chatgptWebMeta, ...chatgptEditor.sections },
+-  { ...claudeCodeWebMeta, ...claudeCodeEditor.sections },
+   { ...kimiCodeWebMeta, ...kimiCodeEditor.sections },
+   { ...ollamaWebMeta, ...ollamaEditor.sections },
+ ];
