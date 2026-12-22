@@ -9,11 +9,12 @@ use floway_gateway_dial::{DialEnvironment, DialPolicyError, ProxyEntry, RequestD
 use floway_gateway_repo::proxies::{BackoffRow, ProxyDialBackoffPolicy, ProxyInput};
 use floway_gateway_repo::{Ctx, MigrationSource, Repo, SqlDatabase, SystemRepoEnv, apply_migrations};
 use floway_http::{
-    BoxFuture, DialStage, FetchRequest, HttpError, HttpRequest, HttpResponse, ProtocolErrorCode, RequestBody,
-    ResponseBody, is_failover_transport_error,
+    BoxFuture, DialStage, FetchRequest, HttpError, HttpRequest, HttpResponse, ProtocolErrorCode, RandomSource,
+    RequestBody, ResponseBody, WebSocketConnection, WsUpgradeOptions, is_failover_transport_error,
+    ws_connect_on_stream,
 };
 use floway_platform::FileStore;
-use floway_proxy::ProxyRequestTarget;
+use floway_proxy::{ProxyRequestTarget, WebSocketRequest};
 use floway_upstream_shared::proxy_fallback_list::ProxyFallbackEntry;
 
 type Outcome = Result<(), HttpError>;
@@ -80,13 +81,53 @@ impl Transport for Script {
         target: &'a ProxyRequestTarget,
         request: &'a HttpRequest,
     ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
-        let route = format!(
-            "{}/{:?}",
-            proxy.config.host(),
-            proxy.dial_timeout.map(|timeout| timeout.as_secs())
-        );
-        Box::pin(async move { self.answer(route, spell(target, request)) })
+        Box::pin(async move { self.answer(route_name(proxy), spell(target, request)) })
     }
+
+    fn web_socket<'a>(
+        &'a self,
+        proxy: Option<&'a ProxyEntry>,
+        target: &'a ProxyRequestTarget,
+        request: &'a WebSocketRequest,
+    ) -> BoxFuture<'a, Result<WebSocketConnection, HttpError>> {
+        Box::pin(async move {
+            let route = proxy.map_or("direct_connect".to_owned(), route_name);
+            let ProxyRequestTarget { host, port, tls, .. } = target;
+            self.answer(route, format!("{host} {port} {tls} {request:?}"))?;
+            Ok(accepted_connection().await)
+        })
+    }
+}
+
+fn route_name(proxy: &ProxyEntry) -> String {
+    let timeout = proxy.dial_timeout.map(|timeout| timeout.as_secs());
+    format!("{}/{timeout:?}", proxy.config.host())
+}
+
+struct Zeros;
+
+impl RandomSource for Zeros {
+    fn fill(&self, buf: &mut [u8]) {
+        buf.fill(0);
+    }
+}
+
+/// A connection whose peer answers for a key of zeros and is gone.
+async fn accepted_connection() -> WebSocketConnection {
+    let (client, mut server) = tokio::io::duplex(1024);
+    let answer = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+        Sec-WebSocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=\r\n\r\n";
+    tokio::io::AsyncWriteExt::write_all(&mut server, answer.as_bytes())
+        .await
+        .unwrap();
+    let options = WsUpgradeOptions {
+        host: "h".to_owned(),
+        path: "/".to_owned(),
+        ..WsUpgradeOptions::default()
+    };
+    ws_connect_on_stream(Box::new(client), &options, None, Arc::new(Zeros))
+        .await
+        .unwrap()
 }
 
 struct World {
@@ -347,4 +388,38 @@ async fn sends_the_request_as_the_dialers_take_it() {
     world.fetch(&upstream(&[])).await.unwrap();
     let sent = r#"direct_connect POST ::1 8443 true /v1/x?a=b [("x-a", "1"), ("x-a", "2")] Some(Bytes(4))"#;
     assert_eq!(*world.script.calls.lock().unwrap(), [sent]);
+}
+
+#[tokio::test]
+async fn web_sockets_take_the_same_ways() {
+    let world = world(None).await;
+    let connect = async |list: &[&str], url: &str| {
+        let dial = RequestDial::new(world.environment.clone());
+        let dialer = dial.web_socket_dialer(&upstream(list)).await.unwrap();
+        let headers = vec![("X-A".to_owned(), "1".to_owned())];
+        dialer.connect(url.to_owned(), headers).await
+    };
+    world.script.fails(A, dial_error(DialStage::ProxyHandshake));
+    connect(&["a", "direct_fetch"], "wss://up.example/v1/x?a=b")
+        .await
+        .unwrap();
+    let sent = r#"up.example 443 true WebSocketRequest { path: "/v1/x?a=b", headers: [("X-A", "1")] }"#;
+    let calls = [format!("{A} {sent}"), format!("direct_connect {sent}")];
+    assert_eq!(*world.script.calls.lock().unwrap(), calls);
+    assert_eq!(world.backoffs().await.len(), 1);
+    world.script.routes();
+
+    // An answer to the upgrade ends the chain, whatever it says.
+    let refusal = HttpError::UpgradeRejected {
+        status: 429,
+        status_text: String::new(),
+        headers: Vec::new(),
+        body: Bytes::new(),
+    };
+    world.script.fails("direct_connect", refusal);
+    let error = connect(&["direct_connect", "b"], "ws://up.example:81/")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, HttpError::UpgradeRejected { status: 429, .. }));
+    assert_eq!(world.script.routes(), ["direct_connect"]);
 }

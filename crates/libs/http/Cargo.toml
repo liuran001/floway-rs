@@ -28,6 +28,7 @@ webpki-roots.workspace = true
 http.workspace = true
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde_json.workspace = true
+sha1.workspace = true
 
 [lints]
 workspace = true

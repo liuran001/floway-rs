@@ -15,6 +15,7 @@ mod request;
 mod socket;
 mod tls;
 mod ws;
+mod ws_client;
 
 pub use body::{BodyStream, ReplayableBody, RequestBody, ResponseBody, read_replayable_body};
 pub use client::{HttpResponse, fetch_on_stream};
@@ -29,3 +30,4 @@ pub use request::HttpRequest;
 pub use socket::{connect_tcp, normalize_dial_host};
 pub use tls::{TlsOptions, start_tls};
 pub use ws::{RandomSource, WsUpgradeOptions, ws_upgrade_and_frame};
+pub use ws_client::{WebSocketCloseInfo, WebSocketConnection, WebSocketDialer, WebSocketMessage, ws_connect_on_stream};

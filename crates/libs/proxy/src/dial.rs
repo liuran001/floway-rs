@@ -8,8 +8,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use floway_http::{
-    BoxedIo, DialStage, HttpError, HttpRequest, HttpResponse, RandomSource, TlsOptions, connect_tcp, fetch_on_stream,
-    start_tls,
+    BoxedIo, DialStage, HttpError, HttpRequest, HttpResponse, RandomSource, TlsOptions, WebSocketConnection,
+    WsUpgradeOptions, connect_tcp, fetch_on_stream, start_tls, ws_connect_on_stream,
 };
 
 use crate::DEFAULT_DIAL_DEADLINE_MS;
@@ -258,12 +258,8 @@ pub async fn run_proxied_request(
     run_request_on_stream(dialed, target, request, options).await
 }
 
-/// `runDirectConnectRequest`: the same pipeline over a raw TCP socket.
-pub async fn run_direct_connect_request(
-    target: &ProxyRequestTarget,
-    request: &HttpRequest,
-    options: &DialOptions,
-) -> Result<HttpResponse, HttpError> {
+/// `dialDirectConnectSocket`.
+async fn dial_direct(target: &ProxyRequestTarget, options: &DialOptions) -> Result<DialResult, HttpError> {
     let stream = with_deadline(
         options,
         |ms| {
@@ -275,7 +271,69 @@ pub async fn run_direct_connect_request(
         connect_or_dial_error(options, &target.host, target.port, false),
     )
     .await?;
-    run_request_on_stream(DialResult { stream, prefix: None }, target, request, options).await
+    Ok(DialResult { stream, prefix: None })
+}
+
+/// `runDirectConnectRequest`: the same pipeline over a raw TCP socket.
+pub async fn run_direct_connect_request(
+    target: &ProxyRequestTarget,
+    request: &HttpRequest,
+    options: &DialOptions,
+) -> Result<HttpResponse, HttpError> {
+    let dialed = dial_direct(target, options).await?;
+    run_request_on_stream(dialed, target, request, options).await
+}
+
+/// `WebSocketConnectRequest`. No upstream offers subprotocols.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebSocketRequest {
+    pub path: String,
+    /// A `Host` among them replaces that of the target.
+    pub headers: Vec<(String, String)>,
+}
+
+/// `runProxiedWebSocket`: dial, optional inner TLS, then an upgrade.
+pub async fn run_proxied_web_socket(
+    config: &ProxyConfig,
+    target: &ProxyRequestTarget,
+    request: &WebSocketRequest,
+    options: &DialOptions,
+) -> Result<WebSocketConnection, HttpError> {
+    let dialed = dial(config, &target.dial_target(), options).await?;
+    run_web_socket_on_stream(dialed, target, request, options).await
+}
+
+/// `runDirectConnectWebSocket`.
+pub async fn run_direct_connect_web_socket(
+    target: &ProxyRequestTarget,
+    request: &WebSocketRequest,
+    options: &DialOptions,
+) -> Result<WebSocketConnection, HttpError> {
+    let dialed = dial_direct(target, options).await?;
+    run_web_socket_on_stream(dialed, target, request, options).await
+}
+
+async fn run_web_socket_on_stream(
+    dialed: DialResult,
+    target: &ProxyRequestTarget,
+    request: &WebSocketRequest,
+    options: &DialOptions,
+) -> Result<WebSocketConnection, HttpError> {
+    let alpn = target.alpn.clone().unwrap_or_else(|| vec!["http/1.1".to_owned()]);
+    let opened = open_upstream_stream(dialed, target, Some(alpn), options).await?;
+    let (hosts, headers): (Vec<_>, Vec<_>) = request
+        .headers
+        .iter()
+        .cloned()
+        .partition(|(name, _)| name.eq_ignore_ascii_case("host"));
+    let host = hosts.into_iter().next_back().map(|(_, host)| host);
+    let upgrade = WsUpgradeOptions {
+        host: host.unwrap_or_else(|| default_host_header(target)),
+        path: request.path.clone(),
+        headers,
+        subprotocols: Vec::new(),
+    };
+    ws_connect_on_stream(opened.stream, &upgrade, opened.prefix, options.entropy.clone()).await
 }
 
 /// RFC 9110 §7.2: the port is omitted only when it is the scheme default.

@@ -1,7 +1,7 @@
-//! `wsUpgradeAndFrame` from `ws-upgrade.ts`: an RFC 6455 client handshake
-//! over a dialed stream, then a binary tunnel that carries each write as one
-//! masked binary frame and each received message as stream bytes. VLESS over
-//! WebSocket rides on it.
+//! `ws-upgrade.ts`: the RFC 6455 client handshake over a dialed stream, its
+//! frames, and `wsUpgradeAndFrame`, a binary tunnel that carries each write as
+//! one masked binary frame and each received message as stream bytes. VLESS over
+//! WebSocket rides on it. [`crate::ws_client`] has the message-level client.
 
 use std::io;
 use std::pin::Pin;
@@ -16,7 +16,7 @@ use tokio_util::io::poll_read_buf;
 use crate::error::{HttpError, ProtocolErrorCode};
 use crate::grammar::{forbidden_value_unit, is_token, js_trim, json_string, trim_ows};
 use crate::io::BoxedIo;
-use crate::parser::{HeadMessages, Wire, match_status_line, read_head_section};
+use crate::parser::{HeadMessages, Wire, match_status_line, read_head_section, read_rejection_body};
 
 /// Randomness for the handshake key and frame masks.
 pub trait RandomSource: Send + Sync {
@@ -35,10 +35,10 @@ const WS_RESERVED_HEADER_NAMES: [&str; 6] = [
 ];
 const WS_SHORT_LEN_MAX: usize = 125;
 const WS_16BIT_LEN_MAX: usize = 0xffff;
-const WS_MAX_MESSAGE_SIZE: usize = 64 * 1024 * 1024;
-const WS_CLOSE_NORMAL: u16 = 1000;
+pub(crate) const WS_MAX_MESSAGE_SIZE: usize = 64 * 1024 * 1024;
+pub(crate) const WS_CLOSE_NORMAL: u16 = 1000;
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
-const READ_CAPACITY: usize = 64 * 1024;
+pub(crate) const READ_CAPACITY: usize = 64 * 1024;
 
 const UPGRADE_HEAD: HeadMessages = HeadMessages {
     context: "WS upgrade response head",
@@ -59,7 +59,7 @@ pub struct WsUpgradeOptions {
     pub subprotocols: Vec<String>,
 }
 
-fn bad_headers(message: String, rfc: Option<&'static str>) -> HttpError {
+pub(crate) fn bad_headers(message: String, rfc: Option<&'static str>) -> HttpError {
     HttpError::protocol(ProtocolErrorCode::BadHeaders, message, rfc)
 }
 
@@ -145,40 +145,45 @@ fn upgrade_request(options: &WsUpgradeOptions, client_key: &str) -> Result<Vec<u
     Ok(format!("{}\r\n\r\n", lines.join("\r\n")).into_bytes())
 }
 
-/// `validateUpgradeResponse` over the header lines of a 101 reply, with
-/// repeated names joined as `parseUpgradeHeaders` joins them.
-fn validate_upgrade_response(lines: &[String], expected_accept: &str, offered: &[String]) -> Result<(), HttpError> {
-    let mut headers: Vec<(String, String)> = Vec::new();
-    for line in lines {
-        let Some(colon) = line.find(':') else {
-            return Err(bad_headers(
-                format!("WS upgrade: header line missing colon: {}", json_string(line)),
-                Some("RFC 9112 §5"),
-            ));
-        };
-        let name = line[..colon].to_lowercase();
-        let value = trim_ows(&line[colon + 1..]);
-        match headers.iter_mut().find(|(existing, _)| *existing == name) {
-            Some((_, joined)) => {
-                joined.push_str(", ");
-                joined.push_str(value);
-            }
-            None => headers.push((name, value.to_owned())),
-        }
-    }
-    let get = |name: &str| headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str());
+/// `parseUpgradeHeaders`: the header lines as they came.
+fn parse_upgrade_headers(lines: &[String]) -> Result<Vec<(String, String)>, HttpError> {
+    let parse = |line: &String| match line.split_once(':') {
+        Some((name, value)) => Ok((name.to_owned(), trim_ows(value).to_owned())),
+        None => Err(bad_headers(
+            format!("WS upgrade: header line missing colon: {}", json_string(line)),
+            Some("RFC 9112 §5"),
+        )),
+    };
+    lines.iter().map(parse).collect()
+}
 
-    let upgrade = get("upgrade");
-    if upgrade.map(str::to_lowercase).as_deref() != Some("websocket") {
+/// The values of a header, joined.
+fn joined_header(headers: &[(String, String)], wanted: &str) -> Option<String> {
+    let values: Vec<&str> = headers
+        .iter()
+        .filter(|(name, _)| name.to_lowercase() == wanted)
+        .map(|(_, value)| value.as_str())
+        .collect();
+    (!values.is_empty()).then(|| values.join(", "))
+}
+
+/// `validateUpgradeResponse`.
+fn validate_upgrade_response(
+    headers: &[(String, String)],
+    expected_accept: &str,
+    offered: &[String],
+) -> Result<(), HttpError> {
+    let upgrade = joined_header(headers, "upgrade");
+    if upgrade.as_ref().map(|upgrade| upgrade.to_lowercase()).as_deref() != Some("websocket") {
         return Err(bad_headers(
             format!(
                 "WS upgrade: missing or wrong Upgrade header: {}",
-                json_string(upgrade.unwrap_or(""))
+                json_string(&upgrade.unwrap_or_default())
             ),
             Some("RFC 6455 §4.1"),
         ));
     }
-    let connection = get("connection").unwrap_or("");
+    let connection = joined_header(headers, "connection").unwrap_or_default();
     if !connection
         .split(',')
         .any(|token| js_trim(token).to_lowercase() == "upgrade")
@@ -186,29 +191,29 @@ fn validate_upgrade_response(lines: &[String], expected_accept: &str, offered: &
         return Err(bad_headers(
             format!(
                 "WS upgrade: Connection header missing Upgrade token: {}",
-                json_string(connection)
+                json_string(&connection)
             ),
             Some("RFC 6455 §4.1"),
         ));
     }
-    let accept = get("sec-websocket-accept");
-    if accept != Some(expected_accept) {
+    let accept = joined_header(headers, "sec-websocket-accept");
+    if accept.as_deref() != Some(expected_accept) {
         return Err(bad_headers(
             format!(
                 "WS upgrade: Sec-WebSocket-Accept mismatch (got {}, expected {})",
-                json_string(accept.unwrap_or("")),
+                json_string(&accept.unwrap_or_default()),
                 json_string(expected_accept)
             ),
             Some("RFC 6455 §4.1"),
         ));
     }
-    if let Some(selected) = get("sec-websocket-protocol")
-        && !offered.iter().any(|p| p == selected)
+    if let Some(selected) = joined_header(headers, "sec-websocket-protocol")
+        && !offered.contains(&selected)
     {
         return Err(bad_headers(
             format!(
                 "WS upgrade: server selected subprotocol {} not offered by client",
-                json_string(selected)
+                json_string(&selected)
             ),
             Some("RFC 6455 §4.1"),
         ));
@@ -216,20 +221,39 @@ fn validate_upgrade_response(lines: &[String], expected_accept: &str, offered: &
     Ok(())
 }
 
-/// `wsUpgradeAndFrame`: handshake failures throw `HttpProtocolError`;
-/// later failures surface on reads and writes of the returned stream.
-pub async fn ws_upgrade_and_frame(
+/// An answer to an upgrade request.
+pub(crate) enum Answer {
+    /// `101 Switching Protocols`, and what of the stream was read after it.
+    Upgraded {
+        headers: Vec<(String, String)>,
+        io: BoxedIo,
+        remainder: Bytes,
+    },
+    /// Any other response.
+    Other {
+        status: u16,
+        status_text: String,
+        lines: Vec<String>,
+        wire: Wire,
+        remainder: Bytes,
+    },
+}
+
+/// `performUpgradeHandshake`. `prefix` goes ahead of the request.
+pub(crate) async fn upgrade(
     mut transport: BoxedIo,
     options: &WsUpgradeOptions,
-    random: Arc<dyn RandomSource>,
-) -> Result<BoxedIo, HttpError> {
+    prefix: Option<Bytes>,
+    random: &dyn RandomSource,
+) -> Result<Answer, HttpError> {
     // RFC 6455 §4.1: a fresh 16-byte key per upgrade.
     let mut key = [0u8; 16];
     random.fill(&mut key);
     let client_key = base64_encode(&key);
     let expected_accept = base64_encode(&Sha1::digest(format!("{client_key}{WS_GUID}").as_bytes()));
 
-    let request = upgrade_request(options, &client_key)?;
+    let mut request = prefix.unwrap_or_default().to_vec();
+    request.extend(upgrade_request(options, &client_key)?);
     transport.write_all(&request).await.map_err(HttpError::from_io)?;
     transport.flush().await.map_err(HttpError::from_io)?;
 
@@ -243,16 +267,73 @@ pub async fn ws_upgrade_and_frame(
         ));
     };
     if status != 101 {
-        return Err(HttpError::protocol(
-            ProtocolErrorCode::BadStatusLine,
-            format!("WS upgrade replied {status} {}", json_string(status_text)),
-            Some("RFC 6455 §4.1"),
-        ));
+        return Ok(Answer::Other {
+            status,
+            status_text: status_text.to_owned(),
+            lines,
+            wire,
+            remainder,
+        });
     }
-    validate_upgrade_response(&lines, &expected_accept, &options.subprotocols)?;
+    let headers = parse_upgrade_headers(&lines)?;
+    validate_upgrade_response(&headers, &expected_accept, &options.subprotocols)?;
+    Ok(Answer::Upgraded {
+        headers,
+        io: wire.into_io(),
+        remainder,
+    })
+}
+
+/// The rejection of an upgrade, with as much of its body as is at hand or
+/// framed.
+pub(crate) async fn rejection(
+    status: u16,
+    status_text: String,
+    lines: &[String],
+    wire: Wire,
+    remainder: Bytes,
+) -> HttpError {
+    let headers = match parse_upgrade_headers(lines) {
+        Ok(headers) => headers,
+        Err(error) => return error,
+    };
+    let body = read_rejection_body(
+        wire,
+        joined_header(&headers, "transfer-encoding").as_deref(),
+        joined_header(&headers, "content-length").as_deref(),
+        remainder,
+    )
+    .await;
+    HttpError::UpgradeRejected {
+        status,
+        status_text,
+        headers,
+        body,
+    }
+}
+
+/// `wsUpgradeAndFrame`: handshake failures throw `HttpProtocolError`;
+/// later failures surface on reads and writes of the returned stream.
+pub async fn ws_upgrade_and_frame(
+    transport: BoxedIo,
+    options: &WsUpgradeOptions,
+    random: Arc<dyn RandomSource>,
+) -> Result<BoxedIo, HttpError> {
+    let (io, remainder) = match upgrade(transport, options, None, &*random).await? {
+        Answer::Upgraded { io, remainder, .. } => (io, remainder),
+        Answer::Other {
+            status, status_text, ..
+        } => {
+            return Err(HttpError::protocol(
+                ProtocolErrorCode::BadStatusLine,
+                format!("WS upgrade replied {status} {}", json_string(&status_text)),
+                Some("RFC 6455 §4.1"),
+            ));
+        }
+    };
 
     Ok(Box::new(WsTunnel {
-        inner: wire.into_io(),
+        inner: io,
         random,
         inbound: BytesMut::from(remainder),
         message: BytesMut::new(),
@@ -264,16 +345,69 @@ pub async fn ws_upgrade_and_frame(
     }))
 }
 
-struct FrameHeader {
-    fin: bool,
-    opcode: u8,
+pub(crate) struct FrameHeader {
+    pub(crate) fin: bool,
+    pub(crate) opcode: u8,
     masked: bool,
-    payload_len: usize,
-    header_len: usize,
+    pub(crate) payload_len: usize,
+    pub(crate) header_len: usize,
+}
+
+impl FrameHeader {
+    pub(crate) fn is_control(&self) -> bool {
+        matches!(self.opcode, 0x8..=0xa)
+    }
+
+    /// Whether the frame may come from a server and after the frames of
+    /// `message`: the kind and size of the one in progress.
+    pub(crate) fn check(&self, message: Option<(u8, usize)>) -> Result<(), HttpError> {
+        if self.masked {
+            return Err(bad_headers(
+                "WS frame: server-to-client frame is masked (RFC 6455 §5.1)".into(),
+                Some("RFC 6455 §5.1"),
+            ));
+        }
+        if self.is_control() {
+            return Ok(());
+        }
+        match self.opcode {
+            0x0 if message.is_none() => {
+                return Err(bad_headers(
+                    "WS frame: continuation frame with no message in progress".into(),
+                    Some("RFC 6455 §5.4"),
+                ));
+            }
+            0x0 => {}
+            0x1 | 0x2 if message.is_some() => {
+                return Err(bad_headers(
+                    format!(
+                        "WS frame: new message (opcode {}) started while a previous message was in progress",
+                        self.opcode
+                    ),
+                    Some("RFC 6455 §5.4"),
+                ));
+            }
+            0x1 | 0x2 => {}
+            opcode => {
+                return Err(bad_headers(
+                    format!("WS frame: reserved opcode 0x{opcode:x}"),
+                    Some("RFC 6455 §5.2"),
+                ));
+            }
+        }
+        if message.map_or(0, |(_, size)| size) + self.payload_len > WS_MAX_MESSAGE_SIZE {
+            return Err(HttpError::protocol(
+                ProtocolErrorCode::WsMessageTooLarge,
+                format!("WS message exceeded {WS_MAX_MESSAGE_SIZE} bytes across continuation frames"),
+                None,
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// `tryParseFrameHeader`: `None` until the whole header is buffered.
-fn try_parse_frame_header(buf: &[u8]) -> Result<Option<FrameHeader>, HttpError> {
+pub(crate) fn try_parse_frame_header(buf: &[u8]) -> Result<Option<FrameHeader>, HttpError> {
     if buf.len() < 2 {
         return Ok(None);
     }
@@ -341,12 +475,12 @@ fn try_parse_frame_header(buf: &[u8]) -> Result<Option<FrameHeader>, HttpError> 
 }
 
 /// `writeFrame`: one masked frame with a fresh mask key.
-fn encode_frame(out: &mut BytesMut, random: &dyn RandomSource, opcode: u8, payload: &[u8]) {
+pub(crate) fn encode_frame(out: &mut BytesMut, random: &dyn RandomSource, opcode: u8, fin: bool, payload: &[u8]) {
     let mut mask = [0u8; 4];
     random.fill(&mut mask);
     let len = payload.len();
     out.reserve(14 + len);
-    out.extend_from_slice(&[0x80 | (opcode & 0x0f)]);
+    out.extend_from_slice(&[if fin { 0x80 } else { 0 } | (opcode & 0x0f)]);
     if len <= WS_SHORT_LEN_MAX {
         out.extend_from_slice(&[0x80 | len as u8]);
     } else if len <= WS_16BIT_LEN_MAX {
@@ -357,7 +491,14 @@ fn encode_frame(out: &mut BytesMut, random: &dyn RandomSource, opcode: u8, paylo
         out.extend_from_slice(&(len as u64).to_be_bytes());
     }
     out.extend_from_slice(&mask);
-    out.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i & 3]));
+    let start = out.len();
+    out.extend_from_slice(payload);
+    let key: [u8; 16] = std::array::from_fn(|i| mask[i & 3]);
+    for block in out[start..].chunks_mut(key.len()) {
+        for (byte, key) in block.iter_mut().zip(key) {
+            *byte ^= key;
+        }
+    }
 }
 
 /// `encodeClosePayload` for the empty reasons this tunnel sends.
@@ -441,46 +582,12 @@ impl WsTunnel {
                 }
                 continue;
             };
-            if header.masked {
-                return self.fail(bad_headers(
-                    "WS frame: server-to-client frame is masked (RFC 6455 §5.1)".into(),
-                    Some("RFC 6455 §5.1"),
-                ));
+            let message = self.message_opcode.map(|opcode| (opcode, self.message.len()));
+            if let Err(error) = header.check(message) {
+                return self.fail(error);
             }
-            let is_control = matches!(header.opcode, 0x8..=0xa);
-            if !is_control {
-                match header.opcode {
-                    0x0 if self.message_opcode.is_none() => {
-                        return self.fail(bad_headers(
-                            "WS frame: continuation frame with no message in progress".into(),
-                            Some("RFC 6455 §5.4"),
-                        ));
-                    }
-                    0x0 => {}
-                    0x1 | 0x2 if self.message_opcode.is_some() => {
-                        return self.fail(bad_headers(
-                            format!(
-                                "WS frame: new message (opcode {}) started while a previous message was in progress",
-                                header.opcode
-                            ),
-                            Some("RFC 6455 §5.4"),
-                        ));
-                    }
-                    0x1 | 0x2 => self.message_opcode = Some(header.opcode),
-                    opcode => {
-                        return self.fail(bad_headers(
-                            format!("WS frame: reserved opcode 0x{opcode:x}"),
-                            Some("RFC 6455 §5.2"),
-                        ));
-                    }
-                }
-                if self.message.len() + header.payload_len > WS_MAX_MESSAGE_SIZE {
-                    return self.fail(HttpError::protocol(
-                        ProtocolErrorCode::WsMessageTooLarge,
-                        format!("WS message exceeded {WS_MAX_MESSAGE_SIZE} bytes across continuation frames"),
-                        None,
-                    ));
-                }
+            if matches!(header.opcode, 0x1 | 0x2) {
+                self.message_opcode = Some(header.opcode);
             }
             let total = header.header_len + header.payload_len;
             while self.inbound.len() < total {
@@ -493,7 +600,13 @@ impl WsTunnel {
             let payload = self.inbound.split_to(header.payload_len);
             match header.opcode {
                 0x8 => {
-                    encode_frame(&mut self.outbound, &*self.random, 0x8, &close_payload(WS_CLOSE_NORMAL));
+                    encode_frame(
+                        &mut self.outbound,
+                        &*self.random,
+                        0x8,
+                        true,
+                        &close_payload(WS_CLOSE_NORMAL),
+                    );
                     self.close_sent = true;
                     self.state = TunnelState::Closing;
                     return Poll::Ready(Ok(()));
@@ -501,7 +614,7 @@ impl WsTunnel {
                 0x9 => {
                     // The pong goes out as soon as the ping is read; a peer
                     // that is gone is not this read's failure.
-                    encode_frame(&mut self.outbound, &*self.random, 0xa, &payload);
+                    encode_frame(&mut self.outbound, &*self.random, 0xa, true, &payload);
                     self.poll_send_best_effort(cx);
                 }
                 0xa => {}
@@ -564,7 +677,7 @@ impl AsyncWrite for WsTunnel {
             return Poll::Ready(Ok(0));
         }
         std::task::ready!(this.poll_drain(cx))?;
-        encode_frame(&mut this.outbound, &*this.random, 0x2, data);
+        encode_frame(&mut this.outbound, &*this.random, 0x2, true, data);
         // The frame is queued whole; a failure to send it surfaces on the
         // next write or flush.
         let _ = this.poll_drain(cx)?;
@@ -581,7 +694,13 @@ impl AsyncWrite for WsTunnel {
         let this = self.get_mut();
         if !this.close_sent {
             this.close_sent = true;
-            encode_frame(&mut this.outbound, &*this.random, 0x8, &close_payload(WS_CLOSE_NORMAL));
+            encode_frame(
+                &mut this.outbound,
+                &*this.random,
+                0x8,
+                true,
+                &close_payload(WS_CLOSE_NORMAL),
+            );
         }
         std::task::ready!(this.poll_drain(cx))?;
         Pin::new(&mut this.inner).poll_shutdown(cx)

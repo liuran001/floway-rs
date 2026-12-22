@@ -11,7 +11,7 @@ mod fetcher;
 use std::sync::Arc;
 
 use floway_gateway_repo::Repo;
-use floway_http::{Fetcher, HttpError, PooledFetcher};
+use floway_http::{Fetcher, HttpError, PooledFetcher, WebSocketDialer};
 use floway_proxy::DialOptions;
 use floway_upstream_shared::proxy_fallback_list::{
     ProxyFallbackEntry, is_direct_fallback_id, normalize_proxy_fallback_list,
@@ -174,9 +174,18 @@ impl RequestDial {
     /// How the request reaches the upstream over HTTP. A malformed proxy shows
     /// when it is used.
     pub async fn fetcher(&self, upstream: &UpstreamDialTarget) -> anyhow::Result<Arc<dyn Fetcher>> {
-        Ok(Arc::new(FallbackFetcher {
+        Ok(Arc::new(self.dialer(upstream).await?))
+    }
+
+    /// How the request reaches the upstream over a WebSocket.
+    pub async fn web_socket_dialer(&self, upstream: &UpstreamDialTarget) -> anyhow::Result<Arc<dyn WebSocketDialer>> {
+        Ok(Arc::new(self.dialer(upstream).await?))
+    }
+
+    async fn dialer(&self, upstream: &UpstreamDialTarget) -> anyhow::Result<FallbackFetcher> {
+        Ok(FallbackFetcher {
             fallback: self.fallback(upstream).await?,
             transport: self.environment.transport.clone(),
-        }))
+        })
     }
 }

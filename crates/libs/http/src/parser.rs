@@ -49,6 +49,7 @@ impl Wire {
     }
 
     pub(crate) fn into_io(self) -> BoxedIo {
+        debug_assert!(self.buf.is_empty(), "every read hands out what it got");
         self.io
     }
 }
@@ -345,6 +346,48 @@ fn finalize_response(wire: Wire, head: ResponseHead) -> Result<RawResponse, Http
         headers,
         body,
     })
+}
+
+/// `WS_REJECT_BODY_CAP`.
+const REJECTION_BODY_CAP: usize = 64 * 1024;
+
+/// `readBoundedRejectBody`: the start of the body that came with a refused
+/// upgrade, or what came of it before it broke off. The end of a body without
+/// framing may never come, so it is not waited for.
+pub(crate) async fn read_rejection_body(
+    mut wire: Wire,
+    transfer_encoding: Option<&str>,
+    content_length: Option<&str>,
+    remainder: Bytes,
+) -> Bytes {
+    let is_chunked = transfer_encoding
+        .and_then(|value| value.rsplit(',').next())
+        .is_some_and(|token| js_trim(token).to_lowercase() == "chunked");
+    let mut body = BytesMut::new();
+    let cap;
+    if is_chunked {
+        cap = REJECTION_BODY_CAP;
+        let mut chunks = Chunked::new(wire, remainder);
+        while body.len() < cap
+            && let Ok(Some(chunk)) = chunks.next().await
+        {
+            body.extend_from_slice(&chunk);
+        }
+    } else if let Some(raw) = content_length {
+        let length = parse_content_length(raw).unwrap_or(0);
+        cap = usize::try_from(length).unwrap_or(usize::MAX).min(REJECTION_BODY_CAP);
+        body.extend_from_slice(&remainder);
+        while body.len() < cap
+            && let Ok(Some(chunk)) = wire.read().await
+        {
+            body.extend_from_slice(&chunk);
+        }
+    } else {
+        cap = REJECTION_BODY_CAP;
+        body.extend_from_slice(&remainder);
+    }
+    body.truncate(cap);
+    body.freeze()
 }
 
 enum Framing {
