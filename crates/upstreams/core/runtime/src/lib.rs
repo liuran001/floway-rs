@@ -15,7 +15,6 @@ pub mod models_fetch;
 pub mod oauth;
 pub mod opaque_trailer;
 pub mod ops;
-pub mod probes;
 pub mod registry;
 pub mod responses_session;
 pub mod responses_turn;

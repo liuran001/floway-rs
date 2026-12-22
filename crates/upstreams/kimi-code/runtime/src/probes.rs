@@ -10,7 +10,6 @@ use std::sync::Arc;
 use anyhow::{Result, anyhow};
 use floway_http::Fetcher;
 use floway_upstream_runtime::ResponseHead;
-use floway_upstream_runtime::probes::RunningProbes;
 use floway_upstream_runtime::registry::{UpstreamAccess, is_usage_refresh_due};
 use floway_upstream_runtime::services::{UpstreamRuntimeRepo, UpstreamServices, record_upstream_metrics};
 use floway_upstream_shared::record::{UpstreamRecord, UpstreamSnapshot};
@@ -162,14 +161,11 @@ pub async fn refresh(
 }
 
 async fn run(
-    running: &RunningProbes,
     upstream: &UpstreamSnapshot,
     config: &KimiCodeUpstreamConfig,
     services: &UpstreamServices,
     is_refused: bool,
 ) -> Result<()> {
-    let start = |kind: ProbeKind| running.start(upstream, kind.path());
-    let (reading_usage, reading_account) = (start(ProbeKind::Usage), start(ProbeKind::Account));
     let repo = &*services.repo;
     let id = upstream.id.as_str();
     let Some((saved, version)) = repo.get_by_id(id).await? else {
@@ -187,8 +183,8 @@ async fn run(
         }
     };
     let is_due = |kind: ProbeKind| kind.is_due(&state, now);
-    let is_usage_due = is_refused || reading_usage.is_some() && is_due(ProbeKind::Usage);
-    let is_account_due = reading_account.is_some() && is_due(ProbeKind::Account);
+    let is_usage_due = is_refused || is_due(ProbeKind::Usage);
+    let is_account_due = is_due(ProbeKind::Account);
     join(
         probe(ProbeKind::Usage, "usage", is_usage_due),
         probe(ProbeKind::Account, "account", is_account_due),
@@ -201,7 +197,6 @@ async fn run(
 /// used, if that is due. These exchanges are not part of the request's record.
 /// <https://www.kimi.com/code/docs/en/kimi-code/error-reference.html>
 pub fn arm(
-    running: &Arc<RunningProbes>,
     upstream: &Arc<UpstreamSnapshot>,
     config: Arc<KimiCodeUpstreamConfig>,
     services: &UpstreamServices,
@@ -211,9 +206,9 @@ pub fn arm(
     if upstream.id.is_empty() || !(answered.is_success() || is_refused) {
         return;
     }
-    let (running, upstream, services) = (running.clone(), upstream.clone(), services.clone());
+    let (upstream, services) = (upstream.clone(), services.clone());
     services.background.clone().spawn(async move {
-        if let Err(error) = run(&running, &upstream, &config, &services, is_refused).await {
+        if let Err(error) = run(&upstream, &config, &services, is_refused).await {
             tracing::error!("background work of a request failed: {error:#}");
         }
     });

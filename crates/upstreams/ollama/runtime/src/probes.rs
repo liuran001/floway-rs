@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use floway_http::Fetcher;
-use floway_upstream_runtime::probes::RunningProbes;
 use floway_upstream_runtime::registry::{UpstreamAccess, is_usage_refresh_due};
 use floway_upstream_runtime::services::{UpstreamRuntimeRepo, UpstreamServices, record_upstream_metrics};
 use floway_upstream_shared::record::{UpstreamRecord, UpstreamSnapshot};
@@ -44,7 +43,6 @@ pub struct Probes {
     /// The upstreams whose accounts could not be read lately. The state has no
     /// place for that, and requests must not ask again each.
     account_failures: Mutex<HashMap<String, Failure>>,
-    running: RunningProbes,
 }
 
 /// `resolvePersistVersion`: the version of the stored upstream that a reading
@@ -242,9 +240,6 @@ impl Probes {
         config: &OllamaUpstreamConfig,
         services: &UpstreamServices,
     ) -> Result<()> {
-        let Some(_running) = self.running.start(upstream, "account") else {
-            return Ok(());
-        };
         let repo = &*services.repo;
         let id = upstream.id.as_str();
         let Some((stored, version)) = repo.get_by_id(id).await? else {

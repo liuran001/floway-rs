@@ -17,7 +17,6 @@ floway-gateway-runtime.workspace = true
 floway-gateway-scheduled.workspace = true
 floway-http.workspace = true
 floway-upstream-azure.workspace = true
-floway-upstream-claude-code.workspace = true
 floway-upstream-cloudflare.workspace = true
 floway-upstream-custom.workspace = true
 floway-upstream-kimi-code.workspace = true

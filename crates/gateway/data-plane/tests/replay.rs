@@ -1021,11 +1021,6 @@ async fn kimi_code_upstreams_serve_alike() {
     replay(include_str!("kimi-code.generated.json")).await;
 }
 
-#[tokio::test]
-async fn claude_code_upstreams_serve_alike() {
-    replay(include_str!("claude-code.generated.json")).await;
-}
-
 /// Vectors of another seed or size, for a check by hand.
 #[tokio::test]
 async fn other_vectors_are_served_alike() {

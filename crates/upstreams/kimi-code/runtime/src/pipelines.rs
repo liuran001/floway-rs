@@ -17,7 +17,6 @@ use floway_upstream_runtime::http::set_anthropic_beta;
 use floway_upstream_runtime::ops::{
     self, EventStream, MessagesRequest, OperationOk, ProtocolOp, ResponsesAction, UpstreamCall, UpstreamPipelines,
 };
-use floway_upstream_runtime::probes::RunningProbes;
 use floway_upstream_runtime::send::Exchange;
 use floway_upstream_runtime::{OperationError, OutboundHttpRequest, ResponseHead};
 use floway_upstream_shared::ValidationError;
@@ -121,7 +120,6 @@ type Streamed = Exchange<OperationOk<EventStream>>;
 
 /// Sends what counts against the account, and has the account looked at.
 async fn send_billed<Op: ProtocolOp<Response = EventStream>>(
-    running: &Arc<RunningProbes>,
     call: &UpstreamCall<Op>,
     built: Result<OutboundHttpRequest>,
 ) -> Streamed {
@@ -130,7 +128,7 @@ async fn send_billed<Op: ProtocolOp<Response = EventStream>>(
         Err(error) => return Exchange::undialed(OperationError::Internal(error.into())),
     };
     send_built_and(call, &call.request, built, |head| {
-        probes::arm(running, &call.upstream, config, &call.services, head);
+        probes::arm(&call.upstream, config, &call.services, head);
     })
     .await
 }
@@ -167,7 +165,6 @@ fn state_within(object: &mut JsonObject, key: &str, field: &str, value: &str) {
 /// <https://www.kimi.com/code/docs/en/kimi-code/models.html>
 /// <https://developers.openai.com/api/docs/guides/priority-processing>
 async fn serve_openai<Op: ProtocolOp<Response = EventStream>>(
-    running: &Arc<RunningProbes>,
     mut call: UpstreamCall<Op>,
     payload: fn(&Op::Request) -> &Json,
     path: &str,
@@ -189,7 +186,7 @@ async fn serve_openai<Op: ProtocolOp<Response = EventStream>>(
         body.set("stream", true);
         request(&call.upstream, path, body)
     };
-    let answer = send_billed(running, &call, build()).await;
+    let answer = send_billed(&call, build()).await;
     if !is_fast {
         return answer;
     }
@@ -229,13 +226,13 @@ fn messages_request(
 /// for, by `kimiCodeMapAnthropicMessagesStreamStage`.
 /// <https://www.kimi.com/code/docs/en/kimi-code/models.html>
 /// <https://platform.claude.com/docs/en/build-with-claude/fast-mode>
-async fn serve_messages(running: &Arc<RunningProbes>, mut call: UpstreamCall<ops::AnthropicMessages>) -> Streamed {
+async fn serve_messages(mut call: UpstreamCall<ops::AnthropicMessages>) -> Streamed {
     let speed = speed(&call.request.payload).map(str::to_owned);
     if let Err(error) = use_anthropic_lane(&mut call, speed.as_deref()) {
         return Exchange::undialed(error);
     }
     let built = messages_request(&call, &call.request, "/messages", true);
-    let answer = send_billed(running, &call, built).await;
+    let answer = send_billed(&call, built).await;
     let Some(speed) = speed.filter(|speed| matches!(speed.as_str(), "fast" | "standard")) else {
         return answer;
     };
@@ -250,11 +247,8 @@ async fn serve_messages(running: &Arc<RunningProbes>, mut call: UpstreamCall<ops
 
 /// `kimiCodePipelines`.
 pub fn kimi_code_pipelines() -> UpstreamPipelines {
-    let running = Arc::new(RunningProbes::default());
-    let (chat, responses, messages) = (running.clone(), running.clone(), running);
     UpstreamPipelines {
         openai_chat_completions: Some(Arc::new(move |call: UpstreamCall<ops::OpenAIChatCompletions>| {
-            let running = chat.clone();
             Box::pin(async move {
                 let mark = |event: &mut Json, tier: &str| {
                     if !is_error_event(event)
@@ -263,11 +257,10 @@ pub fn kimi_code_pipelines() -> UpstreamPipelines {
                         event.set("service_tier", tier);
                     }
                 };
-                serve_openai(&running, call, |payload| payload, "/chat/completions", mark).await
+                serve_openai(call, |payload| payload, "/chat/completions", mark).await
             })
         })),
         openai_responses: Some(Arc::new(move |call: UpstreamCall<ops::OpenAIResponses>| {
-            let running = responses.clone();
             Box::pin(async move {
                 if call.request.action == ResponsesAction::Compact {
                     let message = "Upstream kind 'kimi-code' does not support native OpenAI Responses compaction.";
@@ -278,12 +271,11 @@ pub fn kimi_code_pipelines() -> UpstreamPipelines {
                         state_within(event, "response", "service_tier", tier);
                     }
                 };
-                serve_openai(&running, call, |request| &request.payload, "/responses", mark).await
+                serve_openai(call, |request| &request.payload, "/responses", mark).await
             })
         })),
         anthropic_messages: Some(Arc::new(move |call: UpstreamCall<ops::AnthropicMessages>| {
-            let running = messages.clone();
-            Box::pin(async move { serve_messages(&running, call).await })
+            Box::pin(async move { serve_messages(call).await })
         })),
         // Counting tokens costs nothing.
         anthropic_messages_count_tokens: Some(Arc::new(|mut call: UpstreamCall<ops::AnthropicMessagesCountTokens>| {
