@@ -16,6 +16,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use floway_gateway_catalog::ModelsRefresher;
 use floway_gateway_dial::DialEnvironment;
 use floway_gateway_dump::Dumps;
 use floway_gateway_repo::{Ctx, Repo};
@@ -25,6 +26,7 @@ use floway_json::string::trim;
 use floway_json::to_number;
 use floway_platform::Env;
 use floway_schema::Schema;
+use floway_upstream_control_plane::UpstreamControlPlanes;
 use regress::Regex;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -39,6 +41,10 @@ pub struct Services {
     pub env: Env,
     pub dumps: Dumps,
     pub dial: DialEnvironment,
+    /// Lists the models of upstreams, with what the vendors do at runtime.
+    pub models: ModelsRefresher,
+    /// What the vendors add to the control plane.
+    pub vendor_control_planes: UpstreamControlPlanes,
     /// `fetch`.
     pub external: Arc<dyn Fetcher>,
     /// `RUNTIME_LOCATION`, in upper case.

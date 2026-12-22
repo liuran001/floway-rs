@@ -941,17 +941,27 @@ dependencies = [
  "floway-platform",
  "floway-proxy",
  "floway-upstream-azure",
+ "floway-upstream-azure-control-plane",
  "floway-upstream-chatgpt",
+ "floway-upstream-chatgpt-control-plane",
  "floway-upstream-cloudflare",
+ "floway-upstream-cloudflare-control-plane",
+ "floway-upstream-control-plane",
  "floway-upstream-copilot",
+ "floway-upstream-copilot-control-plane",
  "floway-upstream-custom",
+ "floway-upstream-custom-control-plane",
  "floway-upstream-kimi-code",
+ "floway-upstream-kimi-code-control-plane",
  "floway-upstream-ollama",
+ "floway-upstream-ollama-control-plane",
  "floway-upstream-runtime",
  "floway-upstream-shared",
  "floway-upstream-vertex",
+ "floway-upstream-vertex-control-plane",
  "futures-util",
  "http",
+ "regress",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1029,6 +1039,7 @@ dependencies = [
  "floway-proxy",
  "floway-schema",
  "floway-upstream-control-plane",
+ "floway-upstream-runtime",
  "floway-upstream-shared",
  "floway-webauthn",
  "futures-util",
@@ -1434,6 +1445,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-upstream-azure-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-schema",
+ "floway-upstream-azure",
+ "floway-upstream-control-plane",
+ "floway-upstream-shared",
+ "serde_json",
+]
+
+[[package]]
 name = "floway-upstream-chatgpt"
 version = "0.1.0"
 dependencies = [
@@ -1455,6 +1478,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-upstream-chatgpt-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-http",
+ "floway-json",
+ "floway-schema",
+ "floway-upstream-chatgpt",
+ "floway-upstream-control-plane",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "floway-upstream-cloudflare"
 version = "0.1.0"
 dependencies = [
@@ -1471,11 +1510,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-upstream-cloudflare-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-schema",
+ "floway-upstream-cloudflare",
+ "floway-upstream-control-plane",
+ "floway-upstream-shared",
+ "serde_json",
+]
+
+[[package]]
 name = "floway-upstream-control-plane"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "floway-gateway-dial",
+ "floway-gateway-repo",
+ "floway-http",
  "floway-pricing",
  "floway-schema",
+ "floway-upstream-runtime",
  "floway-upstream-shared",
  "serde",
  "serde_json",
@@ -1507,6 +1563,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-upstream-copilot-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-http",
+ "floway-json",
+ "floway-schema",
+ "floway-upstream-control-plane",
+ "floway-upstream-copilot",
+ "floway-upstream-shared",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "floway-upstream-custom"
 version = "0.1.0"
 dependencies = [
@@ -1518,6 +1590,18 @@ dependencies = [
  "floway-upstream-shared",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "floway-upstream-custom-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-schema",
+ "floway-upstream-control-plane",
+ "floway-upstream-custom",
+ "floway-upstream-shared",
+ "serde_json",
 ]
 
 [[package]]
@@ -1539,6 +1623,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-upstream-kimi-code-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-http",
+ "floway-schema",
+ "floway-upstream-control-plane",
+ "floway-upstream-kimi-code",
+ "floway-upstream-shared",
+ "futures-util",
+ "serde_json",
+]
+
+[[package]]
 name = "floway-upstream-ollama"
 version = "0.1.0"
 dependencies = [
@@ -1555,6 +1653,20 @@ dependencies = [
  "serde_json",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "floway-upstream-ollama-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-http",
+ "floway-schema",
+ "floway-upstream-control-plane",
+ "floway-upstream-ollama",
+ "floway-upstream-shared",
+ "futures-util",
+ "serde_json",
 ]
 
 [[package]]
@@ -1614,6 +1726,18 @@ dependencies = [
  "thiserror",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "floway-upstream-vertex-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-schema",
+ "floway-upstream-control-plane",
+ "floway-upstream-shared",
+ "floway-upstream-vertex",
+ "serde_json",
 ]
 
 [[package]]

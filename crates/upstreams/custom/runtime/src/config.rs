@@ -9,7 +9,7 @@ use floway_upstream_shared::endpoints::ModelEndpoints;
 use floway_upstream_shared::model_config::{UpstreamModelConfig, endpoints_field, models_field};
 use floway_upstream_shared::record::UpstreamRecord;
 use floway_upstream_shared::url::validate_upstream_path;
-use serde_json::Value;
+use serde_json::{Value, json};
 use url::Url;
 
 use crate::KIND;
@@ -66,6 +66,16 @@ pub enum CustomAuthStyle {
     XGoogApiKey,
 }
 
+impl CustomAuthStyle {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Bearer => "bearer",
+            Self::XApiKey => "x-api-key",
+            Self::XGoogApiKey => "x-goog-api-key",
+        }
+    }
+}
+
 /// Whether the provider's listing is asked, how and where. It has no protocol
 /// that would tell the header of the credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,7 +101,7 @@ pub struct CustomUpstreamConfig {
     pub api_key: String,
     pub base_url: String,
     pub endpoints: ModelEndpoints,
-    pub path_overrides: BTreeMap<CustomPath, String>,
+    pub path_overrides: Option<BTreeMap<CustomPath, String>>,
     pub ingress_headers_rules: Vec<IngressHeaderRule>,
     pub models_fetch: CustomModelsFetch,
     /// How long the upstream promises to keep Responses. With 0 a turn goes on
@@ -104,13 +114,36 @@ pub struct CustomUpstreamConfig {
 impl CustomUpstreamConfig {
     /// `pathOverrideFor`.
     pub fn path(&self, path: CustomPath) -> &str {
-        match self.path_overrides.get(&path) {
+        match self.path_overrides.as_ref().and_then(|paths| paths.get(&path)) {
             Some(path) => path,
             None => {
                 let known = CustomPath::ALL.iter().find(|(_, known, _)| *known == path);
                 known.expect("every path is known").2
             }
         }
+    }
+
+    /// The configuration as it is stored.
+    pub fn to_config(&self) -> Value {
+        let mut config = json!({ "apiKey": self.api_key, "baseUrl": self.base_url, "endpoints": self.endpoints });
+        if let Some(overrides) = &self.path_overrides {
+            let known = CustomPath::ALL.iter();
+            let paths =
+                known.filter_map(|(name, path, _)| Some(((*name).to_owned(), overrides.get(path)?.clone().into())));
+            config["pathOverrides"] = Value::Object(paths.collect());
+        }
+        let rules = self.ingress_headers_rules.iter();
+        config["ingressHeadersRules"] = rules
+            .map(|rule| json!({ "key": rule.key, "value": rule.value }))
+            .collect();
+        let fetch = &self.models_fetch;
+        config["modelsFetch"] = json!({ "enabled": fetch.enabled, "authStyle": fetch.auth_style.as_str() });
+        if let Some(endpoint) = &fetch.endpoint {
+            config["modelsFetch"]["endpoint"] = endpoint.as_str().into();
+        }
+        config["openaiResponsesRetentionSeconds"] = self.openai_responses_retention_seconds.into();
+        config["openaiResponsesWebSocket"] = self.openai_responses_web_socket.into();
+        config
     }
 
     /// `derivedPathFor`.
@@ -194,8 +227,7 @@ fn upstream_path(value: &Value, field: &str) -> Checked<String> {
     validate_upstream_path(value, field).or_else(malformed)
 }
 
-fn path_overrides(value: Option<&Value>) -> Checked<BTreeMap<CustomPath, String>> {
-    let Some(value) = value else { return Ok(BTreeMap::new()) };
+fn path_overrides(value: &Value) -> Checked<BTreeMap<CustomPath, String>> {
     let Some(entries) = value.as_object() else {
         return malformed("pathOverrides must be an object");
     };
@@ -272,7 +304,7 @@ pub fn parse_custom_upstream_config(config: &Value) -> Checked<CustomUpstreamCon
         api_key: trim(api_key).to_owned(),
         base_url: base_url(config.get("baseUrl"))?,
         endpoints: endpoints_field(config.get("endpoints"), "custom upstream config: endpoints", true)?,
-        path_overrides: path_overrides(config.get("pathOverrides"))?,
+        path_overrides: config.get("pathOverrides").map(path_overrides).transpose()?,
         ingress_headers_rules: ingress_header_rules(config.get("ingressHeadersRules"))?,
         models_fetch: models_fetch(config.get("modelsFetch"))?,
         openai_responses_retention_seconds: retention_seconds(config.get("openaiResponsesRetentionSeconds"))?,

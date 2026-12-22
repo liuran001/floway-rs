@@ -5,7 +5,7 @@ use floway_upstream_shared::ValidationError;
 use floway_upstream_shared::endpoints::ModelKind;
 use floway_upstream_shared::model_config::{UpstreamModelConfig, models_field};
 use floway_upstream_shared::record::UpstreamRecord;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::KIND;
 use crate::credentials::VertexCredentials;
@@ -21,6 +21,13 @@ pub struct VertexUpstreamConfig {
     /// The text of `credentials`, trimmed.
     pub credentials_text: String,
     pub credentials: VertexCredentials,
+}
+
+impl VertexUpstreamConfig {
+    /// The configuration as it is stored.
+    pub fn to_config(&self) -> Value {
+        json!({ "projectId": self.project_id, "location": self.location, "credentials": self.credentials_text })
+    }
 }
 
 pub fn malformed<T>(reason: impl std::fmt::Display) -> Result<T, ValidationError> {

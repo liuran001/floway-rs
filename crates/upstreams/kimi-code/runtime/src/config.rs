@@ -6,7 +6,7 @@ use floway_json::parse_as_js;
 use floway_upstream_shared::ValidationError;
 use floway_upstream_shared::record::UpstreamRecord;
 use floway_upstream_shared::url::join_base_and_path;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::KIND;
 use crate::validation::{object, refuse, string};
@@ -58,7 +58,21 @@ pub fn state_survives_config_change(previous: &Value, next: &KimiCodeUpstreamCon
     Ok(parse_kimi_code_upstream_config(previous)?.api_key == next.api_key)
 }
 
+impl Region {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::China => "china",
+            Self::Overseas => "overseas",
+        }
+    }
+}
+
 impl KimiCodeUpstreamConfig {
+    /// The configuration as it is stored.
+    pub fn to_config(&self) -> Value {
+        json!({ "region": self.region.as_str(), "apiKey": self.api_key })
+    }
+
     /// `kimiCodeUrl`. The keys of coding subscriptions are for the coding
     /// service of a region, apart from those of the Moonshot Open Platform and
     /// their billing.

@@ -4,12 +4,12 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use bytes::Bytes;
-use floway_gateway_app::{Gateway, upstream_registry};
+use floway_gateway_app::{Gateway, vendors};
 use floway_gateway_contracts::dump::{DumpMetadata, DumpUpstreamRef};
 use floway_gateway_data_plane::{CodexCatalogs, Environment};
 use floway_gateway_dial::{DialEnvironment, ProxyEntry, Transport};
@@ -22,6 +22,7 @@ use floway_http::{
 };
 use floway_platform::{Env, FileStore};
 use floway_proxy::{ProxyRequestTarget, WebSocketRequest};
+use regress::Regex;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -132,7 +133,56 @@ fn header_lines(headers: &[(String, String)]) -> Vec<(String, String)> {
     lines.into_iter().collect()
 }
 
+/// Random ids as they are, whichever they are.
+fn without_uuids(headers: &[(String, String)]) -> Vec<(String, String)> {
+    static UUID: LazyLock<Regex> = LazyLock::new(|| Regex::new("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}").unwrap());
+    let masked = |value: &String| UUID.replace_all(value, "uuid");
+    headers
+        .iter()
+        .map(|(name, value)| (name.clone(), masked(value)))
+        .collect()
+}
+
 impl Outside {
+    /// The attempt to reach `address`, of which the vectors do not know what it
+    /// was for.
+    fn take_refused(&self, address: &str) -> Option<Exchange> {
+        let mut script = self.script.lock().unwrap();
+        let at = script.iter().position(|known| known.sent.url == address)?;
+        script.remove(at)
+    }
+
+    /// Goes over a connection of its own to `through`, which the vectors see
+    /// the bytes of.
+    fn tunnelled(
+        &self,
+        through: String,
+        target: &ProxyRequestTarget,
+        request: &HttpRequest,
+    ) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+        if self.take_refused(&through).is_some() {
+            let message = format!("tcp connect to {through} failed");
+            return Box::pin(async { Err(HttpError::dial(DialStage::TcpConnect, message, None)) });
+        }
+        let scheme = if target.tls { "https" } else { "http" };
+        let request = FetchRequest {
+            url: format!(
+                "{through} -> {scheme}://{}:{}{}",
+                target.host, target.port, request.path
+            ),
+            method: request.method.clone(),
+            headers: request.headers.clone(),
+            body: request.body.clone(),
+        };
+        Box::pin(async {
+            let mut response = self.answer(request).await?;
+            let body = response.body.collect().await?;
+            response.headers.append("content-length", body.len().into());
+            response.body = ResponseBody::from_stream(Box::pin(futures_util::stream::iter([Ok(body)])));
+            Ok(response)
+        })
+    }
+
     async fn answer(&self, request: FetchRequest) -> Result<HttpResponse, HttpError> {
         let body = match request.body {
             None => Bytes::new(),
@@ -157,7 +207,8 @@ impl Outside {
             differences.push(format!("nobody else is sent {sent:?}"));
             return Err(HttpError::transport("no answer to this request"));
         };
-        if known != sent {
+        let is_alike = known.body == sent.body && without_uuids(&known.headers) == without_uuids(&sent.headers);
+        if !is_alike {
             let mut differences = self.differences.lock().unwrap();
             differences.push(format!("sent\n  - {known:?}\n  + {sent:?}"));
         }
@@ -194,10 +245,10 @@ impl Transport for Outside {
 
     fn direct_connect<'a>(
         &'a self,
-        _: &'a ProxyRequestTarget,
-        _: &'a HttpRequest,
+        target: &'a ProxyRequestTarget,
+        request: &'a HttpRequest,
     ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
-        unreachable!()
+        self.tunnelled(format!("{}:{}", target.host, target.port), target, request)
     }
 
     fn proxied<'a>(
@@ -206,27 +257,11 @@ impl Transport for Outside {
         target: &'a ProxyRequestTarget,
         request: &'a HttpRequest,
     ) -> BoxFuture<'a, Result<HttpResponse, HttpError>> {
-        let through = format!("{}:{}", proxy.config.host(), proxy.config.port());
-        let refused = {
-            let mut script = self.script.lock().unwrap();
-            // The vectors do not know what a proxy out of reach was for.
-            let at = script.iter().position(|known| known.sent.url == through);
-            at.and_then(|at| script.remove(at))
-        };
-        if refused.is_some() {
-            let message = format!("tcp connect to {through} failed");
-            return Box::pin(async { Err(HttpError::dial(DialStage::TcpConnect, message, None)) });
-        }
-        let scheme = if target.tls { "https" } else { "http" };
-        Box::pin(self.answer(FetchRequest {
-            url: format!(
-                "{through} -> {scheme}://{}:{}{}",
-                target.host, target.port, request.path
-            ),
-            method: request.method.clone(),
-            headers: request.headers.clone(),
-            body: request.body.clone(),
-        }))
+        self.tunnelled(
+            format!("{}:{}", proxy.config.host(), proxy.config.port()),
+            target,
+            request,
+        )
     }
 
     fn web_socket<'a>(
@@ -238,7 +273,6 @@ impl Transport for Outside {
         unreachable!()
     }
 }
-
 /// Some times are told by the clock of SQLite, which is that of the computer.
 fn is_now(text: &str) -> bool {
     let is_time = |at, byte: u8| match at {
@@ -256,9 +290,12 @@ type Tables = BTreeMap<String, Vec<String>>;
 fn lines(repo: Ctx<'_>, table: &str) -> anyhow::Result<Vec<String>> {
     let mut statement = repo.conn.prepare(&format!("SELECT * FROM {table}"))?;
     let columns = statement.column_count();
+    let version = statement.column_names().position(|name| name == "version");
     let rows = statement.query_map([], |row| {
         let value = |at| {
             Ok(match row.get_ref(at)? {
+                // Drawn at random.
+                _ if Some(at) == version => json!("version"),
                 ValueRef::Null => Value::Null,
                 ValueRef::Integer(value) => json!(value),
                 ValueRef::Real(value) => floway_json::js_number(value),
@@ -287,6 +324,7 @@ fn restore(repo: Ctx<'_>, table: &str, rows: &[String]) -> anyhow::Result<()> {
             .into_iter()
             .map(|value| match value {
                 Value::Null => SqlValue::Null,
+                Value::String(text) if text == "version" => SqlValue::Integer(1),
                 Value::String(text) => SqlValue::Text(text),
                 Value::Number(number) => number
                     .as_i64()
@@ -300,6 +338,7 @@ fn restore(repo: Ctx<'_>, table: &str, rows: &[String]) -> anyhow::Result<()> {
             rusqlite::params_from_iter(values),
         )?;
     }
+    repo.conn.execute_batch("PRAGMA foreign_keys = ON")?;
     Ok(())
 }
 
@@ -341,11 +380,12 @@ impl Server {
             let admin_key = env.get("ADMIN_KEY").filter(|key| !key.is_empty());
             let is_production = env.get("NODE_ENV").is_some_and(|name| name == "production");
             let runtime_location = env["RUNTIME_LOCATION"].to_uppercase();
+            let vendors = vendors();
             let environment = Environment {
                 repo: repo.clone(),
                 files: Arc::new(repo.files().clone()),
                 auth: Auth::new(repo.clone(), admin_key.map(String::as_str), is_production),
-                upstreams: upstream_registry(),
+                upstreams: vendors.runtime,
                 dial: DialEnvironment {
                     repo: repo.clone(),
                     transport: Arc::new(outside.clone()),
@@ -361,7 +401,7 @@ impl Server {
                 codex_catalogs: CodexCatalogs::default(),
                 runtime_location,
             };
-            Gateway::with_environment(environment, Env::from_map(env.clone())).router()
+            Gateway::with_environment(environment, vendors.control_planes, Env::from_map(env.clone())).router()
         });
         made.clone()
     }
@@ -405,8 +445,36 @@ fn upstream_last(data: &str) -> String {
     data.to_string()
 }
 
+/// Without the identifiers of devices that are made up for ChatGPT accounts,
+/// in JSON or in JSON as a string, and without what is wrong with a text that
+/// is not JSON.
+fn comparable(text: &str) -> String {
+    static DEVICE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(openaiDeviceId\\?":\\?")[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"#).unwrap());
+    static SYNTAX: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"Unexpected (token [^\n]{1,60}? is not valid JSON|end of JSON input)",
+            r"|(expected (value|ident)|EOF while parsing a \w+|trailing characters) at line \d+ column \d+"
+        ))
+        .unwrap()
+    });
+    SYNTAX.replace_all(&DEVICE.replace_all(text, "${1}uuid"), "not JSON")
+}
+
+/// The members of its objects in alphabetical order.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Array(items) => items.into_iter().map(sorted).collect(),
+        Value::Object(members) => {
+            let members: BTreeMap<_, _> = members.into_iter().map(|(name, value)| (name, sorted(value))).collect();
+            Value::Object(members.into_iter().collect())
+        }
+        other => other,
+    }
+}
+
 /// The body of a response without what each implementation has its own of.
-fn settled(status: u16, body: &[u8]) -> String {
+fn settled(path: &str, status: u16, body: &[u8]) -> String {
     let mut text = String::from_utf8_lossy(body).into_owned();
     if let Some((what, _)) = text.split_once("Invalid regular expression: ") {
         // What is wrong with it has other words in each implementation.
@@ -433,6 +501,11 @@ fn settled(status: u16, body: &[u8]) -> String {
         // the other routes.
         let issue = parsed["error"]["message"].as_str().and_then(zod_issue);
         return json!({ "error": issue.unwrap() }).to_string();
+    }
+    if path.starts_with("/api/upstreams") {
+        // The members of a configuration, a state and a list of options are in
+        // the order of each implementation.
+        return sorted(parsed).to_string().replace(", claude-code", "");
     }
     let Some(runtime) = parsed.get_mut("runtime").and_then(Value::as_object_mut) else {
         return text;
@@ -466,6 +539,15 @@ fn published(mut dump: Value) -> DumpMetadata {
 
 fn unbase64(text: &str) -> Vec<u8> {
     floway_json::decode_canonical_base64(text).unwrap()
+}
+
+/// Lets what goes on after a response come to its end.
+async fn settle() {
+    let metrics = tokio::runtime::Handle::current().metrics();
+    let patience = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while metrics.num_alive_tasks() > 0 && std::time::Instant::now() < patience {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
 }
 
 async fn replay(name: &str, text: &str) -> usize {
@@ -513,6 +595,7 @@ async fn replay(name: &str, text: &str) -> usize {
             server.broker.close(&key);
         }
         let mut answer = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        settle().await;
         if method == "HEAD" {
             // Which the server does not send.
             answer.clear();
@@ -520,22 +603,28 @@ async fn replay(name: &str, text: &str) -> usize {
 
         let mut differences = std::mem::take(&mut *server.outside.differences.lock().unwrap());
         let mut compare = |what: &str, theirs: &dyn std::fmt::Display, ours: &dyn std::fmt::Display| {
-            let (theirs, ours) = (theirs.to_string(), ours.to_string());
+            let (theirs, ours) = (comparable(&theirs.to_string()), comparable(&ours.to_string()));
             if theirs != ours {
                 differences.push(format!("{what}\n  - {theirs}\n  + {ours}"));
             }
         };
         compare("status", &case.response.status, &status);
         if let Some(hash) = case.response.body.strip_prefix("sha256:") {
-            let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &answer);
+            let told = match path.starts_with("/api/upstreams") {
+                true => sorted(serde_json::from_slice(&answer).unwrap())
+                    .to_string()
+                    .into_bytes(),
+                false => answer.to_vec(),
+            };
+            let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &told);
             compare("hash of the body", &hash, &floway_json::encode_hex(digest.as_ref()));
             case.response.body = floway_json::encode_base64(&answer);
         }
-        let said = settled(case.response.status, &unbase64(&case.response.body));
+        let said = settled(&path, case.response.status, &unbase64(&case.response.body));
         // What JavaScript says of a missing property is not repeated, only that
         // the request is refused.
         if !said.contains(r#""error":"Cannot read properties of "#) {
-            compare("body", &said, &settled(status, &answer));
+            compare("body", &said, &settled(&path, status, &answer));
         }
         let mut headers = case.response.headers;
         headers.retain(|(name, _)| !OF_THE_CONNECTION.contains(&name.as_str()));
@@ -601,6 +690,8 @@ suites! {
     proxies: "proxies.generated.json",
     monitoring: "monitoring.generated.json",
     tools: "tools.generated.json",
+    upstreams: "upstreams.generated.json",
+    upstream_actions: "upstream-actions.generated.json",
 }
 
 /// The files that the environment names.

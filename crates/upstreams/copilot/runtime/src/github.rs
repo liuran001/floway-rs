@@ -9,6 +9,10 @@ use crate::headers::USER_AGENT;
 
 const DOTCOM: &str = "github.com";
 const GITHUB_API_VERSION: &str = "2025-04-01";
+/// Of GitHub's public REST API, which refuses the version above.
+/// <https://docs.github.com/en/rest/about-the-rest-api/api-versions>
+/// <https://github.com/caozhiyuan/copilot-api/blob/b16e01909e747b5ad49ce38137a6c1453e0052a6/src/lib/api-config.ts#L197-L211>
+const GITHUB_REST_API_VERSION: &str = "2022-11-28";
 
 /// `normalizeGitHubHost`: `github.com`, or the host of an enterprise whose data
 /// GitHub keeps in one region, `SUBDOMAIN.ghe.com`. Its API is at
@@ -31,22 +35,43 @@ fn api_origin(host: &str) -> String {
     format!("https://api.{host}")
 }
 
-/// What asks the internal endpoint `path` about the seat of a GitHub token.
-/// VS Code's Copilot Chat leaves out its `editor-*` headers here, as they
-/// belong to requests to Copilot.
-pub fn internal_request(host: &str, path: &str, github_token: &str) -> FetchRequest {
+/// `githubWebOrigin`, of a host that is normalized.
+pub fn web_origin(host: &str) -> String {
+    format!("https://{host}")
+}
+
+fn get(url: String, github_token: &str, accept: &str, api_version: &str) -> FetchRequest {
     let mut headers = HttpHeaders::new();
     headers.set_secret("authorization", format!("token {github_token}"));
-    headers.set("accept", "application/json");
+    headers.set("accept", accept);
     headers.set("user-agent", USER_AGENT);
-    headers.set("x-github-api-version", GITHUB_API_VERSION);
+    headers.set("x-github-api-version", api_version);
     headers.set("x-vscode-user-agent-library-version", "electron-fetch");
     FetchRequest {
-        url: format!("{}/copilot_internal/{path}", api_origin(host)),
+        url,
         method: "GET".to_owned(),
         headers: headers.to_request(),
         body: None,
     }
+}
+
+/// What asks whose a GitHub token is.
+pub fn user_request(host: &str, github_token: &str) -> FetchRequest {
+    let url = format!("{}/user", api_origin(host));
+    get(
+        url,
+        github_token,
+        "application/vnd.github+json",
+        GITHUB_REST_API_VERSION,
+    )
+}
+
+/// What asks the internal endpoint `path` about the seat of a GitHub token.
+/// VS Code's Copilot Chat leaves out its `editor-*` headers here, as they
+/// belong to requests to Copilot.
+pub fn internal_request(host: &str, path: &str, github_token: &str) -> FetchRequest {
+    let url = format!("{}/copilot_internal/{path}", api_origin(host));
+    get(url, github_token, "application/json", GITHUB_API_VERSION)
 }
 
 #[cfg(test)]

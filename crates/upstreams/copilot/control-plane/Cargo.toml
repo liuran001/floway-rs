@@ -1,0 +1,21 @@
+[package]
+name = "floway-upstream-copilot-control-plane"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+floway-http.workspace = true
+floway-json.workspace = true
+floway-schema.workspace = true
+floway-upstream-control-plane.workspace = true
+floway-upstream-copilot.workspace = true
+floway-upstream-shared.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

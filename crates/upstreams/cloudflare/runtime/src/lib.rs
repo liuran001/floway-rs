@@ -43,6 +43,13 @@ pub struct CloudflareUpstreamConfig {
     pub api_key: String,
 }
 
+impl CloudflareUpstreamConfig {
+    /// The configuration as it is stored.
+    pub fn to_config(&self) -> Value {
+        json!({ "accountId": self.account_id, "apiKey": self.api_key })
+    }
+}
+
 fn malformed<T>(reason: &str) -> Result<T, ValidationError> {
     Err(ValidationError(format!(
         "Malformed cloudflare upstream config: {reason}"

@@ -18,6 +18,7 @@ mod request_logs;
 pub mod schemas;
 mod shared;
 mod site_settings;
+mod upstreams;
 mod usage;
 mod users;
 
@@ -84,6 +85,11 @@ fn account_routes() -> Router<ControlPlane> {
         .route("/api/token-usage/overview", get(usage::overview))
         .route("/api/search-usage", get(usage::web_search))
         .route("/api/performance/overview", get(performance::overview))
+        .route("/api/upstreams", get(upstreams::list))
+        .route("/api/upstreams/reorder", post(upstreams::reorder))
+        .route("/api/upstreams/{id}", get(upstreams::get).patch(upstreams::update))
+        .route("/api/upstreams/{id}/list-models", post(upstreams::list_models))
+        .route("/api/upstream-options", get(upstreams::options))
         .route("/api/upstream-metrics", get(performance::upstream_metrics))
         .route("/api/request-logs", get(request_logs::list))
         .route("/api/request-logs/stats", get(request_logs::stats))
@@ -134,6 +140,9 @@ fn admin_routes() -> Router<ControlPlane> {
             get(site_settings::get_search_config).put(site_settings::put_search_config),
         )
         .route("/api/search-config/test", post(site_settings::test_search_config))
+        .route("/api/upstreams/blueprint", get(upstreams::blueprint))
+        .route("/api/upstreams", post(upstreams::create))
+        .route("/api/upstreams/{id}", delete(upstreams::delete))
         .route("/api/proxies", get(proxies::list).post(proxies::create))
         .route("/api/proxies/backoffs", get(proxies::all_backoffs))
         .route("/api/proxies/test", post(proxies::test))
@@ -145,7 +154,8 @@ fn admin_routes() -> Router<ControlPlane> {
 /// Every route of the control plane.
 pub fn control_plane_routes(control_plane: ControlPlane) -> Router {
     let authenticated = from_fn_with_state(control_plane.auth.clone(), control_plane_auth);
-    let account = account_routes().route_layer(authenticated.clone());
+    let account = account_routes().merge(upstreams::action_routes(&control_plane.vendor_control_planes));
+    let account = account.route_layer(authenticated.clone());
     let admin = admin_routes()
         .route_layer(from_fn(admin_only))
         .route_layer(authenticated);

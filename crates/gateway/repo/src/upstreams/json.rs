@@ -5,6 +5,7 @@
 
 use floway_json::string::compare_code_units;
 use floway_json::{normalize_as_js_numbers, normalize_js_key_order};
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 fn sort_keys(value: &Value) -> Value {
@@ -36,6 +37,11 @@ pub(super) fn canonical_json(value: &Value) -> String {
 /// `serializeStoredState`: `state_json` is nullable and a null state is SQL NULL.
 pub(super) fn serialize_stored_state(value: &Value) -> Option<String> {
     (!value.is_null()).then(|| canonical_json(value))
+}
+
+/// Whether both are stored as the same JSON.
+pub fn stored_alike<T: Serialize + ?Sized>(left: &T, right: &T) -> serde_json::Result<bool> {
+    Ok(canonical_json(&serde_json::to_value(left)?) == canonical_json(&serde_json::to_value(right)?))
 }
 
 #[cfg(test)]

@@ -20,6 +20,9 @@ const account = () => ({ ID: 'x', ...some({ Name: [80, () => oneOf(['Ann', ''])]
 const often = (made: () => unknown) => chance(85) ? made() : mutated(made());
 const told = (url: string) => url.endsWith('/api/usage') ? often(usage) : url.endsWith('/api/balance') ? often(balance) : url.endsWith('/api/me') ? often(account) : undefined;
 
+/** The same without anything wrong. */
+export const plainAnswer = ({ url }: Sent): unknown => url.endsWith('/api/usage') ? usage() : url.endsWith('/api/balance') ? balance() : undefined;
+
 /** What an account is told of itself, in chunks as clients of the data plane get them. */
 export const accountAnswer = ({ url }: Sent): Answer | undefined => {
   const body = told(url);

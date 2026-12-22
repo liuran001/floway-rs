@@ -6,8 +6,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+floway-gateway-dial.workspace = true
+floway-gateway-repo.workspace = true
+floway-http.workspace = true
 floway-pricing.workspace = true
 floway-schema.workspace = true
+floway-upstream-runtime.workspace = true
 floway-upstream-shared.workspace = true
 serde.workspace = true
 serde_json.workspace = true

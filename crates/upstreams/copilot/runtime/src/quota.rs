@@ -160,8 +160,12 @@ pub fn read_headers(headers: &HttpHeaders, now: i64) -> Result<Option<Snapshot>>
 }
 
 /// `fetchCopilotUsage`.
-pub async fn fetch_usage(config: &CopilotUpstreamConfig, fetcher: &dyn Fetcher) -> Result<HttpResponse, HttpError> {
-    let request = internal_request(&config.github_host, "user", &config.github_token);
+pub async fn fetch_usage(
+    github_host: &str,
+    github_token: &str,
+    fetcher: &dyn Fetcher,
+) -> Result<HttpResponse, HttpError> {
+    let request = internal_request(github_host, "user", github_token);
     fetcher.fetch(request).await
 }
 
@@ -172,6 +176,9 @@ pub async fn fetch_usage(config: &CopilotUpstreamConfig, fetcher: &dyn Fetcher) 
 /// - <https://github.com/TopiCsarno/yapcap/blob/152ea67c3abd44776268627d58533003099da951/fixtures/copilot/copilot_user_response.json>
 /// - <https://github.com/bugwz/AIMeter/blob/b93c15558863c3eb3fe1a0e71197c233343c9400/docs/providers/copliot/demo.free.json>
 pub fn read_usage(usage: &Value, now: i64) -> Result<Option<Snapshot>> {
+    if usage.is_null() {
+        bail!("Cannot read properties of null (reading 'quota_snapshots')");
+    }
     let mut snapshot = Snapshot::new(now);
     let quotas = usage.get("quota_snapshots").and_then(Value::as_object);
     for (id, told) in quotas.into_iter().flatten().filter(|(id, _)| !is_unsafe_id(id)) {
@@ -241,7 +248,7 @@ pub async fn refresh(
     repo: &dyn UpstreamRuntimeRepo,
     upstream_id: &str,
 ) -> Result<()> {
-    let response = fetch_usage(config, fetcher).await?;
+    let response = fetch_usage(&config.github_host, &config.github_token, fetcher).await?;
     let status = response.status;
     let body = response.body.text().await?;
     if !(200..300).contains(&status) {
@@ -249,9 +256,6 @@ pub async fn refresh(
         bail!("Copilot usage returned {status}: {start}");
     }
     let usage = floway_json::parse_as_js(&body)?;
-    if usage.is_null() {
-        bail!("Cannot read properties of null (reading 'quota_snapshots')");
-    }
     let now = repo.now_ms();
     let snapshot = read_usage(&usage, now)?;
     let seat = read_seat(&usage, now);

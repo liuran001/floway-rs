@@ -179,15 +179,17 @@ fn read_probe(value: Option<&Value>, read: impl FnOnce(Option<&Value>) -> Checke
 
 impl Probe {
     fn to_value(&self) -> Value {
-        let observation = self.observation.as_ref();
         json!({
             "attemptedAt": js_number(self.attempted_at),
-            "observation": observation.map(|observation| json!({
-                "fetchedAt": js_number(observation.fetched_at),
-                "data": observation.data,
-            })),
+            "observation": self.observation.as_ref().map(Observation::to_value),
             "error": self.error,
         })
+    }
+}
+
+impl Observation {
+    pub fn to_value(&self) -> Value {
+        json!({ "fetchedAt": js_number(self.fetched_at), "data": self.data })
     }
 }
 

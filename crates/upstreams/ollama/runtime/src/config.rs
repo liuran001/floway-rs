@@ -11,7 +11,7 @@ use floway_upstream_shared::ValidationError;
 use floway_upstream_shared::endpoints::ModelKind;
 use floway_upstream_shared::model_config::{UpstreamModelConfig, models_field};
 use floway_upstream_shared::record::UpstreamRecord;
-use serde_json::Value;
+use serde_json::{Value, json};
 use url::Url;
 
 use crate::KIND;
@@ -32,6 +32,16 @@ impl OllamaUpstreamConfig {
     /// `isOllamaUsageEnabled`.
     pub fn has_usage(&self) -> bool {
         self.cloud_usage && self.api_key.is_some()
+    }
+
+    /// The configuration as it is stored.
+    pub fn to_config(&self) -> Value {
+        let mut config = json!({ "baseUrl": self.base_url });
+        if let Some(api_key) = &self.api_key {
+            config["apiKey"] = api_key.as_str().into();
+        }
+        config["cloudUsage"] = self.cloud_usage.into();
+        config
     }
 }
 

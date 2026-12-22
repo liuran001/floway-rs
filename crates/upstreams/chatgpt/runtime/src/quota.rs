@@ -301,15 +301,8 @@ pub async fn put_quota(
 
 /// `getChatGPTQuota`: every reading that is kept, by its limit. None is too
 /// old, as the dashboard states when it was made.
-pub async fn quota(
-    repo: &dyn UpstreamRuntimeRepo,
-    upstream_id: &str,
-    account_id: Option<&str>,
-) -> Result<Option<Map<String, Value>>> {
-    let Some((record, _)) = repo.get_by_id(upstream_id).await? else {
-        return Ok(None);
-    };
-    let account = Account::read_of(&record.state, account_id)?;
+pub fn quota(state: &Value, account_id: Option<&str>) -> Result<Option<Map<String, Value>>> {
+    let account = Account::read_of(state, account_id)?;
     let snapshots = account.as_ref().and_then(Account::quota_snapshots);
     let snapshots = snapshots.filter(|snapshots| !snapshots.is_empty());
     Ok(snapshots.map(|snapshots| {

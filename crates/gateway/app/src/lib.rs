@@ -24,9 +24,10 @@ use floway_gateway_runtime::{Auth, CachedImageProcessor, Caller, internal_errors
 use floway_gateway_scheduled::Maintenance;
 use floway_http::{PooledFetcher, PublicFetcher};
 use floway_platform::Env;
+use floway_upstream_control_plane::UpstreamControlPlanes;
 use tower::ServiceExt as _;
 
-pub use upstreams::upstream_registry;
+pub use upstreams::{Vendors, vendors};
 
 /// Hono's.
 const NOT_FOUND: (StatusCode, [(HeaderName, &str); 1], &str) = (
@@ -73,10 +74,11 @@ impl Gateway {
             runtime_location,
             env,
         } = options;
+        let vendors = vendors();
         let environment = Environment {
             files: Arc::new(repo.files().clone()),
             auth: Auth::new(repo.clone(), admin_key.as_deref(), production),
-            upstreams: upstream_registry(),
+            upstreams: vendors.runtime,
             dial: DialEnvironment::new(repo.clone(), Some(runtime_location.clone())),
             external: Arc::new(PooledFetcher::default()),
             external_resources: Arc::new(PublicFetcher::default()),
@@ -89,10 +91,10 @@ impl Gateway {
             runtime_location,
             repo,
         };
-        Self::with_environment(environment, env)
+        Self::with_environment(environment, vendors.control_planes, env)
     }
 
-    pub fn with_environment(environment: Environment, env: Env) -> Self {
+    pub fn with_environment(environment: Environment, vendor_control_planes: UpstreamControlPlanes, env: Env) -> Self {
         let environment = Arc::new(environment);
         let control_plane = ControlPlane(Arc::new(Services {
             repo: environment.repo.clone(),
@@ -100,6 +102,11 @@ impl Gateway {
             env,
             dumps: environment.dumps.clone(),
             dial: environment.dial.clone(),
+            models: ModelsRefresher {
+                registry: environment.upstreams.clone(),
+                dial: environment.dial.clone(),
+            },
+            vendor_control_planes,
             external: environment.external.clone(),
             runtime_location: environment.runtime_location.clone(),
             started: Instant::now(),

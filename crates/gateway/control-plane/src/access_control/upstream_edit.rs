@@ -63,7 +63,6 @@ pub fn can_view_upstreams(repo: Ctx<'_>, subject: &User) -> anyhow::Result<bool>
         .any(|access| access.view || access.edit != UpstreamEditLevel::Off))
 }
 
-#[expect(dead_code, reason = "for the routes of upstreams")]
 pub fn resolve_upstream_edit_level(
     repo: Ctx<'_>,
     subject: &User,
@@ -75,7 +74,6 @@ pub fn resolve_upstream_edit_level(
 
 /// Refuses an action on the whole of an upstream to those who may not take it.
 /// An empty id stands for an upstream that is yet to be created.
-#[expect(dead_code, reason = "for the routes of upstreams")]
 pub fn check_full_upstream_action(repo: Ctx<'_>, subject: &User, upstream_id: &str) -> Result<(), Fault> {
     if upstream_id.is_empty() {
         return if subject.is_admin {

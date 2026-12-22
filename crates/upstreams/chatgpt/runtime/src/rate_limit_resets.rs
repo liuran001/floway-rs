@@ -46,6 +46,10 @@ fn text_or_null<'v>(object: &'v Map<String, Value>, key: &str, path: &str) -> Re
 fn parse_credit(credit: &Value, path: &str) -> Result<Value> {
     let credit = credit.as_object();
     let credit = credit.with_context(|| format!("{path} must be an object"))?;
+    // The first thing that is wrong is told, in this order.
+    let id = text(credit, "id", path)?;
+    let reset_type = text(credit, "reset_type", path)?;
+    let status = text(credit, "status", path)?;
     let granted_at = text(credit, "granted_at", path)?;
     if date::parse(granted_at).is_none() {
         bail!("{path}.granted_at must be a valid date-time string");
@@ -55,9 +59,9 @@ fn parse_credit(credit: &Value, path: &str) -> Result<Value> {
         bail!("{path}.expires_at must be a valid date-time string or null");
     }
     Ok(json!({
-        "id": text(credit, "id", path)?,
-        "reset_type": text(credit, "reset_type", path)?,
-        "status": text(credit, "status", path)?,
+        "id": id,
+        "reset_type": reset_type,
+        "status": status,
         "granted_at": granted_at,
         "expires_at": expires_at,
         "title": text_or_null(credit, "title", path)?,

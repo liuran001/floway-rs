@@ -6,7 +6,7 @@ use floway_json::read_finite;
 use floway_json::string::trim;
 use floway_upstream_shared::ValidationError;
 use floway_upstream_shared::record::{UpstreamRecord, UpstreamSnapshot};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::KIND;
 use crate::github::normalize_github_host;
@@ -26,6 +26,19 @@ pub struct CopilotUpstreamConfig {
     /// What Copilot's own short-lived tokens are exchanged for.
     pub github_token: String,
     pub user: CopilotUser,
+}
+
+impl CopilotUpstreamConfig {
+    /// The configuration as it is stored.
+    pub fn to_config(&self) -> Value {
+        json!({ "githubHost": self.github_host, "githubToken": self.github_token, "user": self.user.to_value() })
+    }
+}
+
+impl CopilotUser {
+    pub fn to_value(&self) -> Value {
+        json!({ "login": self.login, "avatar_url": self.avatar_url, "name": self.name, "id": self.id })
+    }
 }
 
 type Checked<T> = Result<T, ValidationError>;

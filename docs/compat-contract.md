@@ -179,3 +179,8 @@ environment must drop them, and the binary refuses to start while
 | A request-log export that fails midway | Logged, and the download ends as if it were complete. | The connection is broken off. | Nobody takes a part for the whole. |
 | Failures of a setup script in the log | The name and stack of the error. | Which step failed. | Neither may tell the token or the API key. |
 | Control-plane changes that meet each other | Several statements with a check for a conflict in between. | Each request's reads and writes are one step for the database. | The same answers without the races. |
+| Upstreams in answers of the control plane | The members of configurations, states and `option_defaults` in the order each vendor's code writes them. | The same members, some in another order. | Same JSON objects. |
+| Upstreams of the Claude subscription (`claude-code`) | Served. | Kept in the database and shown as those of a plugin that is not there (`pluginUnavailable`); `kind must be one of` does not name them. | Dropped by decision, see SYNC.md. |
+| Expiry dates in an imported ChatGPT account | Whatever `Date.parse` of V8 reads, such as `Feb 1 2026`. | Unix seconds or ISO 8601, as the form says. | Exported files hold nothing else. |
+| `content-type` in the text of a failed models refresh | `text/plain;charset=UTF-8` for an upstream that sent none. | Only what the upstream sent. | Added by JavaScript's `Response`. |
+| Usage and balance of Ollama that fail together | The first to fail is told. | The usage's error is told. | Only which of two errors is shown. |

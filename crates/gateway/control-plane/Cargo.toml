@@ -27,6 +27,7 @@ floway-pricing.workspace = true
 floway-proxy.workspace = true
 floway-schema.workspace = true
 floway-upstream-control-plane.workspace = true
+floway-upstream-runtime.workspace = true
 floway-upstream-shared.workspace = true
 floway-webauthn.workspace = true
 futures-util.workspace = true

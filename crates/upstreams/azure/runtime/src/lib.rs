@@ -41,6 +41,13 @@ pub struct AzureUpstreamConfig {
     pub api_key: String,
 }
 
+impl AzureUpstreamConfig {
+    /// The configuration as it is stored.
+    pub fn to_config(&self) -> Value {
+        json!({ "endpoint": self.endpoint, "apiKey": self.api_key })
+    }
+}
+
 fn malformed<T>(reason: &str) -> Result<T, ValidationError> {
     Err(ValidationError(format!("Malformed azure upstream config: {reason}")))
 }

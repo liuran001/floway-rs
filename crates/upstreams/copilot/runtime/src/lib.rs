@@ -4,6 +4,7 @@
 mod chat_completions;
 mod compaction;
 mod config;
+mod device_flow;
 mod generation;
 mod github;
 mod headers;
@@ -32,6 +33,7 @@ use floway_upstream_shared::options::UpstreamOptionValues;
 use floway_upstream_shared::record::{UpstreamCatalogMode, UpstreamRecord};
 
 pub use config::{CopilotUpstreamConfig, CopilotUser, copilot_config, parse_copilot_config};
+pub use device_flow::{DeviceFlow, fetch_user, poll_device_flow, start_device_flow};
 pub use github::normalize_github_host;
 pub use models::default_options;
 pub use pricing::pricing_for_public_model;

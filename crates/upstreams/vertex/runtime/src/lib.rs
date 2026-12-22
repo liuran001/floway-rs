@@ -24,6 +24,7 @@ pub use config::{
     VertexUpstreamConfig, parse_vertex_upstream_config, state_survives_config_change, validate_vertex_manual_models,
     vertex_config,
 };
+pub use state::VertexUpstreamState;
 
 pub const KIND: &str = "vertex";
 

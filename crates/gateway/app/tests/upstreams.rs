@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use floway_gateway_app::upstream_registry;
+use floway_gateway_app::vendors;
 use floway_http::{
     BoxFuture, FetchRequest, Fetcher, HttpError, HttpHeaders, HttpResponse, RequestBody, ResponseBody,
     read_replayable_body,
@@ -294,7 +294,7 @@ async fn compare(upstream: &dyn Upstream, at: usize, case: Case) -> usize {
 
 async fn replay(vectors: &str) {
     let vectors: Vectors = serde_json::from_str(vectors).unwrap();
-    let registry = upstream_registry();
+    let registry = vendors().runtime;
     let upstream = registry.get(vectors.facts["kind"].as_str().unwrap()).unwrap();
     let facts = json!({
         "kind": upstream.kind(),

@@ -24,8 +24,11 @@ use crate::http::{Answer, Body, Fault, Params, Service, bad_request, checked, cr
 use crate::schemas;
 use crate::users::preferences_by_user;
 use crate::users::wire::{AdminWire, DirectoryWire};
+pub use check::{check_many, load_subject_access_resolver};
 use permission_view::{PermissionViewContext, can_view_principal, load_permission_view_context, members_by_group};
-use upstream_edit::{UpstreamAccess, resolve_upstream_accesses};
+pub use upstream_edit::{
+    UpstreamAccess, check_full_upstream_action, resolve_upstream_accesses, resolve_upstream_edit_level,
+};
 
 /// Whether `subject` may read an upstream or change something of it. There is
 /// no difference for others between that and one that does not exist.
