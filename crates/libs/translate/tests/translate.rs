@@ -165,6 +165,18 @@ fn respond(translation: &Translation, upstream: &[Json]) -> Json {
     result.into()
 }
 
+/// Any error will do where TypeScript runs into a member of nothing.
+fn told_like(mut actual: Json, expected: &Json) -> Json {
+    let has_crashed = expected.get("error").and_then(Json::as_str) == Some("crash");
+    if let Some(actual) = actual.as_object_mut()
+        && has_crashed
+        && (actual.shift_remove("error").is_some() || actual.shift_remove("inputError").is_some())
+    {
+        actual.insert("error".into(), "crash".into());
+    }
+    actual
+}
+
 /// Where two values first differ.
 fn difference(actual: &Json, expected: &Json, path: &mut String) -> Option<String> {
     let length = path.len();
@@ -218,7 +230,18 @@ impl Failures {
 
     fn finish(self, checked: usize) {
         assert!(checked > 0, "there are no cases");
-        let shown: String = self.0.iter().take(12).map(|failure| format!("\n{failure}")).collect();
+        // Those of other vectors than the checked in ones are there to look through.
+        let shown = if std::env::var_os("FLOWAY_TRANSLATE_VECTORS").is_some() {
+            10_000
+        } else {
+            12
+        };
+        let shown: String = self
+            .0
+            .iter()
+            .take(shown)
+            .map(|failure| format!("\n{failure}"))
+            .collect();
         assert!(self.0.is_empty(), "{} of {checked} differ:{shown}", self.0.len());
     }
 }
@@ -240,12 +263,15 @@ fn translates_conversations() {
                 Ok(translation) => json_object! { "payload": &translation.payload },
                 Err(error) => describe(error),
             };
-            if !failures.check(&format!("{name} result"), &result.into(), entry.get("result").unwrap()) {
+            let expected = entry.get("result").unwrap();
+            let result = told_like(result.into(), expected);
+            if !failures.check(&format!("{name} result"), &result, expected) {
                 break;
             }
             let Ok(translation) = translation else { break };
-            let response = respond(&translation, list(entry, "upstream"));
-            if !failures.check(&format!("{name} response"), &response, entry.get("response").unwrap()) {
+            let expected = entry.get("response").unwrap();
+            let response = told_like(respond(&translation, list(entry, "upstream")), expected);
+            if !failures.check(&format!("{name} response"), &response, expected) {
                 break;
             }
         }

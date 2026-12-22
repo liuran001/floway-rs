@@ -40,6 +40,15 @@ impl TranslateError {
         })
     }
 
+    /// An input error about the field at `param`.
+    pub(crate) fn input_at(message: impl Into<String>, param: impl Into<String>) -> Self {
+        Self::Input(InputError {
+            message: message.into(),
+            param: Some(param.into()),
+            code: None,
+        })
+    }
+
     pub(crate) fn stream(message: impl Into<String>) -> Self {
         Self::Stream(message.into())
     }

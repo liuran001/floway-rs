@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { anthropic } from './translate/anthropic.mts';
 import { chat } from './translate/chat.mts';
 import { type ProtocolCases, chance, realize, reseed } from './translate/random.mts';
+import { responses } from './translate/responses.mts';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const tsDir = process.env.FLOWAY_TS_DIR;
@@ -48,10 +49,13 @@ const { anthropicMessagesSourceProtocol } = await ts('translate/src/protocols/an
 const { anthropicMessagesTargetProtocol } = await ts('translate/src/protocols/anthropic-messages/as-target.ts');
 const { openaiChatCompletionsSourceProtocol } = await ts('translate/src/protocols/openai-chat-completions/as-source.ts');
 const { openaiChatCompletionsTargetProtocol } = await ts('translate/src/protocols/openai-chat-completions/as-target.ts');
+const { openaiResponsesSourceProtocol } = await ts('translate/src/protocols/openai-responses/as-source.ts');
+const { openaiResponsesTargetProtocol } = await ts('translate/src/protocols/openai-responses/as-target.ts');
 
 const protocols: Record<string, { source: any; target: any; cases: ProtocolCases }> = {
   anthropicMessages: { source: anthropicMessagesSourceProtocol, target: anthropicMessagesTargetProtocol, cases: anthropic },
   openaiChatCompletions: { source: openaiChatCompletionsSourceProtocol, target: openaiChatCompletionsTargetProtocol, cases: chat },
+  openaiResponses: { source: openaiResponsesSourceProtocol, target: openaiResponsesTargetProtocol, cases: responses },
 };
 
 /** Spells a sidecar as JSON, with marks for what JSON has no value for. */
@@ -76,15 +80,16 @@ const sidecarCodec = {
 };
 
 // The engine's own words for malformed JSON are not part of the contract, and
-// neither is how the output IR names the state a broken stream leads to.
+// neither is how the output IR names the state a broken stream leads to, or that
+// TypeScript runs into a member of nothing.
 const describe = (error: any) => error instanceof TranslateInputException ? { inputError: error.failure }
-  : { error: error instanceof SyntaxError ? 'SyntaxError' : error.message.includes('output IR') ? 'output IR' : error.message };
+  : { error: error instanceof SyntaxError ? 'SyntaxError' : error.message.includes('output IR') ? 'output IR' : /^Cannot (read|destructure) propert/.test(error.message) ? 'crash' : error.message };
 
 async function* iterate(frames: readonly any[]) { yield* frames; }
 const respond = async (trip: any, frames: any[]) => {
   const out: any[] = [];
   try {
-    for await (const frame of trip.events(iterate(structuredClone(frames)))) out.push(structuredClone(frame.type === 'done' ? null : frame.event));
+    for await (const frame of trip.events(iterate(structuredClone(frames)))) out.push(frame.type === 'done' ? null : parseJSONWithRawNumbers(JSON.stringify(frame.event)));
     return { frames: out };
   } catch (error) {
     return { frames: out, ...describe(error) };
@@ -113,8 +118,10 @@ for (const [sourceName, { source, cases }] of Object.entries(protocols)) {
       const turns: unknown[] = [];
       // A conversation goes on while its turns translate.
       for (let turn = 0; turn < 3; turn++) {
+        // TypeScript may add to parts of the payload it is given.
+        const entry: any = { payload: parseJSONWithRawNumbers(JSON.stringify(payload)) };
         const { trip, result } = await attempt(translate, payload, options);
-        const entry: any = { payload, result };
+        entry.result = result;
         turns.push(entry);
         if (trip === undefined) break;
         const upstreamFrames = parseJSONWithRawNumbers(realize(upstream.stream(trip.target, upstream.tools(trip.target), sourceName))) as any[];

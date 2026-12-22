@@ -33,6 +33,27 @@ pub(crate) fn inline(value: Option<&Json>) -> Option<&Arc<str>> {
     }
 }
 
+/// The `type` an object states, or `undefined`, as error messages spell it.
+pub(crate) fn kind(value: &Json) -> &str {
+    value.get("type").and_then(Json::as_str).unwrap_or("undefined")
+}
+
+/// The list in a field, or none.
+pub(crate) fn array<'j>(value: &'j Json, key: &str) -> &'j [Json] {
+    value.get(key).and_then(Json::as_array).unwrap_or_default()
+}
+
+pub(crate) fn string(object: &Json, key: &str) -> Option<String> {
+    object.get(key).and_then(Json::as_str).map(str::to_owned)
+}
+
+/// `crypto.randomUUID`'s bytes, of random ones.
+pub(crate) fn uuid(mut bytes: [u8; 16]) -> [u8; 16] {
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    bytes
+}
+
 /// `value` unless it is null.
 pub(crate) fn present(value: Option<&Json>) -> Option<&Json> {
     value.filter(|value| !value.is_null())

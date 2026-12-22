@@ -31,7 +31,7 @@ pub use usage::{
 use floway_json::Json;
 
 /// What a template literal makes of a member an upstream may have left out.
-pub(crate) fn interpolate(value: Option<&Json>) -> String {
+pub fn interpolate(value: Option<&Json>) -> String {
     match value {
         None => "undefined".to_owned(),
         Some(Json::Text(_)) => value.and_then(Json::as_str).unwrap_or_default().to_owned(),

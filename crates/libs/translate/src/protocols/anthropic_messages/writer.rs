@@ -230,7 +230,6 @@ impl Writer {
             self.emit(start, context.out)?;
             self.blocks.push(None);
 
-            // The unit may have ended while it waited.
             let Some(unit) = self.units.get_mut(&path) else {
                 continue;
             };
@@ -266,12 +265,11 @@ impl Writer {
         status: Option<ItemStatus>,
         context: &mut WriteContext<'_>,
     ) -> Result<(), TranslateError> {
-        let Some(Unit {
-            kind,
-            block: Some(index),
-            pending,
-        }) = self.units.remove(&path)
-        else {
+        // One that still waits opens later, and as in TypeScript never stops.
+        let Some(index) = self.units.get(&path).and_then(|unit| unit.block) else {
+            return Ok(());
+        };
+        let Some(Unit { kind, pending, .. }) = self.units.remove(&path) else {
             return Ok(());
         };
         let call = match path {

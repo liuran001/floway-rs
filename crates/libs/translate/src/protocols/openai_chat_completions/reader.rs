@@ -9,7 +9,7 @@ use floway_protocols::openai_chat_completions::{
 };
 use indexmap::IndexMap;
 
-use super::turn::{REASONING_FIELDS, array, kind};
+use super::turn::REASONING_FIELDS;
 use crate::compose::ToolNames;
 use crate::error::TranslateError;
 use crate::ir::output::{
@@ -20,7 +20,7 @@ use crate::protocols::EventReader;
 use crate::round_trip::{FieldKind, Fields, FragmentId, ReadField, at};
 use crate::shared::coordinates::{Mapping, TextCoordinates};
 use crate::shared::schema_envelope::unwrap_arguments;
-use crate::shared::{api_error, inline, present, token_count};
+use crate::shared::{api_error, array, inline, kind, present, token_count};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolKind {

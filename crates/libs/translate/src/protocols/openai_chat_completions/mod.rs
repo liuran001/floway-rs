@@ -16,7 +16,7 @@ use crate::error::TranslateError;
 use crate::ir::input::RequestHeader;
 use crate::ir::unspill::Unspill;
 use crate::round_trip::{LazySchema, SidecarOccurrence};
-use crate::shared::{api_error, schema_envelope};
+use crate::shared::{api_error, array, schema_envelope, string};
 use crate::{EventWriter, Protocol, TranslateOptions};
 
 pub(super) struct Source;
@@ -102,8 +102,8 @@ static LAZY_SCHEMA: LazySchema = LazySchema::Node {
 /// by, which is the one no other call has.
 fn legacy_call_id(restored: &RestoredTurn) -> Result<Option<String>, TranslateError> {
     let mut modern = HashMap::<Option<String>, usize>::new();
-    for call in turn::array(&restored.turn, "tool_calls") {
-        *modern.entry(turn::string(call, "id")).or_default() += 1;
+    for call in array(&restored.turn, "tool_calls") {
+        *modern.entry(string(call, "id")).or_default() += 1;
     }
     let mut remaining = Vec::new();
     for id in &restored.source_call_ids {
@@ -124,16 +124,16 @@ fn restored_calls(restored: &RestoredTurn) -> Result<Vec<PendingCall>, Translate
     let mut calls = Vec::new();
     if let Some(call) = turn::legacy_call(&restored.turn) {
         calls.push(PendingCall {
-            name: turn::string(call, "name").unwrap_or_default(),
+            name: string(call, "name").unwrap_or_default(),
             call_id: legacy_call_id(restored)?,
             wire_id: None,
             legacy: true,
         });
     }
-    let modern = turn::array(&restored.turn, "tool_calls").iter();
+    let modern = array(&restored.turn, "tool_calls").iter();
     calls.extend(modern.map(|call| PendingCall {
-        name: turn::string(turn::call_body(call), "name").unwrap_or_default(),
-        call_id: turn::string(call, "id"),
+        name: string(turn::call_body(call), "name").unwrap_or_default(),
+        call_id: string(call, "id"),
         wire_id: None,
         legacy: false,
     }));

@@ -16,7 +16,7 @@ use crate::ir::output::{
 };
 use crate::round_trip::{EmittedField, FieldKind, Fields, FragmentId, TextPlacements, at, digest_of};
 use crate::shared::coordinates::{Mapping, TextCoordinates};
-use crate::shared::inline;
+use crate::shared::{inline, uuid};
 use crate::{EventWriter, WriteContext};
 
 /// Text and what it is made of.
@@ -102,11 +102,9 @@ fn usage(output: &Output) -> Option<Json> {
 }
 
 /// An id like OpenAI's, of a random UUID.
-fn random_id(mut bytes: [u8; 16]) -> String {
-    bytes[6] = bytes[6] & 0x0f | 0x40;
-    bytes[8] = bytes[8] & 0x3f | 0x80;
+fn random_id(bytes: [u8; 16]) -> String {
     let mut id = "chatcmpl-".to_owned();
-    for (index, byte) in bytes.iter().enumerate() {
+    for (index, byte) in uuid(bytes).iter().enumerate() {
         if matches!(index, 4 | 6 | 8 | 10) {
             id.push('-');
         }

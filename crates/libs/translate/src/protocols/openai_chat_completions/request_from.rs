@@ -5,14 +5,14 @@ use std::rc::Rc;
 
 use floway_json::{Json, SpilledTextError, Text};
 
-use super::turn::{array, call_body, call_ids, kind, legacy_call, string};
+use super::turn::{call_body, call_ids, legacy_call};
 use crate::compose::{Reading, TurnSlot};
 use crate::error::TranslateError;
 use crate::ir::input::{
     AssistantItem, AssistantPart, Call, CallInput, ClientItem, CustomToolFormat, InputTurn, Media, OutputFormat,
     OutputFormatKind, Part, RequestHeader, Settings, Tool, ToolChoice, ToolKind, ToolOutput, ToolResult, ToolSelector,
 };
-use crate::shared::present;
+use crate::shared::{array, kind, present, string};
 
 fn text(value: &Json, key: &str) -> Text {
     value

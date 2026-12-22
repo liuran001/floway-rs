@@ -745,6 +745,16 @@ impl Ir {
         }
     }
 
+    /// States the format of an image that opened without one.
+    pub(crate) fn image_type(&mut self, path: PartPath, stated: &str) {
+        if self.part_writable(path)
+            && let PartContent::Image { media_type, .. } = &mut self.output.part_mut(path).content
+        {
+            *media_type = Some(stated.to_owned());
+            self.show(Record::Other(path.choice));
+        }
+    }
+
     pub(crate) fn refusal_details(&mut self, choice: usize, details: RefusalDetails) {
         if self.writable(choice, None, None) {
             self.output.choices[choice].refusal_details = Some(details);

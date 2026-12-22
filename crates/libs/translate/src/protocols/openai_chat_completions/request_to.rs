@@ -2,7 +2,6 @@
 
 use floway_json::{Json, JsonObject, ObjectExt, Text, json, json_object};
 
-use super::turn::kind;
 use crate::compose::{Piece, Segment, segment};
 use crate::error::TranslateError;
 use crate::ir::input::{
@@ -10,7 +9,7 @@ use crate::ir::input::{
     DocumentSource, Media, OutputFormat, OutputFormatKind, Part, RequestHeader, Settings, Tool, ToolChoice, ToolKind,
     ToolOutput, ToolResult, ToolSelector,
 };
-use crate::shared::{custom_tool, data_url, document, present, reasoning_effort_for_budget};
+use crate::shared::{custom_tool, data_url, document, kind, present, reasoning_effort_for_budget};
 
 const UNKNOWN_BYTES: &str = "application/octet-stream";
 

@@ -2,6 +2,7 @@
 
 mod anthropic_messages;
 mod openai_chat_completions;
+mod openai_responses;
 
 use floway_json::{Json, JsonObject};
 use floway_protocols::common::Frame;
@@ -78,6 +79,7 @@ pub(crate) fn source(protocol: Protocol) -> &'static dyn SourceProtocol {
     match protocol {
         Protocol::AnthropicMessages => &anthropic_messages::Source,
         Protocol::OpenAiChatCompletions => &openai_chat_completions::Source,
+        Protocol::OpenAiResponses => &openai_responses::Source,
         _ => todo!(),
     }
 }
@@ -86,6 +88,7 @@ pub(crate) fn target(protocol: Protocol) -> &'static dyn TargetProtocol {
     match protocol {
         Protocol::AnthropicMessages => &anthropic_messages::Target,
         Protocol::OpenAiChatCompletions => &openai_chat_completions::Target,
+        Protocol::OpenAiResponses => &openai_responses::Target,
         _ => todo!(),
     }
 }

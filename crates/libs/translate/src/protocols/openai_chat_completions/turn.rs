@@ -4,19 +4,10 @@
 use floway_json::{Json, JsonObject, Text, json, json_object};
 
 use crate::round_trip::SidecarOccurrence;
-use crate::shared::present;
+use crate::shared::{array, kind, present, string};
 
 /// Names of one field. Upstreams choose among them.
 pub(super) const REASONING_FIELDS: [&str; 3] = ["reasoning", "reasoning_text", "reasoning_content"];
-
-/// The `type` of a part, tool or detail.
-pub(super) fn kind(value: &Json) -> &str {
-    value.get("type").and_then(Json::as_str).unwrap_or("undefined")
-}
-
-pub(super) fn array<'j>(value: &'j Json, key: &str) -> &'j [Json] {
-    value.get(key).and_then(Json::as_array).unwrap_or_default()
-}
 
 fn is_encrypted(detail: &Json) -> bool {
     kind(detail) == "reasoning.encrypted"
@@ -175,10 +166,6 @@ pub(super) fn call_body(call: &Json) -> &Json {
 /// The `function_call` older clients and servers use for a single call.
 pub(super) fn legacy_call(message: &Json) -> Option<&Json> {
     present(message.get("function_call"))
-}
-
-pub(super) fn string(object: &Json, key: &str) -> Option<String> {
-    object.get(key).and_then(Json::as_str).map(str::to_owned)
 }
 
 /// The ids of a message's calls, in the order the conversation answers them.
