@@ -7,6 +7,7 @@
 //! [`ops::decode_response`] decodes.
 
 pub mod body;
+pub mod client_profiles;
 pub mod compose;
 pub mod error;
 pub mod graceful_interrupt;

@@ -17,6 +17,7 @@ use anyhow::Result;
 use floway_http::BoxFuture;
 use floway_upstream_runtime::ops::UpstreamPipelines;
 use floway_upstream_runtime::registry::{Upstream, UpstreamAccess};
+use floway_upstream_shared::client_profiles::claude_code_client_profile_options;
 use floway_upstream_shared::model::UpstreamModel;
 use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::options::{InlineSystem, ResponsesCompaction, Support, UpstreamOptionValues};
@@ -73,6 +74,16 @@ impl Upstream for CustomUpstream {
 
     fn default_options(&self) -> UpstreamOptionValues {
         default_options()
+    }
+
+    fn option_defaults_for_record(&self, record: &UpstreamRecord) -> UpstreamOptionValues {
+        if record.config.get("clientProfile").and_then(Value::as_str) == Some("claude-code") {
+            default_options()
+                .resolve([Some(&claude_code_client_profile_options())])
+                .expect("claude-code client profile options are valid")
+        } else {
+            default_options()
+        }
     }
 
     fn catalog_mode(&self) -> UpstreamCatalogMode {

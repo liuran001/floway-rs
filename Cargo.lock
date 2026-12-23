@@ -1071,6 +1071,8 @@ dependencies = [
  "floway-upstream-azure-control-plane",
  "floway-upstream-chatgpt",
  "floway-upstream-chatgpt-control-plane",
+ "floway-upstream-claude-code",
+ "floway-upstream-claude-code-control-plane",
  "floway-upstream-cloudflare",
  "floway-upstream-cloudflare-control-plane",
  "floway-upstream-control-plane",
@@ -1634,6 +1636,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "floway-upstream-claude-code"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "bytes",
+ "floway-http",
+ "floway-images",
+ "floway-json",
+ "floway-platform",
+ "floway-pricing",
+ "floway-protocols",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "http",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "floway-upstream-claude-code-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-json",
+ "floway-schema",
+ "floway-upstream-claude-code",
+ "floway-upstream-control-plane",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "floway-upstream-cloudflare"
 version = "0.1.0"
 dependencies = [
@@ -1723,12 +1770,21 @@ name = "floway-upstream-custom"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bytes",
  "floway-http",
+ "floway-images",
  "floway-json",
+ "floway-platform",
  "floway-protocols",
  "floway-upstream-runtime",
  "floway-upstream-shared",
+ "futures-util",
+ "http",
+ "parking_lot",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
  "url",
 ]
 
@@ -1827,9 +1883,11 @@ dependencies = [
  "futures-util",
  "http",
  "rand 0.10.5",
+ "regress",
  "serde",
  "serde_json",
  "sha1 0.11.0",
+ "sha2",
  "tempfile",
  "thiserror",
  "tokio",

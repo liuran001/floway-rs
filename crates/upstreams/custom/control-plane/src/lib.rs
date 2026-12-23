@@ -7,6 +7,7 @@ use floway_upstream_control_plane::{
     ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret, merged, stateless,
 };
 use floway_upstream_custom::{KIND, RESPONSES_RETENTION_MAX_SECONDS, custom_config, validate_custom_manual_models};
+use floway_upstream_shared::client_profiles::CLIENT_PROFILES;
 use floway_upstream_shared::record::UpstreamRecord;
 use serde_json::{Map, Value, json};
 
@@ -37,6 +38,7 @@ impl UpstreamControlPlane for CustomControlPlane {
             // Empty for an upstream that asks for none.
             ("apiKey", string()),
             ("pathOverrides", record(string()).nullable().optional()),
+            ("clientProfile", one_of(CLIENT_PROFILES).nullable().optional()),
             ("ingressHeadersRules", array(ingress_header_rule)),
             ("modelsFetch", models_fetch.optional()),
             ("openaiResponsesRetentionSeconds", retention_seconds.optional()),
@@ -52,13 +54,16 @@ impl UpstreamControlPlane for CustomControlPlane {
         Ok(custom_config(record)?.to_config())
     }
 
-    /// `null` takes the paths back to those they have without overrides.
+    /// `null` takes the paths or client profile back to unset.
     fn merge_config_patch(&self, existing: &UpstreamRecord, patch: &Map<String, Value>) -> Result<Value> {
         let mut config = merged(&existing.config, patch);
-        if patch.get("pathOverrides") == Some(&Value::Null)
-            && let Some(config) = config.as_object_mut()
-        {
-            config.shift_remove("pathOverrides");
+        if let Some(config) = config.as_object_mut() {
+            if patch.get("pathOverrides") == Some(&Value::Null) {
+                config.shift_remove("pathOverrides");
+            }
+            if patch.get("clientProfile") == Some(&Value::Null) {
+                config.shift_remove("clientProfile");
+            }
         }
         Ok(config)
     }
@@ -96,5 +101,43 @@ impl UpstreamControlPlane for CustomControlPlane {
             }),
             state: Value::Null,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_config_patch_clears_client_profile_on_null() {
+        let cp = CustomControlPlane;
+        let existing = UpstreamRecord {
+            id: "up-1".to_owned(),
+            name: "Relay".to_owned(),
+            kind: KIND.to_owned(),
+            enabled: true,
+            usage_refresh_interval_minutes: 0,
+            sort_order: 0,
+            created_at: "2026-12-23T00:00:00.000Z".to_owned(),
+            updated_at: "2026-12-23T00:00:00.000Z".to_owned(),
+            config: json!({
+                "baseUrl": "https://relay.example.com",
+                "apiKey": "sk-1",
+                "endpoints": { "anthropicMessages": {} },
+                "clientProfile": "claude-code",
+                "ingressHeadersRules": [],
+                "modelsFetch": { "enabled": false, "authStyle": "x-api-key" }
+            }),
+            state: Value::Null,
+            option_overrides: Default::default(),
+            disabled_public_model_ids: Vec::new(),
+            proxy_fallback_list: Vec::new(),
+            model_prefix: None,
+            hue: 100,
+        };
+        let mut patch = Map::new();
+        patch.insert("clientProfile".to_owned(), Value::Null);
+        let merged = cp.merge_config_patch(&existing, &patch).unwrap();
+        assert!(merged.get("clientProfile").is_none());
     }
 }

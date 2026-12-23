@@ -43,6 +43,8 @@ floway-upstream-custom = { path = "crates/upstreams/custom/runtime" }
 floway-upstream-custom-control-plane = { path = "crates/upstreams/custom/control-plane" }
 floway-upstream-chatgpt = { path = "crates/upstreams/chatgpt/runtime" }
 floway-upstream-chatgpt-control-plane = { path = "crates/upstreams/chatgpt/control-plane" }
+floway-upstream-claude-code = { path = "crates/upstreams/claude-code/runtime" }
+floway-upstream-claude-code-control-plane = { path = "crates/upstreams/claude-code/control-plane" }
 floway-upstream-kimi-code = { path = "crates/upstreams/kimi-code/runtime" }
 floway-upstream-kimi-code-control-plane = { path = "crates/upstreams/kimi-code/control-plane" }
 floway-upstream-ollama = { path = "crates/upstreams/ollama/runtime" }
@@ -177,6 +179,8 @@ opt-level = "s"
 [profile.release.package.floway-upstream-azure-control-plane]
 opt-level = "s"
 [profile.release.package.floway-upstream-chatgpt-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-claude-code-control-plane]
 opt-level = "s"
 [profile.release.package.floway-upstream-cloudflare-control-plane]
 opt-level = "s"

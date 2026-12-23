@@ -1,6 +1,7 @@
 //! Port of `upstreams/custom/runtime/src/pipelines` and the paths of
 //! `fetch.ts`.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -11,6 +12,9 @@ use floway_json::{Json, ObjectExt as _};
 use floway_protocols::common::HttpRequestBody;
 use floway_protocols::decision::DecisionProtocol;
 use floway_upstream_runtime::OutboundHttpRequest;
+use floway_upstream_runtime::client_profiles::claude_code::{
+    ClaudeCodeProfileInput, is_allowed_claude_code_inbound_header, shape_claude_code_request,
+};
 use floway_upstream_runtime::compose::{
     ResponsesHome, ResponsesRoute, over_http, responses_body, responses_message, streamed_with_model, with_model,
 };
@@ -19,6 +23,7 @@ use floway_upstream_runtime::ops::{self, ProtocolOp, ResponsesAction, UpstreamCa
 use floway_upstream_runtime::responses_turn::ResponsesTurn;
 use floway_upstream_runtime::web_socket::to_web_socket_url;
 use floway_upstream_shared::ValidationError;
+use floway_upstream_shared::client_profiles::ClientProfile;
 use floway_upstream_shared::options::ResponsesStore;
 use floway_upstream_shared::record::UpstreamSnapshot;
 use floway_upstream_shared::url::join_base_and_path;
@@ -34,10 +39,30 @@ fn config_of(upstream: &UpstreamSnapshot) -> Result<Arc<CustomUpstreamConfig>, V
     upstream.config(KIND, parse_custom_upstream_config)
 }
 
-/// `customFilterInboundHeadersStage`: what the operator's rules make of the
+/// `customFilterInboundHeadersStage` / `customAnthropicMessagesFilterInboundHeadersStage`:
+/// what the operator's rules (and, for Anthropic Messages with the Claude Code
+/// client profile, the curated Claude Code inbound allowlist) make of the
 /// client's headers.
-fn ruled_headers(config: &CustomUpstreamConfig, inbound: &HttpHeaders) -> HttpHeaders {
+fn ruled_headers(config: &CustomUpstreamConfig, inbound: &HttpHeaders, anthropic_messages: bool) -> HttpHeaders {
     let mut headers = HttpHeaders::new();
+    if anthropic_messages && config.client_profile == Some(ClientProfile::ClaudeCode) {
+        let rule_keys: HashSet<String> = config
+            .ingress_headers_rules
+            .iter()
+            .map(|rule| rule.key.to_ascii_lowercase())
+            .collect();
+        for entry in inbound.iter() {
+            let lower = entry.name.to_ascii_lowercase();
+            if rule_keys.contains(&lower) {
+                continue;
+            }
+            if is_allowed_claude_code_inbound_header(&lower)
+                && let Some(value) = entry.plain_value()
+            {
+                headers.append(&entry.name, value);
+            }
+        }
+    }
     for rule in &config.ingress_headers_rules {
         match &rule.value {
             Some(value) => headers.append(&rule.key, value),
@@ -53,8 +78,12 @@ fn ruled_headers(config: &CustomUpstreamConfig, inbound: &HttpHeaders) -> HttpHe
 
 /// `applyCustomProtocolHeaders`: credentials and the type of the body come
 /// before what the rules say.
-fn headers(config: &CustomUpstreamConfig, inbound: &HttpHeaders, auth: CustomAuthStyle, is_json: bool) -> HttpHeaders {
-    let mut headers = ruled_headers(config, inbound);
+fn apply_protocol_headers(
+    config: &CustomUpstreamConfig,
+    mut headers: HttpHeaders,
+    auth: CustomAuthStyle,
+    is_json: bool,
+) -> HttpHeaders {
     for name in ["authorization", "x-api-key", "x-goog-api-key"] {
         headers.remove(name);
     }
@@ -76,6 +105,10 @@ fn headers(config: &CustomUpstreamConfig, inbound: &HttpHeaders, auth: CustomAut
         headers.remove("content-type");
     }
     headers
+}
+
+fn headers(config: &CustomUpstreamConfig, inbound: &HttpHeaders, auth: CustomAuthStyle, is_json: bool) -> HttpHeaders {
+    apply_protocol_headers(config, ruled_headers(config, inbound, false), auth, is_json)
 }
 
 /// The request with `body` to `path`.
@@ -126,13 +159,38 @@ fn gemini<Op: ProtocolOp>(call: &UpstreamCall<Op>, action: &str, body: Json) -> 
 fn anthropic<Op: ProtocolOp>(
     call: &UpstreamCall<Op>,
     path: &str,
+    payload: &Json,
     beta: &[String],
-    body: HttpRequestBody,
+    count_tokens: bool,
 ) -> Result<OutboundHttpRequest> {
     let config = config_of(&call.upstream)?;
-    let mut request = request(call, &config, CustomAuthStyle::XApiKey, path, body);
-    set_anthropic_beta(&mut request.headers, beta);
-    Ok(request)
+    let mut base_headers = ruled_headers(&config, &call.headers, true);
+    set_anthropic_beta(&mut base_headers, beta);
+    let (shaped_payload, shaped_headers) = if config.client_profile == Some(ClientProfile::ClaudeCode) {
+        let shaped = shape_claude_code_request(ClaudeCodeProfileInput {
+            upstream_id: &call.upstream.id,
+            model: &call.model,
+            payload: payload.clone(),
+            headers: base_headers,
+            anthropic_beta: beta,
+            files: Some(&call.services.files),
+            count_tokens,
+        })?;
+        (shaped.payload, shaped.headers)
+    } else {
+        (payload.clone(), base_headers)
+    };
+    let body = if count_tokens {
+        with_model(&shaped_payload, &call.model.upstream_model_id)?
+    } else {
+        streamed_with_model(&shaped_payload, &call.model.upstream_model_id)?
+    };
+    Ok(OutboundHttpRequest {
+        url: join_base_and_path(&config.base_url, path),
+        method: "POST",
+        headers: apply_protocol_headers(&config, shaped_headers, CustomAuthStyle::XApiKey, true),
+        body,
+    })
 }
 
 const RESPONSES: ResponsesRoute = ResponsesRoute {
@@ -186,13 +244,17 @@ pub fn custom_pipelines() -> UpstreamPipelines {
         openai_responses: RESPONSES.handler(),
         anthropic_messages: over_http::<ops::AnthropicMessages>(|call, messages| {
             let config = config_of(&call.upstream)?;
-            let body = streamed_with_model(&messages.payload, &call.model.upstream_model_id)?;
-            anthropic(call, config.path(CustomPath::Messages), &messages.anthropic_beta, body)
+            anthropic(
+                call,
+                config.path(CustomPath::Messages),
+                &messages.payload,
+                &messages.anthropic_beta,
+                false,
+            )
         }),
         anthropic_messages_count_tokens: over_http::<ops::AnthropicMessagesCountTokens>(|call, messages| {
             let path = config_of(&call.upstream)?.path_under(CustomPath::Messages, "/count_tokens");
-            let body = with_model(&messages.payload, &call.model.upstream_model_id)?;
-            anthropic(call, &path, &messages.anthropic_beta, body)
+            anthropic(call, &path, &messages.payload, &messages.anthropic_beta, true)
         }),
         gemini_generate_content: over_http::<ops::GeminiGenerateContent>(|call, payload| {
             gemini(call, "streamGenerateContent?alt=sse", payload.clone())

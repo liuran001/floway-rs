@@ -299,7 +299,7 @@
       "content-type": "application/json"
      },
      "json": {
-      "error": "kind must be one of: copilot, custom, azure, cloudflare, vertex, chatgpt, kimi-code, ollama"
+      "error": "kind must be one of: copilot, custom, azure, cloudflare, vertex, chatgpt, claude-code, kimi-code, ollama"
      }
     },
     "upstream": []

@@ -31,6 +31,12 @@ pub trait Upstream: Send + Sync {
 
     fn default_options(&self) -> UpstreamOptionValues;
 
+    /// `optionDefaultsForRecord`: defaults that depend on a record's own
+    /// configuration (such as a custom upstream with a client profile).
+    fn option_defaults_for_record(&self, _record: &UpstreamRecord) -> UpstreamOptionValues {
+        self.default_options()
+    }
+
     fn catalog_mode(&self) -> UpstreamCatalogMode;
 
     fn pipelines(&self) -> &UpstreamPipelines;

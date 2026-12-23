@@ -15,5 +15,16 @@ floway-upstream-shared.workspace = true
 serde_json.workspace = true
 url.workspace = true
 
+[dev-dependencies]
+bytes.workspace = true
+floway-images.workspace = true
+floway-platform.workspace = true
+futures-util.workspace = true
+http.workspace = true
+parking_lot.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tokio-util = { workspace = true, features = ["rt"] }
+
 [lints]
 workspace = true

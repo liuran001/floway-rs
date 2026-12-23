@@ -1,17 +1,3 @@
-diff --git a/web/app/src/components/backup-restore/file.ts b/web/app/src/components/backup-restore/file.ts
-index d729081..33c0dc0 100644
---- a/web/app/src/components/backup-restore/file.ts
-+++ b/web/app/src/components/backup-restore/file.ts
-@@ -28,7 +28,8 @@ const backupFileSchema = z.object({
-     performance: z.array(z.unknown()).exactOptional(),
-     performanceIncluded: z.boolean(),
-     searchConfig: z.unknown(),
--    siteSettings: z.object({ siteName: z.string().nullable() }).strict(),
-+    // The server checks what else belongs to them.
-+    siteSettings: z.looseObject({ siteName: z.string().nullable() }),
-     clientSettings: z.array(z.unknown()),
-   }).strict().superRefine((data, ctx) => {
-     if (data.performanceIncluded !== (data.performance !== undefined)) {
 diff --git a/web/app/src/components/overview/system-status-card.tsx b/web/app/src/components/overview/system-status-card.tsx
 index 64e6438..8de31fb 100644
 --- a/web/app/src/components/overview/system-status-card.tsx
@@ -136,43 +122,3 @@ index 4a45156..652548f 100644
      route('admin/backup-restore', 'routes/dashboard-admin-backup-restore.tsx'),
      route('admin/site-settings', 'routes/dashboard-admin-site-settings.tsx'),
      route('settings', 'routes/dashboard-settings.tsx'),
-diff --git a/web/app/src/upstreams/index.ts b/web/app/src/upstreams/index.ts
-index d70a0d2..8ffc08e 100644
---- a/web/app/src/upstreams/index.ts
-+++ b/web/app/src/upstreams/index.ts
-@@ -20,7 +20,6 @@ import { createUpstreamContributionDriver } from '../plugins/upstream-driver';
- import { useUserPreferences } from '../stores/use-preferences';
- import { azureWebMeta } from '@floway-dev/upstream-azure-web/meta';
- import { chatgptWebMeta } from '@floway-dev/upstream-chatgpt-web/meta';
--import { claudeCodeWebMeta } from '@floway-dev/upstream-claude-code-web/meta';
- import { cloudflareWebMeta } from '@floway-dev/upstream-cloudflare-web/meta';
- import { copilotWebMeta } from '@floway-dev/upstream-copilot-web/meta';
- import { customWebMeta } from '@floway-dev/upstream-custom-web/meta';
-@@ -139,11 +138,6 @@ const chatgptEditor = createPreloadableBuiltinEditor(
-     ConfigSection: module.ChatGPTConfig as ConfigSectionComponent,
-   })),
- );
--const claudeCodeEditor = createPreloadableBuiltinEditor(
--  () => import('@floway-dev/upstream-claude-code-web/config-section').then(module => ({
--    ConfigSection: module.ClaudeCodeConfig as ConfigSectionComponent,
--  })),
--);
- const kimiCodeEditor = createPreloadableBuiltinEditor(
-   () => import('@floway-dev/upstream-kimi-code-web/config-section').then(module => ({
-     ConfigSection: module.KimiCodeConfig as ConfigSectionComponent,
-@@ -162,7 +156,6 @@ const BUILTIN_EDITOR_PRELOADERS: Readonly<Record<string, () => Promise<void>>> =
-   [vertexWebMeta.kind]: vertexEditor.preload,
-   [copilotWebMeta.kind]: copilotEditor.preload,
-   [chatgptWebMeta.kind]: chatgptEditor.preload,
--  [claudeCodeWebMeta.kind]: claudeCodeEditor.preload,
-   [kimiCodeWebMeta.kind]: kimiCodeEditor.preload,
-   [ollamaWebMeta.kind]: ollamaEditor.preload,
- };
-@@ -176,7 +169,6 @@ const BUILTIN_UPSTREAM_WEB_REGISTRATIONS: readonly AnyUpstreamWebRegistration[]
-   { ...vertexWebMeta, ...vertexEditor.sections },
-   { ...copilotWebMeta, ...copilotEditor.sections },
-   { ...chatgptWebMeta, ...chatgptEditor.sections },
--  { ...claudeCodeWebMeta, ...claudeCodeEditor.sections },
-   { ...kimiCodeWebMeta, ...kimiCodeEditor.sections },
-   { ...ollamaWebMeta, ...ollamaEditor.sections },
- ];

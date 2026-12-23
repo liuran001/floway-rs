@@ -91,6 +91,10 @@ impl<'v> Vendors<'v> {
         Ok(self.runtime.get(kind)?.default_options())
     }
 
+    fn option_defaults_for_record(&self, record: &UpstreamRecord) -> anyhow::Result<UpstreamOptionValues> {
+        Ok(self.runtime.get(&record.kind)?.option_defaults_for_record(record))
+    }
+
     /// `serializeUpstreamRedacted` and `serializeUpstreamFull`. An upstream of
     /// a vendor that is not here can be seen and deleted only.
     pub fn serialize(
@@ -112,7 +116,7 @@ impl<'v> Vendors<'v> {
             })));
             return Ok(fields);
         };
-        let mut fields = base(record, Some(self.default_options(&record.kind)?));
+        let mut fields = base(record, Some(self.option_defaults_for_record(record)?));
         let Serialized { config, state } = vendor.serialize(record, secrets)?;
         fields.insert("kind".to_owned(), record.kind.clone().into());
         fields.insert("config".to_owned(), config);

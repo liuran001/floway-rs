@@ -1,6 +1,7 @@
 //! Port of Floway's `upstreams/core/shared`: the upstream contracts shared by
 //! the gateway and every vendor integration.
 
+pub mod client_profiles;
 pub mod disabled_public_models;
 pub mod endpoints;
 pub mod error;

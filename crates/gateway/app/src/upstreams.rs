@@ -7,6 +7,8 @@ use floway_upstream_azure::AzureUpstream;
 use floway_upstream_azure_control_plane::AzureControlPlane;
 use floway_upstream_chatgpt::ChatGPTUpstream;
 use floway_upstream_chatgpt_control_plane::ChatGPTControlPlane;
+use floway_upstream_claude_code::ClaudeCodeUpstream;
+use floway_upstream_claude_code_control_plane::ClaudeCodeControlPlane;
 use floway_upstream_cloudflare::CloudflareUpstream;
 use floway_upstream_cloudflare_control_plane::CloudflareControlPlane;
 use floway_upstream_control_plane::UpstreamControlPlanes;
@@ -30,6 +32,7 @@ pub struct Vendors {
 pub fn vendors() -> Vendors {
     // What these remember of requests also concerns their control planes.
     let chatgpt = Arc::new(ChatGPTUpstream::default());
+    let claude_code = Arc::new(ClaudeCodeUpstream::default());
     let ollama = Arc::new(OllamaUpstream::default());
     let probes = ollama.probes.clone();
     Vendors {
@@ -40,6 +43,7 @@ pub fn vendors() -> Vendors {
             Arc::new(CloudflareUpstream::default()),
             Arc::new(VertexUpstream::default()),
             chatgpt.clone(),
+            claude_code.clone(),
             Arc::new(KimiCodeUpstream::default()),
             ollama,
         ]),
@@ -50,6 +54,7 @@ pub fn vendors() -> Vendors {
             Arc::new(CloudflareControlPlane),
             Arc::new(VertexControlPlane),
             Arc::new(ChatGPTControlPlane { upstream: chatgpt }),
+            Arc::new(ClaudeCodeControlPlane { upstream: claude_code }),
             Arc::new(KimiCodeControlPlane),
             Arc::new(OllamaControlPlane { probes }),
         ]),

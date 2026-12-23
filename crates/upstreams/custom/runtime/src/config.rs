@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use floway_json::read_finite;
 use floway_json::string::trim;
 use floway_upstream_shared::ValidationError;
+use floway_upstream_shared::client_profiles::{CLIENT_PROFILES, ClientProfile};
 use floway_upstream_shared::endpoints::ModelEndpoints;
 use floway_upstream_shared::model_config::{UpstreamModelConfig, endpoints_field, models_field};
 use floway_upstream_shared::record::UpstreamRecord;
@@ -102,6 +103,7 @@ pub struct CustomUpstreamConfig {
     pub base_url: String,
     pub endpoints: ModelEndpoints,
     pub path_overrides: Option<BTreeMap<CustomPath, String>>,
+    pub client_profile: Option<ClientProfile>,
     pub ingress_headers_rules: Vec<IngressHeaderRule>,
     pub models_fetch: CustomModelsFetch,
     /// How long the upstream promises to keep Responses. With 0 a turn goes on
@@ -131,6 +133,9 @@ impl CustomUpstreamConfig {
             let paths =
                 known.filter_map(|(name, path, _)| Some(((*name).to_owned(), overrides.get(path)?.clone().into())));
             config["pathOverrides"] = Value::Object(paths.collect());
+        }
+        if let Some(profile) = self.client_profile {
+            config["clientProfile"] = profile.as_str().into();
         }
         let rules = self.ingress_headers_rules.iter();
         config["ingressHeadersRules"] = rules
@@ -305,6 +310,24 @@ pub fn parse_custom_upstream_config(config: &Value) -> Checked<CustomUpstreamCon
         base_url: base_url(config.get("baseUrl"))?,
         endpoints: endpoints_field(config.get("endpoints"), "custom upstream config: endpoints", true)?,
         path_overrides: config.get("pathOverrides").map(path_overrides).transpose()?,
+        client_profile: match config.get("clientProfile") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(name)) => match ClientProfile::from_name(name) {
+                Some(profile) => Some(profile),
+                None => {
+                    return malformed(format_args!(
+                        "clientProfile must be one of {}",
+                        CLIENT_PROFILES.join(", ")
+                    ));
+                }
+            },
+            Some(_) => {
+                return malformed(format_args!(
+                    "clientProfile must be one of {}",
+                    CLIENT_PROFILES.join(", ")
+                ));
+            }
+        },
         ingress_headers_rules: ingress_header_rules(config.get("ingressHeadersRules"))?,
         models_fetch: models_fetch(config.get("modelsFetch"))?,
         openai_responses_retention_seconds: retention_seconds(config.get("openaiResponsesRetentionSeconds"))?,

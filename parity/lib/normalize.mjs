@@ -21,8 +21,6 @@ export const createNormalizer = ({ now = Date.now(), idPatterns = [] } = {}) => 
   };
 
   const string = value => {
-    // The Claude subscription upstream is not in the Rust server, by decision.
-    if (value.startsWith('kind must be one of: ')) return value.replace(' claude-code,', '');
     if (ISO_TIMESTAMP.test(value) && Math.abs(Date.parse(value) - now) < 7 * DAY_MS) return '<timestamp>';
     if (HTTP_DATE.test(value)) return '<http-date>';
     if (HOUR_BUCKET.test(value) && Math.abs(Date.parse(`${value}:00:00Z`) - now) < 7 * DAY_MS) return '<hour>';

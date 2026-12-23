@@ -170,8 +170,10 @@ impl Planner<'_> {
             // operator now describes. One that is no longer described may have
             // hidden a listed one, which only a listing brings back.
             let described: HashSet<&str> = manual.iter().map(|model| &*model.upstream_model_id).collect();
-            let options = upstream
-                .default_options()
+            let next_defaults = upstream.option_defaults_for_record(next);
+            let previous_defaults = upstream.option_defaults_for_record(previous);
+            let defaults_changed = previous_defaults != next_defaults;
+            let options = next_defaults
                 .resolve([Some(&next.option_overrides)])
                 .map_err(anyhow::Error::from)?;
             let listed = self.repo.upstream_models();
@@ -180,7 +182,7 @@ impl Planner<'_> {
                 .into_iter()
                 .filter(|entry| !described.contains(&*entry.model.upstream_model_id));
             models.extend(kept.map(|mut entry| {
-                if options_changed {
+                if options_changed || defaults_changed {
                     entry.model.options = options.clone();
                 }
                 entry

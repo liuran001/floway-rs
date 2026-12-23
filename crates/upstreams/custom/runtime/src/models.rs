@@ -10,6 +10,7 @@ use floway_http::{FetchRequest, Fetcher};
 use floway_json::string::{encode_uri_component, trim};
 use floway_json::{date, read_finite};
 use floway_upstream_runtime::models_fetch::fetch_upstream_models;
+use floway_upstream_shared::client_profiles::{ClientProfile, claude_code_client_profile_options};
 use floway_upstream_shared::endpoints::{ModelEndpoint, ModelEndpoints, ModelKind, parse_model_kind};
 use floway_upstream_shared::model::{
     GenerationModelInfo, Modalities, Modality, ModelLimits, UpstreamModel, reconcile_generation,
@@ -247,7 +248,8 @@ pub fn project_listed_models(
     manual_models: &[UpstreamModelConfig],
     listing: Listing,
 ) -> Result<Vec<UpstreamModel>> {
-    let options = default_options().resolve([Some(&record.option_overrides)])?;
+    let profile = (config.client_profile == Some(ClientProfile::ClaudeCode)).then(claude_code_client_profile_options);
+    let options = default_options().resolve([profile.as_ref(), Some(&record.option_overrides)])?;
     let is_offered = |listed: &ListedModel| {
         let is_listed_elsewhere = manual_models
             .iter()
@@ -273,12 +275,14 @@ pub fn project_manual_models(
     record: &UpstreamRecord,
     manual_models: &[UpstreamModelConfig],
 ) -> Result<Vec<UpstreamModel>> {
-    custom_config(record)?;
+    let config = custom_config(record)?;
+    let profile = (config.client_profile == Some(ClientProfile::ClaudeCode)).then(claude_code_client_profile_options);
+    let base_defaults = default_options().resolve([profile.as_ref()])?;
     let models = manual_models.iter().map(|manual| {
         Ok(UpstreamModel {
             rerank_target: manual.rerank_target.clone(),
             decision_target: manual.decision_target.clone(),
-            ..manual.project(&default_options(), &record.option_overrides)?
+            ..manual.project(&base_defaults, &record.option_overrides)?
         })
     });
     models.collect()

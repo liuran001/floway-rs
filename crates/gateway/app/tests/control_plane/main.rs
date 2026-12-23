@@ -514,7 +514,7 @@ fn settled(path: &str, status: u16, body: &[u8]) -> String {
     if tells_of_upstreams(path) {
         // The members of a configuration, a state and a list of options are in
         // the order of each implementation.
-        return sorted(parsed).to_string().replace(", claude-code", "");
+        return sorted(parsed).to_string();
     }
     let Some(runtime) = parsed.get_mut("runtime").and_then(Value::as_object_mut) else {
         return text;

@@ -20,8 +20,7 @@ scripts/smoke.sh dist/linux-amd64/floway
 
 Before:
 
-- Upstreams of the kind `claude-code` stay stored but are no longer served.
-  Plugins are not run.
+- Plugins are not run.
 - The Node server must be at the commit `floway version` names, or an older one:
   the Rust server applies the migrations up to there at its first start, as the
   Node server would.
