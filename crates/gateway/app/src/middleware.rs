@@ -67,15 +67,45 @@ fn allowed_headers(asked: &HeaderValue) -> Option<HeaderValue> {
 
 /// A line on stdout for each request and one for each answer.
 pub async fn access_log(request: Request, next: Next) -> Response {
-    static COLORS: LazyLock<bool> = LazyLock::new(|| std::env::var_os("NO_COLOR").is_none());
     let path = request.uri().path_and_query().map_or("/", |path| path.as_str());
-    let what = format!("{} {path}", request.method());
-    print_line(&format!("<-- {what}"));
-    let started = Instant::now();
+    let mut line = AnswerLine::new(format!("{} {path}", request.method()), print_line);
     let response = next.run(request).await;
-    let status = colored(response.status(), *COLORS);
-    print_line(&format!("--> {what} {status} {}", elapsed(started.elapsed())));
+    line.status = response.status();
     response
+}
+
+/// Written when it is dropped: the work for a client that leaves before its
+/// answer is dropped as well, and does not come to its end.
+struct AnswerLine {
+    what: String,
+    started: Instant,
+    status: StatusCode,
+    print: fn(&str),
+}
+
+impl AnswerLine {
+    fn new(what: String, print: fn(&str)) -> Self {
+        print(&format!("<-- {what}"));
+        let client_closed_request = StatusCode::from_u16(499).expect("three digits");
+        Self {
+            what,
+            started: Instant::now(),
+            status: client_closed_request,
+            print,
+        }
+    }
+}
+
+impl Drop for AnswerLine {
+    fn drop(&mut self) {
+        static COLORS: LazyLock<bool> = LazyLock::new(|| std::env::var_os("NO_COLOR").is_none());
+        let status = colored(self.status, *COLORS);
+        (self.print)(&format!(
+            "--> {} {status} {}",
+            self.what,
+            elapsed(self.started.elapsed())
+        ));
+    }
 }
 
 /// A server whose stdout is gone still serves.
@@ -134,6 +164,34 @@ mod tests {
         assert_eq!(colored(StatusCode::BAD_GATEWAY, true), "\x1b[31m502\x1b[0m");
         assert_eq!(colored(StatusCode::SWITCHING_PROTOCOLS, true), "101");
         assert_eq!(colored(StatusCode::NOT_FOUND, false), "404");
+    }
+
+    #[tokio::test]
+    async fn writes_a_line_for_each_end_of_a_request() {
+        static LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let print: fn(&str) = |line| LINES.lock().unwrap().push(line.to_owned());
+        let request = |status: Option<StatusCode>| async move {
+            let mut line = AnswerLine::new("GET /".to_owned(), print);
+            line.status = match status {
+                Some(status) => status,
+                None => std::future::pending().await,
+            };
+        };
+        request(Some(StatusCode::OK)).await;
+        let left = tokio::time::timeout(Duration::from_millis(5), request(None)).await;
+        assert!(left.is_err());
+
+        let lines = LINES.lock().unwrap();
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(
+            lines[1].starts_with("--> GET / ") && lines[1].contains("200"),
+            "{lines:?}"
+        );
+        assert_eq!(lines[2], "<-- GET /");
+        assert!(
+            lines[3].starts_with("--> GET / ") && lines[3].contains("499"),
+            "{lines:?}"
+        );
     }
 
     #[test]
