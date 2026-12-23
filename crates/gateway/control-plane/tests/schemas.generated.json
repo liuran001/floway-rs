@@ -9022,6 +9022,119 @@
   "value": {
    "manual_models": [
     {
+     "upstreamModelId": "dd",
+     "kind": "decision",
+     "endpoints": {
+      "decision": {}
+     },
+     "decisionTarget": {
+      "protocol": "openai-decisions",
+      "path": "/v1/systemone"
+     }
+    }
+   ]
+  },
+  "parsed": {
+   "manual_models": [
+    {
+     "upstreamModelId": "dd",
+     "kind": "decision",
+     "endpoints": {
+      "decision": {}
+     },
+     "decisionTarget": {
+      "protocol": "openai-decisions",
+      "path": "/v1/systemone"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "manual_models": [
+    {
+     "upstreamModelId": "gpt-5",
+     "publicModelId": "gpt",
+     "kind": "generation",
+     "endpoints": {
+      "openaiResponses": {},
+      "openaiChatCompletions": {
+       "extra": 1
+      }
+     },
+     "display_name": "GPT",
+     "pricing": {
+      "entries": [
+       {
+        "rates": {
+         "input_tokens": "1.250",
+         "output_tokens": "10"
+        }
+       },
+       {
+        "selector": {
+         "serviceTier": "priority"
+        },
+        "rates": {
+         "input_tokens": "2"
+        }
+       }
+      ]
+     },
+     "optionOverrides": {},
+     "limits": {
+      "max_context_window_tokens": 1000,
+      "max_output_tokens": 1.5
+     },
+     "generation": {
+      "modalities": {
+       "input": [
+        "text",
+        "image",
+        "text"
+       ],
+       "output": [
+        "text"
+       ]
+      },
+      "image_detail_original": false,
+      "reasoning": {
+       "effort": {
+        "supported": [
+         "low",
+         "high",
+         "low"
+        ],
+        "default": "low"
+       },
+       "budget_tokens": {
+        "min": 0,
+        "max": 100
+       },
+       "adaptive": true,
+       "can_disable": true
+      }
+     },
+     "opaqueBlobCompatibilityScope": {
+      "bindToUpstream": true,
+      "key": "k"
+     },
+     "decisionTarget": {
+      "protocol": "openai-decisions",
+      "path": "/v1/systemone"
+     }
+    }
+   ]
+  },
+  "error": "decisionTarget is only allowed when endpoints select decision"
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "manual_models": [
+    {
      "upstreamModelId": "img",
      "endpoints": {
       "openaiImagesGenerations": {}
@@ -9208,11 +9321,12 @@
   "value": {
    "manual_models": [
     {
-     "upstreamModelId": "rr",
+     "upstreamModelId": "dd",
+     "kind": "decision",
      "endpoints": {
-      "rerank": {}
+      "decision": {}
      },
-     "rerankTarget": " "
+     "decisionTarget": " "
     }
    ]
   },
@@ -9438,11 +9552,22 @@
  {
   "schema": "updateUpstreamBody",
   "value": {
-   "sort_order": [
-    2
+   "manual_models": [
+    {
+     "upstreamModelId": "rr",
+     "endpoints": {
+      "rerank": {}
+     },
+     "rerankTarget": {
+      "protocol": [
+       1
+      ],
+      "path": "/v2/rerank"
+     }
+    }
    ]
   },
-  "error": "Use the upstream reorder endpoint to change sort_order."
+  "error": "Invalid option: expected one of \"cohere-v1\"|\"cohere-v2\"|\"jina-v1\"|\"voyage-v1\"|\"dashscope-compatible\"|\"dashscope-native\""
  },
  {
   "schema": "updateUpstreamBody",
@@ -9593,160 +9718,13 @@
   "schema": "updateUpstreamBody",
   "value": {
    "manual_models": [
-    "http://h.example/p"
-   ]
-  },
-  "error": "Invalid input: expected object, received string"
- },
- {
-  "schema": "updateUpstreamBody",
-  "value": {
-   "manual_models": {
-    "mode": "all"
-   }
-  },
-  "error": "Invalid input: expected array, received object"
- },
- {
-  "schema": "updateUpstreamBody",
-  "value": {
-   "manual_models": [
-    {
-     "upstreamModelId": "rr",
-     "endpoints": {
-      "rerank": {}
-     },
-     "rerankTarget": " "
-    }
-   ]
-  },
-  "error": "Invalid input: expected object, received string"
- },
- {
-  "schema": "updateUpstreamBody",
-  "value": {
-   "sort_order": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-  },
-  "error": "Use the upstream reorder endpoint to change sort_order."
- },
- {
-  "schema": "updateUpstreamBody",
-  "value": {
-   "manual_models": [
-    {
-     "endpoints": {
-      "openaiImagesGenerations": {}
-     },
-     "generation": {
-      "modalities": {
-       "input": [
-        "text"
-       ],
-       "output": [
-        "image"
-       ]
-      }
-     }
-    }
-   ]
-  },
-  "error": "Invalid input: expected string, received undefined"
- },
- {
-  "schema": "updateUpstreamBody",
-  "value": {
-   "manual_models": [
-    {
-     "upstreamModelId": "img",
-     "endpoints": {
-      "openaiImagesGenerations": {}
-     },
-     "generation": {
-      "modalities": {
-       "input": [
-        "text"
-       ],
-       "output": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-      }
-     }
-    }
-   ]
-  },
-  "error": "Invalid input: expected array, received string"
- },
- {
-  "schema": "updateUpstreamBody",
-  "value": {
-   "manual_models": [
-    {
-     "upstreamModelId": "img",
-     "endpoints": {
-      "openaiImagesGenerations": {}
-     },
-     "generation": {
-      "modalities": {
-       "input": [
-        315446400
-       ],
-       "output": [
-        "image"
-       ]
-      }
-     }
-    }
-   ]
-  },
-  "error": "Invalid option: expected one of \"text\"|\"image\"|\"audio\""
- },
- {
-  "schema": "updateUpstreamBody",
-  "value": {
-   "kind": "custom",
-   "name": "n",
-   "enabled": true,
-   "usage_refresh_interval_minutes": 5,
-   "option_overrides": {},
-   "disabled_public_model_ids": [
-    " a ",
-    "a",
-    "b",
-    ""
-   ],
-   "proxy_fallback_list": [
-    {
-     "id": "p1",
-     "colos": [
-      "HKG"
-     ]
-    },
-    {
-     "id": "direct_fetch"
-    }
-   ],
-   "model_prefix": {
-    "prefix": "a/b/",
-    "addressable": [
-     "prefixed"
-    ],
-    "listed": [
-     "unprefixed",
-     "prefixed"
-    ]
-   },
-   "hue": 359,
-   "config": {
-    "baseUrl": "x"
-   },
-   "manual_models": [
     {
      "upstreamModelId": "gpt-5",
      "publicModelId": "gpt",
      "kind": "generation",
      "endpoints": {
       "openaiResponses": {},
-      "openaiChatCompletions": {
-       "extra": 1
-      }
+      "openaiChatCompletions": "http://h.example/p"
      },
      "display_name": "GPT",
      "pricing": {
@@ -9757,7 +9735,14 @@
          "output_tokens": "10"
         }
        },
-       "x"
+       {
+        "selector": {
+         "serviceTier": "priority"
+        },
+        "rates": {
+         "input_tokens": "2"
+        }
+       }
       ]
      },
      "optionOverrides": {},
@@ -9797,8 +9782,122 @@
      "opaqueBlobCompatibilityScope": {
       "bindToUpstream": true,
       "key": "k"
+     },
+     "decisionTarget": {
+      "protocol": "openai-decisions",
+      "path": "/v1/systemone"
      }
-    },
+    }
+   ]
+  },
+  "error": "Invalid input: expected object, received string"
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "manual_models": {
+    "mode": "all"
+   }
+  },
+  "error": "Invalid input: expected array, received object"
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "manual_models": [
+    {
+     "upstreamModelId": "dd",
+     "kind": "decision",
+     "endpoints": {
+      "decision": {}
+     },
+     "decisionTarget": " "
+    }
+   ]
+  },
+  "error": "Invalid input: expected object, received string"
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "manual_models": [
+    {
+     "upstreamModelId": "rr",
+     "endpoints": {
+      "rerank": {}
+     },
+     "rerankTarget": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ]
+  },
+  "error": "Invalid input: expected object, received string"
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "manual_models": [
+    {
+     "upstreamModelId": "gpt-5",
+     "publicModelId": "gpt",
+     "kind": "generation",
+     "endpoints": {
+      "openaiResponses": {},
+      "openaiChatCompletions": {
+       "extra": 1
+      }
+     },
+     "display_name": "GPT",
+     "optionOverrides": {},
+     "limits": {
+      "max_context_window_tokens": 1000,
+      "max_output_tokens": 1.5
+     },
+     "generation": {
+      "modalities": {
+       "input": [
+        "text",
+        "image",
+        "text"
+       ],
+       "output": [
+        "text"
+       ]
+      },
+      "image_detail_original": false,
+      "reasoning": {
+       "effort": {
+        "supported": [
+         "low",
+         "high",
+         "low"
+        ],
+        "default": "low"
+       },
+       "budget_tokens": {
+        "min": 0,
+        "max": 100
+       },
+       "adaptive": true,
+       "can_disable": true
+      }
+     },
+     "opaqueBlobCompatibilityScope": {
+      "bindToUpstream": true,
+      "key": "k"
+     },
+     "decisionTarget": {
+      "protocol": "openai-decisions",
+      "path": "/v1/systemone"
+     }
+    }
+   ]
+  },
+  "error": "decisionTarget is only allowed when endpoints select decision"
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "manual_models": [
     {
      "upstreamModelId": "img",
      "endpoints": {
@@ -9809,25 +9908,100 @@
        "input": [
         "text"
        ],
-       "output": [
-        "image"
-       ]
+       "output": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
       }
-     }
-    },
-    {
-     "upstreamModelId": "rr",
-     "endpoints": {
-      "rerank": {}
-     },
-     "rerankTarget": {
-      "protocol": "cohere-v2",
-      "path": "/v2/rerank"
      }
     }
    ]
   },
-  "error": "Invalid input: expected object, received string"
+  "error": "Invalid input: expected array, received string"
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "manual_models": [
+    {
+     "upstreamModelId": "gpt-5",
+     "publicModelId": "gpt",
+     "kind": "generation",
+     "endpoints": {
+      "openaiResponses": {},
+      "openaiChatCompletions": {
+       "extra": 1
+      }
+     },
+     "display_name": "GPT",
+     "pricing": {
+      "entries": [
+       {
+        "rates": {
+         "input_tokens": "1.250",
+         "output_tokens": "10"
+        }
+       },
+       {
+        "selector": {
+         "serviceTier": "priority"
+        },
+        "rates": {
+         "input_tokens": "2"
+        }
+       }
+      ]
+     },
+     "optionOverrides": {},
+     "limits": {
+      "max_context_window_tokens": 1000,
+      "max_output_tokens": 1.5
+     },
+     "generation": {
+      "modalities": {
+       "input": [
+        "text",
+        "image",
+        "text"
+       ],
+       "output": [
+        "text"
+       ]
+      },
+      "image_detail_original": false,
+      "reasoning": {
+       "effort": {
+        "supported": [
+         "low",
+         "high",
+         315446400
+        ],
+        "default": "low"
+       },
+       "budget_tokens": {
+        "min": 0,
+        "max": 100
+       },
+       "adaptive": true,
+       "can_disable": true
+      }
+     },
+     "opaqueBlobCompatibilityScope": {
+      "bindToUpstream": true,
+      "key": "k"
+     },
+     "decisionTarget": {
+      "protocol": "openai-decisions",
+      "path": "/v1/systemone"
+     }
+    }
+   ]
+  },
+  "error": "Invalid input: expected string, received number"
+ },
+ {
+  "schema": "updateUpstreamBody",
+  "value": {
+   "sort_order": "x"
+  },
+  "error": "Use the upstream reorder endpoint to change sort_order."
  },
  {
   "schema": "updateUpstreamBody",
@@ -10059,9 +10233,13 @@
   "value": {
    "manual_models": [
     {
-     "upstreamModelId": "rr",
+     "upstreamModelId": "dd",
+     "kind": "decision",
      "endpoints": "regex",
-     "rerankTarget": "none"
+     "decisionTarget": {
+      "protocol": "openai-decisions",
+      "path": "/v1/systemone"
+     }
     }
    ]
   },
@@ -10371,13 +10549,14 @@
   "value": {
    "manual_models": [
     {
-     "upstreamModelId": "rr",
+     "upstreamModelId": "dd",
+     "kind": "decision",
      "endpoints": {
-      "rerank": "generation"
+      "decision": "generation"
      },
-     "rerankTarget": {
-      "protocol": "cohere-v2",
-      "path": "/v2/rerank"
+     "decisionTarget": {
+      "protocol": "openai-decisions",
+      "path": "/v1/systemone"
      }
     }
    ]
@@ -10465,268 +10644,9 @@
  {
   "schema": "updateUpstreamBody",
   "value": {
-   "kind": "custom",
-   "name": "n",
-   "enabled": true,
-   "usage_refresh_interval_minutes": 5,
-   "option_overrides": {},
-   "disabled_public_model_ids": [
-    " a ",
-    "a",
-    "b",
-    ""
-   ],
-   "proxy_fallback_list": [
-    {
-     "id": "p1",
-     "colos": [
-      "HKG"
-     ]
-    },
-    {
-     "id": "direct_fetch"
-    }
-   ],
-   "model_prefix": {
-    "prefix": "a/b/",
-    "addressable": [
-     "prefixed"
-    ],
-    "listed": [
-     "unprefixed",
-     "prefixed"
-    ]
-   },
-   "hue": 359,
-   "config": {
-    "baseUrl": "x"
-   },
-   "manual_models": [
-    {
-     "upstreamModelId": "gpt-5",
-     "publicModelId": "gpt",
-     "kind": "generation",
-     "endpoints": {
-      "openaiResponses": {},
-      "openaiChatCompletions": {
-       "extra": 1
-      }
-     },
-     "display_name": "GPT",
-     "pricing": {
-      "entries": [
-       {
-        "rates": {
-         "input_tokens": "1.250",
-         "output_tokens": "10"
-        }
-       },
-       {
-        "selector": {
-         "serviceTier": "priority"
-        },
-        "rates": {
-         "input_tokens": "2"
-        }
-       }
-      ]
-     },
-     "optionOverrides": {},
-     "limits": {
-      "max_context_window_tokens": 1000,
-      "max_output_tokens": 1.5
-     },
-     "generation": {
-      "modalities": {
-       "input": [
-        "text",
-        "image",
-        "text"
-       ],
-       "output": [
-        "text"
-       ]
-      },
-      "image_detail_original": false,
-      "reasoning": {
-       "effort": {
-        "supported": [
-         "low",
-         "high",
-         "full"
-        ],
-        "default": "low"
-       },
-       "budget_tokens": {
-        "min": 0,
-        "max": 100
-       },
-       "adaptive": true,
-       "can_disable": true
-      }
-     },
-     "opaqueBlobCompatibilityScope": {
-      "bindToUpstream": true,
-      "key": "k"
-     }
-    },
-    {
-     "upstreamModelId": "img",
-     "endpoints": {
-      "openaiImagesGenerations": {}
-     },
-     "generation": {
-      "modalities": {
-       "input": [
-        "text"
-       ],
-       "output": [
-        "image"
-       ]
-      }
-     }
-    },
-    {
-     "upstreamModelId": "rr",
-     "endpoints": {
-      "rerank": {}
-     },
-     "rerankTarget": {
-      "protocol": "cohere-v2",
-      "path": "/v2/rerank"
-     }
-    }
-   ]
+   "sort_order": "full"
   },
-  "parsed": {
-   "kind": "custom",
-   "name": "n",
-   "enabled": true,
-   "usage_refresh_interval_minutes": 5,
-   "option_overrides": {},
-   "disabled_public_model_ids": [
-    "a",
-    "b"
-   ],
-   "proxy_fallback_list": [
-    {
-     "id": "p1",
-     "colos": [
-      "HKG"
-     ]
-    },
-    {
-     "id": "direct_fetch"
-    }
-   ],
-   "model_prefix": {
-    "prefix": "a/b/",
-    "addressable": [
-     "prefixed"
-    ],
-    "listed": [
-     "unprefixed",
-     "prefixed"
-    ]
-   },
-   "hue": 359,
-   "config": {
-    "baseUrl": "x"
-   },
-   "manual_models": [
-    {
-     "upstreamModelId": "gpt-5",
-     "publicModelId": "gpt",
-     "kind": "generation",
-     "endpoints": {
-      "openaiChatCompletions": {},
-      "openaiResponses": {}
-     },
-     "display_name": "GPT",
-     "pricing": {
-      "entries": [
-       {
-        "rates": {
-         "input_tokens": "1.25",
-         "output_tokens": "10"
-        }
-       },
-       {
-        "selector": {
-         "serviceTier": "priority"
-        },
-        "rates": {
-         "input_tokens": "2"
-        }
-       }
-      ]
-     },
-     "optionOverrides": {},
-     "limits": {
-      "max_context_window_tokens": 1000,
-      "max_output_tokens": 1.5
-     },
-     "generation": {
-      "modalities": {
-       "input": [
-        "text",
-        "image"
-       ],
-       "output": [
-        "text"
-       ]
-      },
-      "image_detail_original": false,
-      "reasoning": {
-       "effort": {
-        "supported": [
-         "low",
-         "high",
-         "full"
-        ],
-        "default": "low"
-       },
-       "budget_tokens": {
-        "min": 0,
-        "max": 100
-       },
-       "adaptive": true,
-       "can_disable": true
-      }
-     },
-     "opaqueBlobCompatibilityScope": {
-      "bindToUpstream": true,
-      "key": "k"
-     }
-    },
-    {
-     "upstreamModelId": "img",
-     "endpoints": {
-      "openaiImagesGenerations": {}
-     },
-     "generation": {
-      "modalities": {
-       "input": [
-        "text"
-       ],
-       "output": [
-        "image"
-       ]
-      }
-     }
-    },
-    {
-     "upstreamModelId": "rr",
-     "endpoints": {
-      "rerank": {}
-     },
-     "rerankTarget": {
-      "protocol": "cohere-v2",
-      "path": "/v2/rerank"
-     }
-    }
-   ]
-  }
+  "error": "Use the upstream reorder endpoint to change sort_order."
  },
  {
   "schema": "updateUpstreamBody",

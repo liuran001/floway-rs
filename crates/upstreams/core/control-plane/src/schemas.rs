@@ -28,6 +28,9 @@ const RERANK_PROTOCOLS: [&str; 6] = [
     "dashscope-native",
 ];
 
+/// `DECISION_PROTOCOLS`.
+const DECISION_PROTOCOLS: [&str; 3] = ["typesafe-systemone", "openai-decisions", "gemini-decisions"];
+
 /// `optionOverridesSchema`: the runtime's own parser words the errors.
 pub fn option_overrides() -> Schema {
     unknown().transform(|value| match value {
@@ -215,6 +218,7 @@ fn modality_violation(model: &Value) -> Option<String> {
 /// a vendor live in that vendor's validator.
 pub fn upstream_model() -> Schema {
     let serves_rerank = |model: &Value| endpoints_of(model).kind() == ModelKind::Rerank;
+    let serves_decision = |model: &Value| endpoints_of(model).kind() == ModelKind::Decision;
     object(vec![
         ("upstreamModelId", string().min_length(1)),
         ("publicModelId", string().optional()),
@@ -224,6 +228,14 @@ pub fn upstream_model() -> Schema {
             "rerankTarget",
             strict_object(vec![
                 ("protocol", one_of(&RERANK_PROTOCOLS)),
+                ("path", string().optional()),
+            ])
+            .optional(),
+        ),
+        (
+            "decisionTarget",
+            strict_object(vec![
+                ("protocol", one_of(&DECISION_PROTOCOLS)),
                 ("path", string().optional()),
             ])
             .optional(),
@@ -264,6 +276,10 @@ pub fn upstream_model() -> Schema {
     .refine(
         move |model| model.get("rerankTarget").is_none() || serves_rerank(model),
         "rerankTarget is only allowed when endpoints select rerank",
+    )
+    .refine(
+        move |model| model.get("decisionTarget").is_none() || serves_decision(model),
+        "decisionTarget is only allowed when endpoints select decision",
     )
 }
 

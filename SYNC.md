@@ -15,6 +15,9 @@ be ported before it moves on.
      `web/dashboard.patch` no longer applies, renew it);
    - **dropped**: touches only `platforms/cloudflare`, `gateway/plugins`, `tools/plugin-sdk`, or CI of the TypeScript repo — record it, port nothing.
 3. `node scripts/floway.mjs sync <last ported commit>`, and append a row below.
+4. Commit without pull request numbers, links to the original project or
+   `@` names in the message: GitHub shows such commits on its pull requests. The
+   same goes for commits taken into the fork.
 
 ## Ledger
 
@@ -25,3 +28,4 @@ be ported before it moves on.
 | `539572c0588fa511004fe686edc30cc32fccc6ea` | 2026-12-21 | nothing (web) | Relative timestamps clamp to now in the dashboard; server untouched, goldens stay valid. |
 | `d4b4f0174692ad9a08837bdeeeb38402531efd93` (the fork's `539572c` and four commits of Menci/Floway) | 2026-12-23 | b2fb0bc (#945) collaboration tools of the Responses API for translated targets, 9e11c55 (#947) models and prices of Copilot, 5e68ad5 (#948) instruction role `user`, d4b4f01 (#949) no dashboard page for unknown files | Export version 39, catalog revision 45. Not ported: a58b798 (#803), which makes requests of other clients look like those of Claude Code. The fork has it since `fd1815a`, after this commit, so the dashboard built from here does not offer it. |
 | `63524d6739b59b89951fcce2c435eb5188340ff0` | 2026-12-23 | `upstreams/claude-code` subscription upstream (OAuth, setup-token, credentials.json import, token refresh, usage probe, `/v1/models`, pricing, Anthropic Messages pipeline), `fd1815a` (#803) Claude Code 2.1.333 client profile and Custom upstream client emulation, `b3345d9` backup site settings fix (web), `63524d6` web i18n cleanup | Dropped: `2f75cd2` (plugins host-compat table). Dashboard rebuilt with Claude Code upstream and Custom client emulation enabled. |
+| `72fb98a64cfd53b68e6f06b67fe7ed2aef9457a8` | 2026-12-23 | A decision model configured by hand keeps its `decisionTarget`. | Everything the original project has up to `3388620` is in the fork. |

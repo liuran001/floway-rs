@@ -28,6 +28,7 @@ const model = {
 };
 const imageModel = { upstreamModelId: 'img', endpoints: { openaiImagesGenerations: {} }, generation: { modalities: { input: ['text'], output: ['image'] } } };
 const rerankModel = { upstreamModelId: 'rr', endpoints: { rerank: {} }, rerankTarget: { protocol: 'cohere-v2', path: '/v2/rerank' } };
+const decisionModel = { upstreamModelId: 'dd', kind: 'decision', endpoints: { decision: {} }, decisionTarget: { protocol: 'openai-decisions', path: '/v1/systemone' } };
 const record = { id: 'u1', kind: 'custom', config: { a: 1 }, state: null, extra: [1], proxy_fallback_list: [{ id: 'p1', colos: ['HKG'] }, { id: 'direct_fetch' }] };
 const alias = {
   name: 'fast', kind: 'generation', selection: 'random', display_name: null, visible_in_models_list: true,
@@ -75,7 +76,7 @@ const SCHEMAS = [
   ...control_('updateUpstreamBody', {
     kind: 'custom', name: 'n', enabled: true, usage_refresh_interval_minutes: 5, option_overrides: {}, disabled_public_model_ids: [' a ', 'a', 'b', ''], proxy_fallback_list: record.proxy_fallback_list,
     model_prefix: { prefix: 'a/b/', addressable: ['prefixed'], listed: ['unprefixed', 'prefixed'] }, hue: 359, config: { baseUrl: 'x' }, manual_models: [model, imageModel, rerankModel],
-  }, { sort_order: 1 }, { manual_models: [rerankModel] }, { manual_models: [imageModel] }, { manual_models: [model] }),
+  }, { sort_order: 1 }, { manual_models: [rerankModel] }, { manual_models: [decisionModel] }, { manual_models: [{ ...model, decisionTarget: decisionModel.decisionTarget }] }, { manual_models: [imageModel] }, { manual_models: [model] }),
   ...control_('createProxyBody updateProxyBody', { name: 'p', url: 'socks5://h:1', dial_timeout_seconds: 5 }, { name: 'p', url: 'u', dial_timeout_seconds: null }),
   ...control_('testProxyBody', { url: 'socks5://h:1', dial_timeout_seconds: 600, anchor: 'aws' }),
   ...control_('resetBackoffBody', { upstream_id: 'u' }),
