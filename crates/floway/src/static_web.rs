@@ -36,6 +36,7 @@ pub(crate) struct EmbeddedAsset {
     pub bytes: EmbeddedBytes,
 }
 
+#[allow(dead_code, reason = "a build without the dashboard embeds nothing")]
 pub(crate) enum EmbeddedBytes {
     Raw(&'static [u8]),
     Brotli(&'static [u8]),

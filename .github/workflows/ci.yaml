@@ -56,25 +56,24 @@ jobs:
           cache: pnpm
           cache-dependency-path: floway/pnpm-lock.yaml
       - name: Build dashboard
-        working-directory: floway
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts --filter @floway-dev/web...
-          pnpm run build:web
+        run: node scripts/build-web.mjs
       - name: Set up cross toolchain
         run: scripts/setup-linux-cross.sh
       - name: Build binaries
         run: scripts/build-linux.sh
+      - name: Smoke test
+        run: scripts/smoke.sh dist/linux-amd64/floway
       - name: Upload x86_64 binary
         uses: actions/upload-artifact@v7
         with:
           name: floway-x86_64-unknown-linux-musl
-          path: target/x86_64-unknown-linux-musl/release/floway
+          path: dist/linux-amd64/floway
           if-no-files-found: error
       - name: Upload aarch64 binary
         uses: actions/upload-artifact@v7
         with:
           name: floway-aarch64-unknown-linux-musl
-          path: target/aarch64-unknown-linux-musl/release/floway
+          path: dist/linux-arm64/floway
           if-no-files-found: error
 
   # Replays the recorded goldens against the x86_64 binary. Only scenarios in
