@@ -3,21 +3,22 @@
 // the request bytes Floway writes for a request, and the response it hands
 // back (or the error it throws) for raw upstream response bytes.
 //
-//   FLOWAY_TS_DIR=E:/floway node scripts/golden/http.mts
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node scripts/golden/http.mts
 
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync, zstdCompressSync } from 'node:zlib';
+import { flowayCommit } from '../floway.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../..');
 const tsDir = process.env.FLOWAY_TS_DIR;
 if (!tsDir) throw new Error('set FLOWAY_TS_DIR to a Floway checkout with installed dependencies');
 const head = (dir: string) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-if (head(tsDir) !== head(join(repoRoot, 'floway'))) {
-  throw new Error(`FLOWAY_TS_DIR is at ${head(tsDir)}, the submodule pin is ${head(join(repoRoot, 'floway'))}`);
+if (head(tsDir) !== flowayCommit) {
+  throw new Error(`FLOWAY_TS_DIR is at ${head(tsDir)}, FLOWAY_COMMIT is ${flowayCommit}`);
 }
 const { fetchOnStream } = await import(pathToFileURL(join(tsDir, 'libs/http/src/fetch-on-stream.ts')).href);
 const { nodeHttpContentDecoders } = await import(pathToFileURL(join(tsDir, 'platforms/node/src/http-content-decoders.ts')).href);

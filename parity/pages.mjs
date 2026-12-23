@@ -21,6 +21,7 @@ import { applyMigrations } from './lib/db.mjs';
 import { adminClient, bearer, chatCompletionStream, createApiKey, createCustomUpstream, modelList } from './lib/fixtures.mjs';
 import { startMockUpstream } from './lib/mock-upstream.mjs';
 import { ADMIN_KEY, startTarget } from './lib/targets.mjs';
+import { flowayDir, migrationsDir } from '../scripts/floway.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: args } = parseArgs({
@@ -35,8 +36,8 @@ const { values: args } = parseArgs({
 const bundle = join(repoRoot, 'web/dist/client');
 const config = {
   nodeExe: process.execPath,
-  flowayTsDir: resolve(process.env.FLOWAY_TS_DIR ?? join(repoRoot, 'floway')),
-  migrationsDir: join(repoRoot, 'floway/gateway/repo/migrations'),
+  flowayTsDir: flowayDir,
+  migrationsDir,
   rustBin: resolve(args['rust-bin']),
   production: true,
 };

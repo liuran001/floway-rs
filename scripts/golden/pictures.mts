@@ -2,7 +2,7 @@
 // kind that is read, the size that the Node target reads from them, and what sharp makes
 // of them.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/pictures.mts [directory of further .avif files]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/pictures.mts [directory of further .avif files]
 //
 // Those in the repository are from libavif's tests/data (BSD-2-Clause):
 // color_grid_alpha_nogrid.avif, sofa_grid1x5_420.avif, clop_irot_imor.avif.

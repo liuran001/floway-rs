@@ -2,7 +2,7 @@
 // earlier items up, stores five more and refreshes the earlier ones. Writes
 // the items for crates/gateway/repo/examples/responses_store.rs to read.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs bench/micro/responses-store.mts <dir>
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs bench/micro/responses-store.mts <dir>
 //   cargo run --release -p floway-gateway-repo --example responses_store -- <dir>
 
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';

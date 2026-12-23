@@ -2,7 +2,7 @@
 // `libs/translate/src/lowering` states in terms every upstream of the protocol
 // knows, and the answers it restores.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/lowering.mts [cases per kind] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/lowering.mts [cases per kind] [seed] [file]
 //
 // The Rust test reads the file FLOWAY_LOWERING_VECTORS names instead, if any.
 

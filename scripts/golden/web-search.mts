@@ -2,7 +2,7 @@
 // page reads and commands run by gateway/web-search against backends that
 // answer with made-up bodies, with the requests they made.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/web-search.mts [cases] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/web-search.mts [cases] [seed] [file]
 
 import { writeFileSync } from 'node:fs';
 

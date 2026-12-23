@@ -18,6 +18,7 @@ import { applyMigrations } from '../parity/lib/db.mjs';
 import { adminClient } from '../parity/lib/fixtures.mjs';
 import { ADMIN_KEY, startTarget } from '../parity/lib/targets.mjs';
 import { processStats } from './proc-stats.mjs';
+import { flowayDir, migrationsDir } from '../scripts/floway.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: a } = parseArgs({
@@ -30,8 +31,8 @@ const { values: a } = parseArgs({
 });
 const config = {
   nodeExe: process.execPath,
-  flowayTsDir: resolve(process.env.FLOWAY_TS_DIR ?? join(repoRoot, 'floway')),
-  migrationsDir: join(repoRoot, 'floway/gateway/repo/migrations'),
+  flowayTsDir: flowayDir,
+  migrationsDir,
   rustBin: resolve(a['rust-bin']),
   rustArgs: ['serve'],
   production: true,

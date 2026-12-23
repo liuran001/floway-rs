@@ -2,7 +2,7 @@
 // with rows to expire, and what is left after each run of gateway/scheduled
 // `runScheduledMaintenance`.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/scheduled.mts [databases] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/scheduled.mts [databases] [seed] [file]
 
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 
 import { chance, many, oneOf, pick, reseed } from './translate/random.mts';
 import { repoRoot, ts } from './translate/setup.mts';
+import { migrationsDir } from '../floway.mjs';
 
 type Any = any;
 const { createNodeSqliteDatabase } = await ts('../platforms/node/src/node-sqlite-database.ts');
@@ -115,7 +116,7 @@ const databases = [];
 for (let index = 0; index < DATABASES; index += 1) {
   clock = START_MS;
   const db = createNodeSqliteDatabase(':memory:') as Any;
-  await applyMigrations(db, join(repoRoot, 'floway/gateway/repo/migrations'));
+  await applyMigrations(db, migrationsDir);
   const sql = setup();
   for (const statement of sql) await db.exec(statement);
   const files = new Set(Array.from({ length: 30 }, (_, at) => `files/${at * 17}`));

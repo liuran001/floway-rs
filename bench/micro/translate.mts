@@ -2,7 +2,7 @@
 // server, from the text of each frame to the text of each event. Writes the
 // inputs to <dir>, where the Rust side reads them:
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs bench/micro/translate.mts <dir>
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs bench/micro/translate.mts <dir>
 //   cargo run --release -p floway-translate --example translate_speed -- <dir>
 
 import { mkdirSync, writeFileSync } from 'node:fs';

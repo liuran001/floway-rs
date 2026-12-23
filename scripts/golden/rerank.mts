@@ -1,7 +1,7 @@
 // Generates crates/libs/translate/tests/rerank.generated.json: rerank requests
 // and answers as `libs/translate/src/rerank` takes them between its APIs.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/rerank.mts [cases per pair] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/rerank.mts [cases per pair] [seed] [file]
 //
 // The Rust test reads the file FLOWAY_RERANK_VECTORS names instead, if any.
 

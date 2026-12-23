@@ -1,20 +1,20 @@
 # Floway sync ledger
 
 This repository ports the Floway TypeScript server to Rust while the
-TypeScript server keeps evolving. The `floway` submodule pins the Floway commit
-the Rust code is synced to; every server change Floway gains after that commit
-must be ported before the submodule moves past it.
+TypeScript server keeps evolving. `FLOWAY_COMMIT` names the Floway commit the
+Rust code is synced to; every server change Floway gains after that commit must
+be ported before it moves on.
 
 ## Procedure
 
-1. `git -C floway fetch origin && git -C floway log --oneline <pinned>..origin/main`
+1. `node scripts/floway.mjs`, then `git -C .tools/floway fetch origin && git -C .tools/floway log --oneline HEAD..origin/main`
 2. For each commit, read its diff and classify it:
    - **server**: touches `gateway/`, `libs/`, `upstreams/*/{shared,runtime,control-plane}`, or `platforms/node` — port it;
-   - **migration**: adds a file under `gateway/repo/migrations` — embedded automatically once the submodule moves; port any code that reads the new schema;
-   - **web**: touches `web/` or `upstreams/*/web` only — nothing to port; the dashboard is rebuilt from the submodule (`node scripts/build-web.mjs`; if
+   - **migration**: adds a file under `gateway/repo/migrations` — copied and embedded once `FLOWAY_COMMIT` moves; port any code that reads the new schema;
+   - **web**: touches `web/` or `upstreams/*/web` only — nothing to port; the dashboard is rebuilt from that source (`node scripts/build-web.mjs`; if
      `web/dashboard.patch` no longer applies, renew it);
    - **dropped**: touches only `platforms/cloudflare`, `gateway/plugins`, `tools/plugin-sdk`, or CI of the TypeScript repo — record it, port nothing.
-3. Move the submodule to the last ported commit and append a row below.
+3. `node scripts/floway.mjs sync <last ported commit>`, and append a row below.
 
 ## Ledger
 

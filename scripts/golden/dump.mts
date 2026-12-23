@@ -2,7 +2,7 @@
 // gateway/dump `DumpAccumulator` and stored by `FileDumpStore`, as calls the
 // Rust test repeats, with the rows, files and dashboard JSON they lead to.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/dump.mts [requests] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/dump.mts [requests] [seed] [file]
 
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -11,6 +11,7 @@ import { gunzipSync } from 'node:zlib';
 
 import { chance, many, oneOf, pick, prose, raw, realize, reseed, word } from './translate/random.mts';
 import { parseJSONWithRawNumbers, repoRoot, ts } from './translate/setup.mts';
+import { migrationsDir } from '../floway.mjs';
 
 type Any = any;
 const { createNodeSqliteDatabase } = await ts('../platforms/node/src/node-sqlite-database.ts');
@@ -31,7 +32,7 @@ const SETUP = [
   `INSERT INTO upstreams (id, kind, name, created_at, updated_at, config_json, hue) VALUES ('u1', 'custom', 'First "one"', 'x', 'x', '{}', 12), ('u2', 'azure', 'Second', 'x', 'x', '{}', 0)`,
 ];
 const db = createNodeSqliteDatabase(':memory:') as Any;
-await applyMigrations(db, join(repoRoot, 'floway/gateway/repo/migrations'));
+await applyMigrations(db, migrationsDir);
 for (const sql of SETUP) await db.exec(sql);
 
 const collect = async (stream: ReadableStream<Uint8Array>) => new Uint8Array(await new Response(stream).arrayBuffer());

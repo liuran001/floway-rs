@@ -23,10 +23,7 @@ pub enum ScriptLanguage {
 
 macro_rules! installer {
     ($file:literal) => {
-        include_str!(concat!(
-            "../../../../floway/gateway/agent-setup/runtime/installers/",
-            $file
-        ))
+        include_str!(concat!("../installers/", $file))
     };
 }
 

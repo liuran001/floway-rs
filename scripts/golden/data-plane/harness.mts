@@ -12,6 +12,7 @@ import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } fro
 
 import { chance, many, oneOf, pick, prose, realize, some, word } from '../translate/random.mts';
 import { repoRoot, ts } from '../translate/setup.mts';
+import { migrationsDir } from '../../floway.mjs';
 
 type Any = any;
 const { createNodeSqliteDatabase } = await ts('../platforms/node/src/node-sqlite-database.ts');
@@ -191,7 +192,7 @@ export const createHarness = async (suite: Suite) => {
   const directory = mkdtempSync(join(tmpdir(), 'floway-golden-'));
   const files = new FsFileStore(directory);
   const db = createNodeSqliteDatabase(':memory:') as Any;
-  await applyMigrations(db, join(repoRoot, 'floway/gateway/repo/migrations'));
+  await applyMigrations(db, migrationsDir);
   const dumps = new FileDumpStore(db, files);
   const repo = new SqlRepo(db, files);
   const broker = { publish: async () => {}, subscribe: () => new ReadableStream() };

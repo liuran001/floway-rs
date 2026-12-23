@@ -9,7 +9,6 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use sha2::{Digest as _, Sha256};
 
@@ -23,13 +22,10 @@ const BLOCKED: &[&str] = &["_headers", "_redirects"];
 fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let floway_dir = manifest_dir.join("../../floway");
+    let root = manifest_dir.join("../..");
 
-    let commit = floway_commit(&floway_dir);
-    println!(
-        "cargo::rustc-env=FLOWAY_SYNCED_COMMIT={}",
-        commit.as_deref().unwrap_or("unknown")
-    );
+    let commit = floway_commit(&root);
+    println!("cargo::rustc-env=FLOWAY_SYNCED_COMMIT={commit}");
 
     println!("cargo::rerun-if-env-changed=FLOWAY_WEB_DIST_BUILD_DIR");
     let dist = match env::var_os("FLOWAY_WEB_DIST_BUILD_DIR") {
@@ -42,13 +38,13 @@ fn main() {
             );
             Some(dir)
         }
-        None => built_dashboard(&manifest_dir.join("../../web"), commit.as_deref()),
+        None => built_dashboard(&root.join("web"), &commit),
     };
     embed_web(dist.as_deref(), &out_dir);
 }
 
 /// The bundle in `web/dist`, which must be of the pinned commit and patch.
-fn built_dashboard(web: &Path, commit: Option<&str>) -> Option<PathBuf> {
+fn built_dashboard(web: &Path, commit: &str) -> Option<PathBuf> {
     let dist = web.join("dist");
     for input in [dist.join("floway-commit"), web.join("dashboard.patch")] {
         println!("cargo::rerun-if-changed={}", input.display());
@@ -56,7 +52,7 @@ fn built_dashboard(web: &Path, commit: Option<&str>) -> Option<PathBuf> {
     let built_from = fs::read_to_string(dist.join("floway-commit")).ok()?;
     let same_patch = fs::read(dist.join("dashboard.patch")).ok() == fs::read(web.join("dashboard.patch")).ok();
     assert!(
-        commit.is_none_or(|commit| commit == built_from) && same_patch,
+        commit == built_from && same_patch,
         "web/dist is out of date; run `node scripts/build-web.mjs`"
     );
     Some(dist.join("client"))
@@ -80,7 +76,7 @@ fn embed_web(dist: Option<&Path>, out_dir: &Path) {
     // The Node server image copies the repository LICENSE into the dashboard
     // root (`docker/Dockerfile`), so `/LICENSE` is part of the served surface.
     let license = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../floway/LICENSE")
+        .join("../../LICENSE")
         .canonicalize()
         .ok();
     let mut extra: Vec<(String, PathBuf)> = Vec::new();
@@ -160,21 +156,12 @@ fn write_brotli(raw: &[u8], path: &Path) {
     writer.flush().unwrap();
 }
 
-fn floway_commit(floway_dir: &Path) -> Option<String> {
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .arg("-C")
-            .arg(floway_dir)
-            .args(args)
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    };
-    if let Some(git_dir) = git(&["rev-parse", "--absolute-git-dir"]) {
-        println!("cargo::rerun-if-changed={git_dir}/HEAD");
-    }
-    git(&["rev-parse", "HEAD"])
+/// The commit in `FLOWAY_COMMIT`.
+fn floway_commit(root: &Path) -> String {
+    let path = root.join("FLOWAY_COMMIT");
+    println!("cargo::rerun-if-changed={}", path.display());
+    let commit = fs::read_to_string(&path).unwrap_or_else(|err| panic!("cannot read {}: {err}", path.display()));
+    commit.trim().to_owned()
 }
 
 fn hex(bytes: &[u8]) -> String {

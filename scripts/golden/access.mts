@@ -1,13 +1,14 @@
 // Which rules decide a permission: random rule sets with the resolutions,
 // checks and model plans the TypeScript resolver gives. Run from the root:
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/access.mts [count] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/access.mts [count] [seed] [file]
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { chance, oneOf as pick, pick as below, reseed } from './translate/random.mts';
+import { flowayDir } from '../floway.mjs';
 
-const root = process.env.FLOWAY_TS_DIR ?? resolve(import.meta.dirname, '../../floway');
+const root = flowayDir;
 const load = (path: string) => import(pathToFileURL(resolve(root, path)).href);
 const { createAccessResolver, resolveEffectiveAssignments } = await load('gateway/access-control/src/resolution.ts');
 const { permissionsForScope } = await load('gateway/access-control/src/types.ts');

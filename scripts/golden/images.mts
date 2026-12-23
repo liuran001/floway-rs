@@ -2,7 +2,7 @@
 // and answers as `libs/translate/src/images` takes them between OpenAI's image
 // API and Gemini's GenerateContent.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/images.mts [cases per kind] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/images.mts [cases per kind] [seed] [file]
 //
 // The Rust test reads the file FLOWAY_IMAGES_VECTORS names instead, if any.
 

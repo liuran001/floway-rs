@@ -3,12 +3,13 @@
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { flowayCommit } from '../../floway.mjs';
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const tsDir = process.env.FLOWAY_TS_DIR;
 if (!tsDir) throw new Error('set FLOWAY_TS_DIR to a Floway checkout with installed dependencies');
 const head = (dir: string) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-if (head(tsDir) !== head(join(repoRoot, 'floway'))) throw new Error('FLOWAY_TS_DIR is not at the submodule pin');
+if (head(tsDir) !== flowayCommit) throw new Error('FLOWAY_TS_DIR is not at FLOWAY_COMMIT');
 
 // Ids and times are the same on every run, and in the Rust test.
 const fill = (bytes: Uint8Array) => bytes.map((_, index) => (index * 17 + 1) & 255);

@@ -2,18 +2,19 @@
 // Anthropic Messages and OpenAI Responses protocols, as `libs/protocols` does
 // them.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/agent-protocols.mts
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/agent-protocols.mts
 
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { flowayCommit } from '../floway.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const tsDir = process.env.FLOWAY_TS_DIR;
 if (!tsDir) throw new Error('set FLOWAY_TS_DIR to a Floway checkout with installed dependencies');
 const head = (dir: string) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-if (head(tsDir) !== head(join(repoRoot, 'floway'))) throw new Error('FLOWAY_TS_DIR is not at the submodule pin');
+if (head(tsDir) !== flowayCommit) throw new Error('FLOWAY_TS_DIR is not at FLOWAY_COMMIT');
 
 const protocol = (path: string) => import(pathToFileURL(join(tsDir, 'libs/protocols/src', path)).href);
 const common = { ...await protocol('common/index.ts'), ...await protocol('common/decode-stream.ts') };

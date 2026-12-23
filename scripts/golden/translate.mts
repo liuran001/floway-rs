@@ -2,7 +2,7 @@
 // responses, errors and the turns that return, as `libs/translate` takes them
 // from each protocol to each other.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/translate.mts [cases per pair] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/translate.mts [cases per pair] [seed] [file]
 //
 // More cases than are checked in, or others, go to a file of their own. The
 // Rust test reads that one if FLOWAY_TRANSLATE_VECTORS names it.

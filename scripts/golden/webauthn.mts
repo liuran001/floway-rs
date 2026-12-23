@@ -1,7 +1,7 @@
 // Vectors of passkeys: what `@simplewebauthn/server` makes of the responses of
 // a software authenticator, intact and tampered with.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs \
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs \
 //     scripts/golden/webauthn.mts [count=200] [seed=7] [file]
 
 import { createHash, generateKeyPairSync, sign as signWith } from 'node:crypto';

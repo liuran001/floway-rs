@@ -4,8 +4,8 @@
 //   node parity/run.mjs record [--only <name>]   record goldens from the TypeScript Node target
 //   node parity/run.mjs check  [--only <name>] [--target rust|node] [--rust-bin <path>] [--gate]
 //
-// `record` needs the Floway TypeScript tree (FLOWAY_TS_DIR, default: the
-// floway submodule) at the submodule commit with its dependencies installed.
+// `record` needs the Floway TypeScript tree (FLOWAY_TS_DIR, default:
+// .tools/floway) at the commit in FLOWAY_COMMIT with its dependencies installed.
 // `check` needs only a target and the goldens. With --gate, only the
 // scenarios listed in parity/expected-pass.txt decide the exit status.
 
@@ -25,6 +25,7 @@ import { sendStep } from './lib/http.mjs';
 import { startMockUpstream } from './lib/mock-upstream.mjs';
 import { createNormalizer, pathMatcher } from './lib/normalize.mjs';
 import { ADMIN_KEY, startTarget } from './lib/targets.mjs';
+import { flowayCommit, flowayDir, migrationsDir } from '../scripts/floway.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -96,13 +97,11 @@ if (major < 26 || (major === 26 && minor < 13)) {
 }
 
 const git = (cwd, ...gitArgs) => execFileSync('git', ['-C', cwd, ...gitArgs], { encoding: 'utf8' }).trim();
-const submoduleDir = join(repoRoot, 'floway');
-const pinnedCommit = git(submoduleDir, 'rev-parse', 'HEAD');
 const exe = process.platform === 'win32' ? '.exe' : '';
 const config = {
   nodeExe: process.execPath,
-  flowayTsDir: resolve(process.env.FLOWAY_TS_DIR ?? submoduleDir),
-  migrationsDir: join(submoduleDir, 'gateway/repo/migrations'),
+  flowayTsDir: flowayDir,
+  migrationsDir,
   rustBin: resolve(args['rust-bin'] ?? join(repoRoot, `target/release/floway${exe}`)),
 };
 
@@ -253,15 +252,15 @@ const goldenPath = name => join(goldenDir, `${name.replaceAll('/', '__')}.genera
 
 const record = async scenarios => {
   const tsCommit = git(config.flowayTsDir, 'rev-parse', 'HEAD');
-  if (tsCommit !== pinnedCommit) {
-    throw new Error(`FLOWAY_TS_DIR (${config.flowayTsDir}) is at ${tsCommit}, but the floway submodule pins ${pinnedCommit}; record from the pinned commit`);
+  if (tsCommit !== flowayCommit) {
+    throw new Error(`FLOWAY_TS_DIR (${config.flowayTsDir}) is at ${tsCommit}, but FLOWAY_COMMIT is ${flowayCommit}; record from the pinned commit`);
   }
   mkdirSync(goldenDir, { recursive: true });
   for (const scenario of scenarios) {
     process.stdout.write(`record ${scenario.name} ... `);
     const seed = await recordSeed(scenario);
     const result = await runScenario(scenario, 'node', seed);
-    const golden = { scenario: scenario.name, flowayCommit: pinnedCommit, mockPort: MOCK_PORT, seed, result };
+    const golden = { scenario: scenario.name, flowayCommit, mockPort: MOCK_PORT, seed, result };
     writeFileSync(goldenPath(scenario.name), `${JSON.stringify(golden, null, 1)}\n`);
     console.log('ok');
   }
@@ -282,9 +281,9 @@ const check = async scenarios => {
       continue;
     }
     const golden = JSON.parse(readFileSync(path, 'utf8'));
-    if (golden.flowayCommit !== pinnedCommit) {
+    if (golden.flowayCommit !== flowayCommit) {
       report.push({ name: scenario.name, status: 'stale-golden' });
-      console.log(`STALE   ${scenario.name} (golden from ${golden.flowayCommit.slice(0, 7)}, submodule at ${pinnedCommit.slice(0, 7)})`);
+      console.log(`STALE   ${scenario.name} (golden from ${golden.flowayCommit.slice(0, 7)}, FLOWAY_COMMIT is ${flowayCommit.slice(0, 7)})`);
       continue;
     }
     let differences;

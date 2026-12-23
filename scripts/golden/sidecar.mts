@@ -2,7 +2,7 @@
 // `createSidecarCodecFactory` seals them, and texts that are none. A client may
 // bring back in its history what the Node server sealed.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/sidecar.mts [cases] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/sidecar.mts [cases] [seed] [file]
 //
 // Other vectors go to a file of their own, which the Rust test reads if
 // FLOWAY_SIDECAR_VECTORS names it.

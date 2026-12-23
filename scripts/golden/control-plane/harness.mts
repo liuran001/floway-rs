@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 import { chance, oneOf, pick, realize } from '../translate/random.mts';
 import { repoRoot, ts } from '../translate/setup.mts';
+import { migrationsDir } from '../../floway.mjs';
 
 type Any = any;
 export const required = createRequire(join(process.env.FLOWAY_TS_DIR!, 'gateway/control-plane/package.json'));
@@ -212,7 +213,7 @@ export const createHarness = async (suite: Suite) => {
   const directory = mkdtempSync(join(tmpdir(), 'floway-golden-'));
   const files = new FsFileStore(directory);
   const db = createNodeSqliteDatabase(':memory:') as Any;
-  await applyMigrations(db, join(repoRoot, 'floway/gateway/repo/migrations'));
+  await applyMigrations(db, migrationsDir);
   const dumps = new FileDumpStore(db, files);
   const repo = new SqlRepo(db, files);
   const broker = new EventTargetChannelBroker(dumpCodec);

@@ -2,7 +2,7 @@
 // response body through libs/http `fetchOnStream` from an in-memory stream
 // delivered in 16 KiB reads. Prints one JSON line per scenario.
 //
-//   FLOWAY_TS_DIR=E:/floway node bench/micro/fetch-on-stream.mts
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node bench/micro/fetch-on-stream.mts
 
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';

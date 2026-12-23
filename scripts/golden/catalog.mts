@@ -2,13 +2,14 @@
 // upstreams, their models, aliases and access rules, and what gateway/catalog
 // lists and resolves from them.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/catalog.mts [worlds] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/catalog.mts [worlds] [seed] [file]
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { chance, many, oneOf, pick, reseed, some } from './translate/random.mts';
 import { repoRoot, ts } from './translate/setup.mts';
+import { migrationsDir } from '../floway.mjs';
 
 type Any = any;
 const { createNodeSqliteDatabase } = await ts('../platforms/node/src/node-sqlite-database.ts');
@@ -123,7 +124,7 @@ const TABLES = ['users', 'groups', 'group_members', 'access_records', 'upstreams
 
 const world = async () => {
   const db = createNodeSqliteDatabase(':memory:') as Any;
-  await applyMigrations(db, join(repoRoot, 'floway/gateway/repo/migrations'));
+  await applyMigrations(db, migrationsDir);
   const repo = new SqlRepo(db, {} as Any);
   const users = [1, 2, 3].map(id => ({ id, username: `user${id}`, passwordHash: null, isAdmin: id === 1, createdAt: '2026-01-01T00:00:00.000Z', deletedAt: null }));
   for (const user of users) await repo.users.save(user);

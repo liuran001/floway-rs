@@ -5,7 +5,7 @@
 // message) and finally every non-empty table's rows as SQL `quote()`
 // literals, so storage types are compared too.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/repo.mts
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/repo.mts
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,14 +15,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
 import { scenarios, type Step } from './repo-scenarios.mts';
+import { flowayCommit } from '../floway.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../..');
 const tsDir = process.env.FLOWAY_TS_DIR;
 if (!tsDir) throw new Error('set FLOWAY_TS_DIR to a Floway checkout with installed dependencies');
 const head = (dir: string) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-if (head(tsDir) !== head(join(repoRoot, 'floway'))) {
-  throw new Error(`FLOWAY_TS_DIR is at ${head(tsDir)}, the submodule pin is ${head(join(repoRoot, 'floway'))}`);
+if (head(tsDir) !== flowayCommit) {
+  throw new Error(`FLOWAY_TS_DIR is at ${head(tsDir)}, FLOWAY_COMMIT is ${flowayCommit}`);
 }
 
 // Deterministic entropy, mirrored by the Rust test: byte i of a scenario's

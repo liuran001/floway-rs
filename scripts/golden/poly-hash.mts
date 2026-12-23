@@ -1,23 +1,24 @@
 // Generates crates/libs/poly-hash/tests/vectors.generated.json from the
 // TypeScript implementation (libs/poly-hash) at the pinned Floway commit.
 //
-//   FLOWAY_TS_DIR=E:/floway node scripts/golden/poly-hash.mts
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node scripts/golden/poly-hash.mts
 //
 // FLOWAY_TS_DIR must be a Floway checkout with installed dependencies whose
-// HEAD equals the floway submodule pin.
+// HEAD equals FLOWAY_COMMIT.
 
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { flowayCommit } from '../floway.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../..');
 const tsDir = process.env.FLOWAY_TS_DIR;
 if (!tsDir) throw new Error('set FLOWAY_TS_DIR to a Floway checkout with installed dependencies');
 const head = (dir: string) => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-if (head(tsDir) !== head(join(repoRoot, 'floway'))) {
-  throw new Error(`FLOWAY_TS_DIR is at ${head(tsDir)}, the submodule pin is ${head(join(repoRoot, 'floway'))}`);
+if (head(tsDir) !== flowayCommit) {
+  throw new Error(`FLOWAY_TS_DIR is at ${head(tsDir)}, FLOWAY_COMMIT is ${flowayCommit}`);
 }
 
 const ph = await import(pathToFileURL(join(tsDir, 'libs/poly-hash/src/index.ts')).href);

@@ -2,14 +2,15 @@
 // operator-authored model rows, each with one part replaced, as modelsField
 // reads or refuses them; and what the endpoints make of modalities and options.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/upstream-models.mts
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/upstream-models.mts
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { chance, oneOf, pick, reseed } from './translate/random.mts';
+import { flowayDir } from '../floway.mjs';
 
-const root = process.env.FLOWAY_TS_DIR ?? resolve(import.meta.dirname, '../../floway');
+const root = flowayDir;
 const load = (path: string) => import(pathToFileURL(resolve(root, path)).href);
 const shared = await load('upstreams/core/shared/src/index.ts');
 const { validateUpstreamPath, joinBaseAndPath } = await load('upstreams/core/shared/src/url.ts');

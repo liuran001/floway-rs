@@ -1,7 +1,7 @@
 // Generates crates/libs/json-repair/tests/vectors.generated.json from the npm
 // package that the TypeScript gateway repairs tool arguments with.
 //
-//   FLOWAY_TS_DIR=E:/floway node scripts/golden/json-repair.mts [count] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node scripts/golden/json-repair.mts [count] [seed] [file]
 //
 // FLOWAY_TS_DIR must be a Floway checkout with installed dependencies.
 

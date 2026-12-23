@@ -1,2 +1,7 @@
 * text=auto eol=lf
 *.generated.* linguist-generated=true
+
+# Copies of Floway's files, byte for byte (scripts/floway.mjs).
+/crates/gateway/repo/migrations/** -text linguist-vendored
+/crates/gateway/agent-setup/installers/** -text linguist-vendored
+/crates/gateway/data-plane/assets/codex-catalog.json -text linguist-vendored

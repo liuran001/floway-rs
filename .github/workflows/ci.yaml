@@ -19,8 +19,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: true
       # rustup installs the toolchain pinned by rust-toolchain.toml on first use.
       - name: Format
         run: cargo fmt --all --check
@@ -35,18 +33,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: true
-      # The dashboard is built from the pinned Floway commit with the Node.js
-      # release that commit's server image pins.
+      # The dashboard is built from the source of the Floway commit in
+      # FLOWAY_COMMIT, with the Node.js release of that commit's server image.
+      - name: Check out Floway and compare the files copied from it
+        run: node scripts/floway.mjs check
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:
-          package_json_file: floway/package.json
+          package_json_file: .tools/floway/package.json
       - name: Read the Node.js version from the Floway server image
         id: node
         run: |
-          version="$(sed -n 's/^ARG NODE_VERSION=//p' floway/docker/Dockerfile)"
+          version="$(sed -n 's/^ARG NODE_VERSION=//p' .tools/floway/docker/Dockerfile)"
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Set up Node.js
@@ -54,7 +52,7 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           cache: pnpm
-          cache-dependency-path: floway/pnpm-lock.yaml
+          cache-dependency-path: .tools/floway/pnpm-lock.yaml
       - name: Build dashboard
         run: node scripts/build-web.mjs
       - name: Set up cross toolchain
@@ -85,12 +83,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: true
+      - name: Check out Floway
+        run: node scripts/floway.mjs
       - name: Read the Node.js version from the Floway server image
         id: node
         run: |
-          version="$(sed -n 's/^ARG NODE_VERSION=//p' floway/docker/Dockerfile)"
+          version="$(sed -n 's/^ARG NODE_VERSION=//p' .tools/floway/docker/Dockerfile)"
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Set up Node.js

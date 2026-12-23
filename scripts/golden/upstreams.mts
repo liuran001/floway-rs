@@ -2,7 +2,7 @@
 // upstreams, well formed and not, what their vendor asks when it lists their
 // models, and what it makes of the answers and keeps of them.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/upstreams.mts <vendor> [cases] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/upstreams.mts <vendor> [cases] [seed] [file]
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

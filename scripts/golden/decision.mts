@@ -2,7 +2,7 @@
 // requests and answers as `libs/translate/src/decision` takes them between its
 // APIs.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/decision.mts [cases per pair] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/decision.mts [cases per pair] [seed] [file]
 //
 // The Rust test reads the file FLOWAY_DECISION_VECTORS names instead, if any.
 // Array indices come first among the keys of every object here, as they do in

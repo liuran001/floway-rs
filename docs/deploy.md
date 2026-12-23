@@ -11,7 +11,7 @@ On Linux or WSL:
 
 ```bash
 scripts/setup-linux-cross.sh     # once: zig and cargo-zigbuild, in the home directory
-node scripts/build-web.mjs       # the dashboard, from the submodule
+node scripts/build-web.mjs       # the dashboard, from the source of FLOWAY_COMMIT
 scripts/build-linux.sh           # dist/linux-amd64/floway, dist/linux-arm64/floway
 scripts/smoke.sh dist/linux-amd64/floway
 ```

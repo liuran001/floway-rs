@@ -1,6 +1,6 @@
 // What `upstreams/core/runtime` sends for a body and makes of a response.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/upstream-exchange.mts [responses] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/upstream-exchange.mts [responses] [seed] [file]
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -2,7 +2,7 @@
 // clients, the answers of a scripted upstream, and what the data plane of the
 // TypeScript server makes of them and writes down.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/data-plane.mts <suite> [requests] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/data-plane.mts <suite> [requests] [seed] [file]
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

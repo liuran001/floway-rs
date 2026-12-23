@@ -2,7 +2,7 @@
 // requests of the dashboard, what the TypeScript server answers them, whom it
 // asks for that and which rows of the database change.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/control-plane.mts <suite> [requests] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/control-plane.mts <suite> [requests] [seed] [file]
 
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';

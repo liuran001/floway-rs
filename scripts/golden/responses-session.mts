@@ -2,7 +2,7 @@
 // connections, HTTP requests and stored responses a turn uses, what a client
 // and a capture see of it, and what is left for the next one.
 //
-//   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/responses-session.mts [sessions] [seed] [file]
+//   FLOWAY_TS_DIR=$PWD/.tools/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/responses-session.mts [sessions] [seed] [file]
 //
 // The upstream is scripted while TypeScript runs. The script is part of the
 // vectors, for the Rust test to replay.
