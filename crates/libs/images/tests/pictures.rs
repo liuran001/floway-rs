@@ -1,4 +1,4 @@
-//! AVIF and SVG images against what sharp makes of them, see
+//! Images against what sharp makes of them, see
 //! `scripts/golden/pictures.mts`.
 
 use floway_images::{ImageDimensions, compress_to_webp, dimensions_from_bytes};
@@ -13,6 +13,9 @@ const ROWS: u32 = 4;
 /// squeezes a picture that is both cropped and turned into the edges it had
 /// before, and moves a drawing of which only the width is known.
 const DISTORTED: [&str; 2] = ["clop_irot_imor.avif", "of no height.svg"];
+
+/// So also those in the colors of print, which libvips knows more exactly.
+const INKS: [&str; 2] = ["in four inks.tiff", "in four inks.jpeg"];
 
 /// Decoders interpolate colors differently, and renderers the edges of shapes.
 const TOLERANCE: f64 = 12.0;
@@ -64,7 +67,7 @@ fn differences(case: &Case, input: &[u8], target: Option<ImageDimensions>, expec
     if made.size != expected.size {
         return vec![format!("is {:?} rather than {:?}", made.size, expected.size)];
     }
-    if DISTORTED.contains(&case.name.as_str()) {
+    if DISTORTED.contains(&case.name.as_str()) || INKS.contains(&case.name.as_str()) {
         return Vec::new();
     }
     let pairs = made.parts.iter().zip(&expected.parts).enumerate();

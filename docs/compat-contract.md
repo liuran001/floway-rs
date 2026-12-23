@@ -77,7 +77,7 @@ environment must drop them, and the binary refuses to start while
 |---|---|---|
 | Gateway paths | `GATEWAY_PATH_PREFIXES` / `GATEWAY_EXACT_PATHS` route to the gateway (404s included); other GET/HEAD requests are dashboard assets or the SPA fallback. | `gateway_paths::tests`, `static_web::tests` |
 | Dashboard pages | Every page says the same in a browser, for administrators, other users and nobody, and so do the usual actions. | `node parity/pages.mjs` (needs a browser) |
-| Dashboard assets | `/assets/*` immutable for a year, everything else `no-cache`; br/gzip negotiation per `negotiateContentEncoding`; `_headers`/`_redirects` never served; `/LICENSE` served. | `static_web::tests` |
+| Dashboard assets | `/assets/*` immutable for a year, everything else `no-cache`; br/gzip negotiation per `negotiateContentEncoding` (the binary carries the brotli variant and makes the others from it); `_headers`/`_redirects` never served; `/LICENSE` served. | `static_web::tests` |
 | Data-plane routes | Every path of `PUBLIC_DATA_PLANE_ROUTES` with the same protocol behavior, upstream status/header passthrough and error envelopes. | parity harness (`parity/expected-pass.txt`), `crates/gateway/data-plane/tests/replay.rs` |
 | Control-plane routes | Same paths, methods, request validation and JSON response shapes the dashboard consumes. | whole requests against the TS server, comparing answers, outbound calls and every table: `crates/gateway/app/tests/control_plane` (`scripts/golden/control-plane.mts`) |
 | `GET /api/health` | `{"status":"ok","service":"floway"}`. | `control-plane` tests |
@@ -172,6 +172,8 @@ environment must drop them, and the binary refuses to start while
 | Recompressed images | sharp (libvips) makes the WebP. | libwebp of the same quality after a Lanczos resize, so other bytes with the same dimensions. Cached images of the Node target stay valid. | The model sees the same picture. |
 | Pictures that the Node target distorts or refuses | `image-size` ignores that an AVIF is turned, sharp squeezes one that is also cropped into the edges it had before, and refuses animated ones. | A turned AVIF is measured and drawn as it is shown; of an animated one, the first picture is taken. | The model sees the picture as people do. |
 | SVG text | Drawn with the fonts that fontconfig finds; the image of the Node target has none. | Drawn with the fonts of the system, also none in the image. | Same outcome. |
+| Pictures in the colors of print (CMYK) | libvips turns them into RGB by a color profile. | By the plain formula, so blues and greens come out brighter. | Rare in prompts; the picture is the same. |
+| TIFF files compressed as WebP inside | Read. | Refused like a picture that cannot be read. | No decoder in Rust; hardly any program writes them. |
 | Gemini requests without `contents` | With the instruction role `user`, a 500 of the gateway. | Forwarded with the instructions as their only content. | The upstream says what is wrong with a request. |
 | Wording of a refused inline image | What V8 says about base64, what sharp says about the picture. | What this binary's decoders say, after the same `Failed to decode input image:`. | Status, code and parameter are the same. |
 | Gemini event without `modelVersion` or `responseId` in a later turn of a hosted tool | Sent on without them until the turn states its own. | Filled in from the turn before. | A client sees one response, which has one model. |

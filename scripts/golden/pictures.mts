@@ -1,5 +1,5 @@
-// Generates crates/libs/images/tests/pictures.generated.json: AVIF and SVG
-// images, the size that the Node target reads from them, and what sharp makes
+// Generates crates/libs/images/tests/pictures.generated.json: images of every
+// kind that is read, the size that the Node target reads from them, and what sharp makes
 // of them.
 //
 //   FLOWAY_TS_DIR=E:/floway node --import ./scripts/golden/ts-loader.mjs scripts/golden/pictures.mts [directory of further .avif files]
@@ -36,6 +36,26 @@ for (const channels of [3, 4] as const) for (const [name, color] of Object.entri
 }
 pictures['gray.avif'] = await raw(3, slope).grayscale().avif({ quality: 80 }).toBuffer();
 pictures['of a wide gamut.avif'] = await raw(3, slope).withIccProfile('p3').avif({ quality: 90 }).toBuffer();
+for (const channels of [3, 4] as const) {
+  for (const compression of ['jpeg', 'lzw', 'deflate', 'packbits', 'none'] as const) pictures[`${compression} of ${channels} channels.tiff`] = await raw(channels, slope).tiff({ compression, quality: 90 }).toBuffer();
+  pictures[`deflate of ${channels} channels, 16 bits.tiff`] = await raw(channels, slope).toColourspace('rgb16').tiff({ compression: 'deflate' }).toBuffer();
+  pictures[`of ${channels} channels, 16 bits.png`] = await raw(channels, slope).toColourspace('rgb16').png().toBuffer();
+  pictures[`of ${channels} channels and few colors.png`] = await raw(channels, areas).png({ palette: true }).toBuffer();
+  pictures[`of ${channels} channels.gif`] = await raw(channels, areas).gif().toBuffer();
+  pictures[`of ${channels} channels.webp`] = await raw(channels, slope).webp({ quality: 90 }).toBuffer();
+}
+pictures['jpeg in tiles.tiff'] = await raw(3, slope).tiff({ compression: 'jpeg', quality: 90, tile: true, tileWidth: 48, tileHeight: 32 }).toBuffer();
+pictures['jpeg without subsampling.tiff'] = await raw(3, slope).tiff({ compression: 'jpeg', quality: 95 }).toBuffer();
+pictures['jpeg of a wide gamut.tiff'] = await raw(3, slope).withIccProfile('p3').tiff({ compression: 'jpeg', quality: 95 }).toBuffer();
+pictures['jpeg in gray.tiff'] = await raw(3, slope).grayscale().tiff({ compression: 'jpeg', quality: 90 }).toBuffer();
+pictures['in gray.tiff'] = await raw(3, slope).grayscale().tiff({ compression: 'lzw' }).toBuffer();
+pictures['in four inks.tiff'] = await raw(3, slope).toColourspace('cmyk').tiff({ compression: 'lzw' }).toBuffer();
+pictures['of a facsimile.tiff'] = await raw(3, areas).toColourspace('b-w').threshold().tiff({ compression: 'ccittfax4', bitdepth: 1 }).toBuffer();
+pictures['plain.jpeg'] = await raw(3, slope).jpeg({ quality: 90 }).toBuffer();
+pictures['progressive.jpeg'] = await raw(3, slope).jpeg({ quality: 90, progressive: true, chromaSubsampling: '4:4:4' }).toBuffer();
+pictures['in gray.jpeg'] = await raw(3, slope).grayscale().jpeg({ quality: 90 }).toBuffer();
+pictures['in four inks.jpeg'] = await raw(3, slope).toColourspace('cmyk').jpeg({ quality: 90 }).toBuffer();
+pictures['of a wide gamut.jpeg'] = await raw(3, slope).withIccProfile('p3').jpeg({ quality: 95 }).toBuffer();
 const [, , directory] = process.argv;
 if (directory !== undefined) for (const name of readdirSync(directory).filter(name => name.endsWith('.avif'))) pictures[name] = readFileSync(join(directory, name));
 

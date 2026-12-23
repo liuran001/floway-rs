@@ -1134,6 +1134,8 @@ dependencies = [
  "floway-upstream-shared",
  "icu_collator",
  "icu_locale",
+ "icu_normalizer",
+ "icu_provider",
  "jiff",
  "regress",
  "serde",
@@ -1423,6 +1425,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "tiff",
  "tracing",
  "webp",
 ]

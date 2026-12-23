@@ -6,15 +6,17 @@
 
 mod avif;
 mod svg;
+mod tiff;
 
 use std::io::Cursor;
 
 use anyhow::{Result, anyhow, bail};
 use bytes::Bytes;
-use fast_image_resize::images::Image;
-use fast_image_resize::{PixelType, Resizer};
+use fast_image_resize::images::{TypedImage, TypedImageRef};
+use fast_image_resize::pixels::{U8x3, U8x4};
+use fast_image_resize::{PixelTrait, Resizer};
 use futures_util::future::BoxFuture;
-use image::{DynamicImage, ImageDecoder, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 use webp::Encoder;
 
@@ -144,6 +146,11 @@ fn read(input: &[u8], target: Option<ImageDimensions>) -> Result<Picture> {
     if reader.format().is_none() {
         bail!("Input buffer contains unsupported image format");
     }
+    if reader.format() == Some(ImageFormat::Tiff)
+        && let Some(picture) = tiff::decode(input)?
+    {
+        return Ok(picture);
+    }
     let mut decoder = reader.into_decoder()?;
     let profile = decoder.icc_profile()?;
     let decoded = DynamicImage::from_decoder(decoder)?;
@@ -162,6 +169,16 @@ fn read(input: &[u8], target: Option<ImageDimensions>) -> Result<Picture> {
     })
 }
 
+/// Names the type of the pixels, since `Resizer::resize` brings in the code for
+/// every type there is.
+fn resize<P: PixelTrait>(pixels: &[u8], source: ImageDimensions, size: ImageDimensions) -> Result<Vec<u8>> {
+    let original = TypedImageRef::<P>::from_buffer(source.width, source.height, pixels)?;
+    let mut resized = vec![0; size.width as usize * size.height as usize * P::size()];
+    let mut target = TypedImage::<P>::from_buffer(size.width, size.height, &mut resized)?;
+    Resizer::new().resize_typed(&original, &mut target, None)?;
+    Ok(resized)
+}
+
 /// Encodes an image anew. This takes a while, so not on a thread that serves
 /// requests.
 pub fn compress_to_webp(input: &[u8], target: Option<ImageDimensions>) -> Result<Vec<u8>> {
@@ -171,9 +188,9 @@ pub fn compress_to_webp(input: &[u8], target: Option<ImageDimensions>) -> Result
         has_alpha,
         profile,
     } = read(input, target)?;
-    let (layout, pixel_type) = match has_alpha {
-        true => (Layout::Rgba, PixelType::U8x4),
-        false => (Layout::Rgb, PixelType::U8x3),
+    let layout = match has_alpha {
+        true => Layout::Rgba,
+        false => Layout::Rgb,
     };
     // A profile that cannot be read says nothing about the image.
     if let Some(profile) = profile
@@ -183,10 +200,10 @@ pub fn compress_to_webp(input: &[u8], target: Option<ImageDimensions>) -> Result
     }
     let size = target.map_or(source, |target| inside(source, target));
     if size != source {
-        let original = Image::from_vec_u8(source.width, source.height, pixels, pixel_type)?;
-        let mut resized = Image::new(size.width, size.height, pixel_type);
-        Resizer::new().resize(&original, &mut resized, None)?;
-        pixels = resized.into_vec();
+        pixels = match has_alpha {
+            true => resize::<U8x4>(&pixels, source, size)?,
+            false => resize::<U8x3>(&pixels, source, size)?,
+        };
     }
     let encoder = match has_alpha {
         true => Encoder::from_rgba(&pixels, size.width, size.height),
@@ -203,7 +220,7 @@ mod tests {
 
     use flate2::Compression;
     use flate2::write::GzEncoder;
-    use image::{ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
+    use image::{Rgb, RgbImage, Rgba, RgbaImage};
 
     use super::*;
 
