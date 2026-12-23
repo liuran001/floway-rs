@@ -167,13 +167,16 @@ const openTab = async (browser, baseUrl, token) => {
       const url = params.request.url;
       if (url.startsWith(baseUrl) && !url.includes('/assets/')) page.asked.set(params.requestId, `${params.request.method} ${url.slice(baseUrl.length)}`);
       // A worker's own script never reports that it is loaded.
-      if (!/\.worker-/.test(url)) page.open.set(params.requestId, url);
+      if (!/\.worker-/.test(url)) page.open.set(params.requestId, { url, document: params.loaderId });
     } else if (method === 'Network.responseReceived') {
       const asked = page.asked.get(params.requestId);
       if (asked) page.answers.push(`${asked} ${params.response.status}`);
       if (params.response.mimeType === 'text/event-stream') page.open.delete(params.requestId);
     } else if (['Network.loadingFinished', 'Network.loadingFailed'].includes(method)) {
       page.open.delete(params.requestId);
+    } else if (method === 'Page.frameNavigated' && !params.frame.parentId) {
+      // Nobody reports how the requests of the document before this one ended.
+      for (const [id, { document }] of page.open) if (document !== params.frame.loaderId) page.open.delete(id);
     } else if (method === 'Runtime.exceptionThrown') {
       page.errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
     } else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
@@ -199,7 +202,7 @@ const openTab = async (browser, baseUrl, token) => {
       if (now !== text) [text, since] = [now, Date.now()];
       if (Date.now() - since > IDLE_MS && Date.now() - page.at > IDLE_MS && page.open.size === 0) return;
     }
-    page.errors.push(`not at rest after 20 seconds: ${[...page.open.values()].join(', ') || 'nothing is loading'}; the page last changed ${Date.now() - since} ms ago, the last event came ${Date.now() - page.at} ms ago`);
+    page.errors.push(`not at rest after 20 seconds: ${[...page.open.values()].map(({ url }) => url).join(', ') || 'nothing is loading'}; the page last changed ${Date.now() - since} ms ago, the last event came ${Date.now() - page.at} ms ago`);
   };
   const look = async () => {
       await settle();
