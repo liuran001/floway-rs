@@ -29,6 +29,9 @@ pub struct SessionOptions {
     pub bypass_password_change: Option<bool>,
 }
 
+/// As much of an ISO time as names its minute.
+const MINUTE: usize = "2026-01-01T00:00".len();
+
 const SESSION_COLUMNS: &str = "id, user_id, created_at, last_seen_at, bypass_password_change";
 
 /// `generateSessionToken`: 32 random bytes as lowercase hex.
@@ -48,16 +51,21 @@ impl Sessions<'_> {
                     row.get::<_, String>("id")?,
                     row.get::<_, i64>("user_id")?,
                     row.get::<_, String>("created_at")?,
+                    row.get::<_, String>("last_seen_at")?,
                     row.get::<_, i64>("bypass_password_change")?,
                 ))
             },
         )?;
-        let Some((id, user_id, created_at, bypass)) = row else {
+        let Some((id, user_id, created_at, last_seen_at, bypass)) = row else {
             return Ok(None);
         };
         let now = self.0.now_iso();
-        self.0
-            .run("UPDATE sessions SET last_seen_at = ? WHERE id = ?", params![now, id])?;
+        // Of the page's requests, which arrive together, one a minute is written
+        // down: every write waits for the disk and makes the others wait for it.
+        if last_seen_at.get(..MINUTE) != now.get(..MINUTE) {
+            self.0
+                .run("UPDATE sessions SET last_seen_at = ? WHERE id = ?", params![now, id])?;
+        }
         Ok(Some(Session {
             id,
             user_id,

@@ -559,6 +559,17 @@ async fn settle() {
     }
 }
 
+/// Sessions without the seconds they were last seen at: of the requests of one
+/// minute only the first is written down here, and every one of them there.
+fn to_the_minute(sessions: &[String]) -> Vec<Value> {
+    let minute = |row: &String| {
+        let mut row: Value = serde_json::from_str(row).unwrap();
+        row[3] = row[3].as_str().unwrap()[.."2026-01-01T00:00".len()].into();
+        row
+    };
+    sessions.iter().map(minute).collect()
+}
+
 async fn replay(name: &str, text: &str) -> usize {
     let vectors: Vectors = serde_json::from_str(text).unwrap();
     let setup = vectors.setup.join(";\n");
@@ -653,7 +664,7 @@ async fn replay(name: &str, text: &str) -> usize {
         }
         let found = server.contents().await;
         for (table, rows) in &expected {
-            if found[table] == *rows {
+            if found[table] == *rows || table == "sessions" && to_the_minute(&found[table]) == to_the_minute(rows) {
                 continue;
             }
             if path == "/api/import" && case.response.status == 500 {
