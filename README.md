@@ -1,6 +1,10 @@
 # floway-rs
 
-[Floway](https://github.com/liuran001/Floway), the LLM gateway, as a Rust
+### 此项目纯实验性质，纯 AI Slop 无人工介入代码
+### 仅供测试，不保证稳定性，切勿在生产环境使用
+### 请不要将此项目的任何问题向上游进行反馈
+
+[Floway](https://github.com/Menci/Floway), the LLM gateway, as a Rust
 server: one static binary for Linux with the dashboard, the database migrations
 and the CA list inside. It takes the place of the Node server on the same
 database, files and environment variables, and the Node server can take over
