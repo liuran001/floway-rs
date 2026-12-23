@@ -2,9 +2,14 @@
 //! The records that requests leave behind are committed together: a commit
 //! flushes the disk several times however little it writes, and the Node
 //! target makes four or five of them for each request.
+//!
+//! Nobody can read during a commit, so a request that arrives right after
+//! another one would wait for the records of that one. Records that nobody
+//! waits for are therefore held back for a moment.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, anyhow};
 use rusqlite::Connection;
@@ -14,6 +19,9 @@ use crate::{Ctx, Repo};
 
 /// Others wait while records are written.
 const MAX_RECORDS_PER_COMMIT: usize = 128;
+
+/// How long a record that nobody waits for is held back.
+const MAX_DELAY: Duration = Duration::from_millis(50);
 
 type Call = Box<dyn FnOnce(Ctx<'_>) + Send>;
 
@@ -26,27 +34,55 @@ struct Record {
 struct Line {
     calls: Vec<Call>,
     records: Vec<Record>,
+    /// When the records are to be written, while there are any.
+    due: Option<Instant>,
     is_served: bool,
 }
 
+impl Line {
+    fn record(&mut self, record: Record, delay: Duration) {
+        self.records.push(record);
+        let due = Instant::now() + delay;
+        self.due = Some(self.due.map_or(due, |earlier| earlier.min(due)));
+    }
+}
+
 #[derive(Default)]
-pub(crate) struct Queue(Mutex<Line>);
+pub(crate) struct Queue {
+    line: Mutex<Line>,
+    changed: Condvar,
+}
 
 impl Queue {
     fn line(&self) -> MutexGuard<'_, Line> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.line.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Everything that is waiting, or `None` after which somebody else has to
+    /// What is to be done next, or `None` after which somebody else has to
     /// serve what comes.
     fn take(&self) -> Option<(Vec<Call>, Vec<Record>)> {
         let mut line = self.line();
-        if line.calls.is_empty() && line.records.is_empty() {
-            line.is_served = false;
-            return None;
+        loop {
+            let calls = std::mem::take(&mut line.calls);
+            let Some(due) = line.due else {
+                line.is_served = !calls.is_empty();
+                return line.is_served.then_some((calls, Vec::new()));
+            };
+            let delay = due.saturating_duration_since(Instant::now());
+            if delay.is_zero() || line.records.len() >= MAX_RECORDS_PER_COMMIT {
+                let count = line.records.len().min(MAX_RECORDS_PER_COMMIT);
+                let records = line.records.drain(..count).collect();
+                if line.records.is_empty() {
+                    line.due = None;
+                }
+                return Some((calls, records));
+            }
+            if !calls.is_empty() {
+                return Some((calls, Vec::new()));
+            }
+            let waited = self.changed.wait_timeout(line, delay);
+            line = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
-        let count = line.records.len().min(MAX_RECORDS_PER_COMMIT);
-        Some((std::mem::take(&mut line.calls), line.records.drain(..count).collect()))
     }
 }
 
@@ -74,9 +110,25 @@ impl Repo {
     where
         F: FnOnce(Ctx<'_>) -> anyhow::Result<()> + Send + 'static,
     {
+        self.record_within(Duration::ZERO, write).await
+    }
+
+    /// [`Repo::record`] for what no request waits for: the write may be held
+    /// back for a moment.
+    pub async fn record_in_background<F>(&self, write: F) -> anyhow::Result<()>
+    where
+        F: FnOnce(Ctx<'_>) -> anyhow::Result<()> + Send + 'static,
+    {
+        self.record_within(MAX_DELAY, write).await
+    }
+
+    async fn record_within<F>(&self, delay: Duration, write: F) -> anyhow::Result<()>
+    where
+        F: FnOnce(Ctx<'_>) -> anyhow::Result<()> + Send + 'static,
+    {
         let (done, answer) = oneshot::channel();
         let write = Box::new(write);
-        self.enqueue(|line| line.records.push(Record { write, done }));
+        self.enqueue(|line| line.record(Record { write, done }, delay));
         answer.await.context("Repository task panicked or was cancelled")?
     }
 
@@ -86,7 +138,9 @@ impl Repo {
             push(&mut line);
             std::mem::replace(&mut line.is_served, true)
         };
-        if !was_served {
+        if was_served {
+            self.queue().changed.notify_one();
+        } else {
             let repo = self.clone();
             tokio::task::spawn_blocking(move || repo.serve_line());
         }
@@ -245,6 +299,24 @@ mod tests {
         let failed: Vec<bool> = results.iter().map(Result::is_err).collect();
         assert_eq!(failed, [false, true, true, true, false]);
         assert_eq!(kept(&repo).await, [1, 2, 5]);
+    }
+
+    #[tokio::test]
+    async fn a_record_that_is_held_back_goes_along_with_one_that_is_not() {
+        let Fixture { repo, _files } = fixture().await;
+        let held = repo.clone();
+        let started = Instant::now();
+        let held = tokio::spawn(async move { held.record_in_background(|repo| insert(repo, 1)).await });
+        while repo.queue().line().records.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        let is_seen_before = kept(&repo).await == [1];
+        assert!(!is_seen_before || started.elapsed() >= MAX_DELAY);
+        repo.record(|repo| insert(repo, 2)).await.unwrap();
+        assert_eq!(kept(&repo).await, [1, 2]);
+        held.await.unwrap().unwrap();
+        repo.record_in_background(|repo| insert(repo, 3)).await.unwrap();
+        assert_eq!(kept(&repo).await, [1, 2, 3]);
     }
 
     #[tokio::test]

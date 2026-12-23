@@ -603,7 +603,8 @@ impl DumpAccumulator {
                 has_dump: ending.has_dump,
             }
         };
-        self.repo.record(move |repo| repo.request_logs().insert(&record)).await
+        let write = move |repo: floway_gateway_repo::Ctx<'_>| repo.request_logs().insert(&record);
+        self.repo.record_in_background(write).await
     }
 }
 

@@ -47,6 +47,9 @@ impl UpstreamRuntimeRepo for UpstreamState {
             value,
             timestamp,
         };
-        Box::pin(async move { repo.record(move |repo| repo.upstream_metrics().record(&record)).await })
+        Box::pin(async move {
+            repo.record_in_background(move |repo| repo.upstream_metrics().record(&record))
+                .await
+        })
     }
 }
