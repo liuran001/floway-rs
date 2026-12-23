@@ -86,7 +86,7 @@ const SCHEMAS = [
   ...control_('siteSettingsBody', { site_name: ' Name ', announcement: ' hi ' }, { site_name: 'x'.repeat(65) }, { announcement: 'x'.repeat(4001) }, {}),
   ...control_('requestLogSettingsBody', { enabled: true, retention_days: 30, record_ip: false, user_max_range_days: 90, user_export_enabled: true }),
   ...control_('requestLogsCleanupBody', { before_ms: 1700000000000, limit: 5000 }),
-  ...control_('importBody', { version: 38, mode: 'merge', data: { users: [] } }),
+  ...control_('importBody', { version: control.EXPORT_VERSION, mode: 'merge', data: { users: [] } }),
   ...upstream_('recordOnlyBody', { record }),
   ...upstream_('oauthAuthorizeUrlBody', { record, challenge: 'c', state: 's' }),
 ];

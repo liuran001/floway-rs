@@ -205,15 +205,25 @@ fn text(status: StatusCode, body: &'static str) -> Response {
     response
 }
 
+/// A refusal that nothing between here and the browser may keep: the file can
+/// be there after the next deployment.
+fn uncached(status: StatusCode, body: &'static str) -> Response {
+    let mut response = text(status, body);
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
 async fn serve(source: &AssetSource, pathname: &str, method: &Method, headers: &HeaderMap) -> anyhow::Result<Response> {
     let Some(decoded) = decode_uri_component(pathname) else {
-        return Ok(text(StatusCode::BAD_REQUEST, "Malformed URL path"));
+        return Ok(uncached(StatusCode::BAD_REQUEST, "Malformed URL path"));
     };
     let Some(rel) = resolve_relative(&decoded) else {
-        return Ok(text(StatusCode::NOT_FOUND, "Not found"));
+        return Ok(uncached(StatusCode::NOT_FOUND, "Not found"));
     };
     if BLOCKED_METADATA_FILES.contains(&rel.to_lowercase().as_str()) {
-        return Ok(text(StatusCode::NOT_FOUND, "Not found"));
+        return Ok(uncached(StatusCode::NOT_FOUND, "Not found"));
     }
 
     let is_static_asset = rel.starts_with("assets/");
@@ -223,7 +233,7 @@ async fn serve(source: &AssetSource, pathname: &str, method: &Method, headers: &
         return respond(&rel, asset, method, headers, is_static_asset).await;
     }
     if is_static_asset || decoded.starts_with("/assets/") {
-        return Ok(text(StatusCode::NOT_FOUND, "Not found"));
+        return Ok(uncached(StatusCode::NOT_FOUND, "Not found"));
     }
     match source.get("index.html").await? {
         Some(index) => respond("index.html", index, method, headers, false).await,

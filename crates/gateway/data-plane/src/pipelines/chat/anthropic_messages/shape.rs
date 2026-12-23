@@ -5,7 +5,7 @@
 
 use floway_gateway_catalog::GatewayModelCandidate;
 use floway_json::{Json, JsonObject, ObjectExt, json, string};
-use floway_upstream_shared::options::{InlineSystem, UpstreamOptionValues};
+use floway_upstream_shared::options::{InlineSystem, InstructionRole, UpstreamOptionValues};
 
 use crate::pipelines::chat::alias_rules::apply_to_anthropic_messages;
 
@@ -140,6 +140,9 @@ fn disallowed_system_messages(messages: &[Json]) -> Vec<usize> {
 
 /// `applyAnthropicRoleCompatibility`.
 fn fit_roles(payload: &mut JsonObject, options: &UpstreamOptionValues) {
+    if options.instruction_role == InstructionRole::User {
+        return instructions_to_user(payload);
+    }
     let messages = payload.get("messages").and_then(Json::as_array).unwrap_or_default();
     let rewritten = match options.inline_system {
         InlineSystem::Keep => return,
@@ -152,8 +155,37 @@ fn fit_roles(payload: &mut JsonObject, options: &UpstreamOptionValues) {
     let messages = payload.get_mut("messages").and_then(Json::as_array_mut);
     for (at, message) in messages.into_iter().flatten().enumerate() {
         if rewritten.contains(&at) {
-            *message = json!({ "role": "user", "content"?: message.get("content") });
+            to_user(message);
         }
+    }
+}
+
+fn to_user(message: &mut Json) {
+    *message = json!({ "role": "user", "content"?: message.get("content") });
+}
+
+/// The `user` instruction role of [`fit_roles`]. The system prompt is stated
+/// as empty where the upstream could put in its own.
+fn instructions_to_user(payload: &mut JsonObject) {
+    let system = payload.get("system").filter(|system| match system.as_array() {
+        Some(blocks) => !blocks.is_empty(),
+        None => system.as_text().is_some_and(|text| !text.is_empty()),
+    });
+    let system = system.cloned();
+    let Some(messages) = payload.get_mut("messages").and_then(Json::as_array_mut) else {
+        return;
+    };
+    let starts_with_user = messages.first().is_some_and(|message| role(message) == Some("user"));
+    messages
+        .iter_mut()
+        .filter(|message| is_system(message))
+        .for_each(to_user);
+    let needs_empty = system.is_some() || !starts_with_user;
+    if let Some(system) = system {
+        messages.insert(0, json!({ "role": "user", "content": system }));
+    }
+    if needs_empty {
+        payload.set("system", "");
     }
 }
 

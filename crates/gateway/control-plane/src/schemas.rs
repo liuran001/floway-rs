@@ -645,14 +645,14 @@ pub fn request_logs_cleanup_body() -> Schema {
 // --- data transfer ---
 
 /// Raised whenever the export format changes.
-pub const EXPORT_VERSION: u32 = 38;
+pub const EXPORT_VERSION: u32 = 39;
 
 pub fn import_body() -> Schema {
     object(vec![
         (
             "version",
             literal_number(f64::from(EXPORT_VERSION)).error(
-                "version must be 38 — older export formats are not supported; re-export from the current deployment",
+                format!("version must be {EXPORT_VERSION} — older export formats are not supported; re-export from the current deployment"),
             ),
         ),
         (

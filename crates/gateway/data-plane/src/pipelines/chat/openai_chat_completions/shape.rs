@@ -52,11 +52,32 @@ pub fn shape_request(payload: &mut JsonObject, candidate: &GatewayModelCandidate
     }
 }
 
+/// The `user` role of [`fit_roles`]. An empty system message stands first
+/// where the upstream could put in its own.
+fn instructions_to_user(payload: &mut JsonObject) {
+    let starts_with_user = messages(payload)
+        .first()
+        .is_some_and(|message| role(message) == Some("user"));
+    for message in messages(payload) {
+        if matches!(role(message), Some("system" | "developer"))
+            && let Some(message) = message.as_object_mut()
+        {
+            message.set("role", "user");
+        }
+    }
+    if !starts_with_user && let Some(messages) = payload.get_mut("messages").and_then(Json::as_array_mut) {
+        messages.insert(0, json!({ "role": "system", "content": "" }));
+    }
+}
+
 /// `applyOpenAIChatRoleCompatibility`.
 fn fit_roles(payload: &mut JsonObject, options: &UpstreamOptionValues) {
     let rewrites_later_system = options.inline_system == InlineSystem::RewriteAll;
     if options.instruction_role == InstructionRole::Preserve && !rewrites_later_system {
         return;
+    }
+    if options.instruction_role == InstructionRole::User {
+        return instructions_to_user(payload);
     }
     let mut is_leading = true;
     for message in messages(payload) {

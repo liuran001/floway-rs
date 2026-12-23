@@ -226,9 +226,9 @@ pub fn beta(asked: &[String], payload: &Json) -> Vec<&'static str> {
     beta
 }
 
-/// `parseClaudeFamilyVersion`. More than three digits are a date rather than a
-/// minor version.
-fn family_and_version(model: &str) -> Option<(&str, f64, f64)> {
+/// `parseClaudeVersion`. More than three digits are a date rather than a minor
+/// version.
+fn version(model: &str) -> Option<(f64, f64)> {
     let digits = |text: &str| text.find(|char: char| !char.is_ascii_digit()).unwrap_or(text.len());
     let name = without_date(model).strip_prefix("claude-")?;
     let (family, version) = name.split_once('-')?;
@@ -246,22 +246,21 @@ fn family_and_version(model: &str) -> Option<(&str, f64, f64)> {
         return None;
     }
     let number = |text: &str| text.parse::<f64>().unwrap_or(f64::INFINITY);
-    Some((family, number(major), minor.map_or(0.0, number)))
+    Some((number(major), minor.map_or(0.0, number)))
 }
 
 /// `isVersionAtLeast(version, 4, 7)`.
-fn is_4_7_or_later((_, major, minor): (&str, f64, f64)) -> bool {
+fn is_4_7_or_later((major, minor): (f64, f64)) -> bool {
     major > 4.0 || major == 4.0 && minor >= 7.0
 }
 
-/// `claudeImageCaps`: Opus looks at more pixels from 4.7 on.
+/// `claudeImageCaps`: Claude looks at more pixels from 4.7 on. The area leaves
+/// room for the padding to patches of 28 pixels.
 ///
-/// - <https://docs.claude.com/en/docs/build-with-claude/vision>
-/// - <https://docs.claude.com/en/docs/build-with-claude/vision#evaluate-image-size>
+/// - <https://platform.claude.com/docs/en/build-with-claude/vision#evaluate-image-size>
+/// - <https://platform.claude.com/docs/en/build-with-claude/vision-coordinates#how-claude-resizes-and-pads-images>
 pub fn image_caps(model: &str) -> SizeCaps {
-    let version = family_and_version(model);
-    let is_high = version.is_some_and(|version| version.0 == "opus" && is_4_7_or_later(version));
-    let (long_edge, area) = if is_high {
+    let (long_edge, area) = if version(model).is_some_and(is_4_7_or_later) {
         (2576.0, 3_588_000.0)
     } else {
         (1568.0, 1_176_000.0)
@@ -318,7 +317,7 @@ pub fn show_thinking(payload: &mut JsonObject, model: &str) -> bool {
     let Some(thinking) = thinking else { return false };
     let display = match thinking.get("display") {
         Some(display) => display.as_str(),
-        None if family_and_version(model).is_some_and(is_4_7_or_later) => Some("omitted"),
+        None if version(model).is_some_and(is_4_7_or_later) => Some("omitted"),
         None => Some("summarized"),
     };
     let is_omitted = display == Some("omitted");
@@ -560,13 +559,13 @@ mod tests {
     #[test]
     fn reads_versions() {
         for (id, version) in [
-            ("claude-opus-4.7-high", Some(("opus", 4.0, 7.0))),
-            ("claude-opus-4-20250514-x", Some(("opus", 4.0, 0.0))),
-            ("claude-sonnet-5", Some(("sonnet", 5.0, 0.0))),
+            ("claude-opus-4.7-high", Some((4.0, 7.0))),
+            ("claude-opus-4-20250514-x", Some((4.0, 0.0))),
+            ("claude-sonnet-5", Some((5.0, 0.0))),
             ("claude-opus-4.2025", None),
             ("claude-3-5-sonnet", None),
         ] {
-            assert_eq!(family_and_version(id), version, "{id}");
+            assert_eq!(super::version(id), version, "{id}");
         }
     }
 }

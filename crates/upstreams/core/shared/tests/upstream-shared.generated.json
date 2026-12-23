@@ -892,7 +892,8 @@
     "values": [
      "preserve",
      "system",
-     "developer"
+     "developer",
+     "user"
     ]
    }
   ],
@@ -1142,10 +1143,14 @@
     "instructionRole": "user"
    },
    "stored": {
-    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer"
+    "ok": {
+     "instructionRole": "user"
+    }
    },
    "wire": {
-    "error": "option_overrides.instructionRole must be one of preserve, system, developer"
+    "ok": {
+     "instructionRole": "user"
+    }
    }
   },
   {
@@ -1153,10 +1158,10 @@
     "instructionRole": null
    },
    "stored": {
-    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer"
+    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer, user"
    },
    "wire": {
-    "error": "option_overrides.instructionRole must be one of preserve, system, developer"
+    "error": "option_overrides.instructionRole must be one of preserve, system, developer, user"
    }
   },
   {
@@ -1164,10 +1169,10 @@
     "instructionRole": 1
    },
    "stored": {
-    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer"
+    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer, user"
    },
    "wire": {
-    "error": "option_overrides.instructionRole must be one of preserve, system, developer"
+    "error": "option_overrides.instructionRole must be one of preserve, system, developer, user"
    }
   },
   {
@@ -1581,13 +1586,28 @@
   },
   {
    "input": {
+    "instructionRole": "user"
+   },
+   "stored": {
+    "ok": {
+     "instructionRole": "user"
+    }
+   },
+   "wire": {
+    "ok": {
+     "instructionRole": "user"
+    }
+   }
+  },
+  {
+   "input": {
     "instructionRole": "bogus"
    },
    "stored": {
-    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer"
+    "error": "optionOverrides[\"instructionRole\"] must be one of preserve, system, developer, user"
    },
    "wire": {
-    "error": "option_overrides.instructionRole must be one of preserve, system, developer"
+    "error": "option_overrides.instructionRole must be one of preserve, system, developer, user"
    }
   },
   {

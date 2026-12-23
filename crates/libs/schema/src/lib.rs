@@ -130,12 +130,13 @@ impl Schema {
 
     /// `{ error: message }` of the schema itself: the words for a value of
     /// another type.
-    pub fn error(self, message: &'static str) -> Self {
+    pub fn error(self, message: impl Into<String>) -> Self {
+        let message = message.into();
         let inner = Arc::clone(&self.parse);
         self.with(move |value| {
             inner(value).map_err(|issue| match issue.own {
                 true => Issue {
-                    message: message.to_owned(),
+                    message: message.clone(),
                     ..issue
                 },
                 false => issue,

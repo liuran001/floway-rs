@@ -1,11 +1,14 @@
 //! Codex's `collaboration` tools for upstreams that cannot encrypt their
-//! messages. Port of `openai-responses/lib/collaboration-shim.ts` and of the
+//! messages, which none that speaks another protocol can. Port of `openai-responses/lib/collaboration-shim.ts` and of the
 //! `shim-collaboration` stage.
 //!
 //! The namespace is reserved, so the upstream gets an ordinary one, and the
 //! client gets its own back. A history whose messages are encrypted cannot go
 //! to such an upstream, but may to the next candidate.
-//! <https://github.com/openai/codex/blob/c4f42d161ae44a8d696ee9fb595709661979d187/codex-rs/core/src/tools/router.rs#L31-L55>
+//! Codex takes a call for encrypted unless it is marked as plain, and a
+//! translation marks nothing, so what is translated goes through here whatever
+//! the model's options say.
+//! <https://github.com/openai/codex/blob/57b32ed83238b3c8fdad56b4049dc4e7534ce341/codex-rs/core/src/tools/router.rs#L75-L92>
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -244,8 +247,10 @@ fn to_upstream(item: &mut Json, to: &str, names: &Names, flat: &Names) -> Result
 
 /// `rewriteCollaborationShimPayload`: the request without the reserved
 /// namespace, and what gives it back to the client. Nothing if the request
-/// does not have it.
-pub fn lower(payload: &mut JsonObject) -> Result<Option<Restore>, OperationError> {
+/// does not have it. Only an upstream that speaks this protocol reserves the
+/// namespace: a request that is translated keeps it, and with it the names its
+/// tools get there.
+pub fn lower(payload: &mut JsonObject, is_translated: bool) -> Result<Option<Restore>, OperationError> {
     let is_own_call = |item: &&Json| is_call(item) && text(item, "namespace") == Some(CLIENT_NAMESPACE);
     let mut names = Names::new();
     let mut flat = Names::new();
@@ -266,7 +271,10 @@ pub fn lower(payload: &mut JsonObject) -> Result<Option<Restore>, OperationError
     if !is_used {
         return Ok(None);
     }
-    let namespace = free_namespace(payload).map_err(OperationError::Internal)?;
+    let namespace = match is_translated {
+        true => CLIENT_NAMESPACE.to_owned(),
+        false => free_namespace(payload).map_err(OperationError::Internal)?,
+    };
     for item in input_mut(payload) {
         to_upstream(item, &namespace, &names, &flat).map_err(|message| {
             let code = "encrypted_collaboration_history_unsupported";
@@ -281,7 +289,8 @@ pub fn lower(payload: &mut JsonObject) -> Result<Option<Restore>, OperationError
     }
     Ok(Some(Restore {
         namespace,
-        names,
+        is_translated,
+        names: if is_translated { Names::new() } else { names },
         bindings: Vec::new(),
         by_key: HashMap::new(),
     }))
@@ -300,6 +309,9 @@ struct Binding {
 /// <https://github.com/lidge-jun/opencodex/blob/e45692f8d8e4dedfb4e9b0217fc245080fb2fba8/src/responses/plaintext-v2-agent-messages.ts#L827-L902>
 pub struct Restore {
     namespace: String,
+    /// A translation has told the namespace of each call already. A name that
+    /// looks as if it had one in it is that of a tool without.
+    is_translated: bool,
     names: Names,
     bindings: Vec<Binding>,
     by_key: HashMap<String, usize>,
@@ -317,8 +329,10 @@ fn split_name(name: &str) -> Option<(&str, &str)> {
 impl Binding {
     /// Takes over what an event or another binding says. `None` for a member
     /// that says nothing, and `Some(None)` for one that says no name.
-    fn learn(&mut self, namespace: Option<Option<&str>>, name: Option<&str>) -> Result<()> {
-        let split = name.filter(|_| namespace.flatten().is_none()).and_then(split_name);
+    fn learn(&mut self, namespace: Option<Option<&str>>, name: Option<&str>, is_translated: bool) -> Result<()> {
+        let split = name
+            .filter(|_| !is_translated && namespace.flatten().is_none())
+            .and_then(split_name);
         let (namespace, name) = match split {
             Some((namespace, name)) => (Some(Some(namespace)), Some(name)),
             None => (namespace, name),
@@ -360,12 +374,13 @@ impl Restore {
         };
         for group in &groups {
             let group = &self.bindings[*group];
-            binding.learn(group.namespace.as_deref().map(Some), group.name.as_deref())?;
+            let namespace = group.namespace.as_deref().map(Some);
+            binding.learn(namespace, group.name.as_deref(), self.is_translated)?;
         }
         let is_function = own("type") == Some("function_call");
         if is_function || own("type") == Some("response.function_call_arguments.done") {
             let stated = call.get("namespace").map(Json::as_str);
-            binding.learn(stated, own("name"))?;
+            binding.learn(stated, own("name"), self.is_translated)?;
         }
         for group in &groups {
             binding.keys.extend(self.bindings[*group].keys.iter().cloned());

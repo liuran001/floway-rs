@@ -2,9 +2,12 @@
 // damaged.
 
 import { mutated } from '../upstreams/mutate.mts';
+import { ts } from '../translate/setup.mts';
 import { type Answer, type Ask, chance, model, oneOf, pick, SESSIONS, type Suite } from './harness.mts';
 import { spoiled, weighted } from './people.mts';
 import { upstreams } from './upstreams.mts';
+
+const { EXPORT_VERSION } = await ts('../gateway/control-plane/src/schemas.ts');
 
 type Any = any;
 const CREATED = '2026-01-01T00:00:00.000Z';
@@ -116,7 +119,7 @@ const imported = (): Ask => {
   if (chance(90)) data = smaller(data);
   for (let left = oneOf([0, 1, 1, 2, 3]); left > 0; left--) data = oneOf(EDITS)(data);
   if (chance(25)) data = damaged(data);
-  const body = { version: 38, mode: chance(35) ? 'replace' : 'merge', data: JSON.parse(JSON.stringify(data)) };
+  const body = { version: EXPORT_VERSION, mode: chance(35) ? 'replace' : 'merge', data: JSON.parse(JSON.stringify(data)) };
   return {
     method: 'POST', path: '/api/import', as: oneOf([SESSIONS.key!, SESSIONS.key!, SESSIONS.key!, SESSIONS.key!, SESSIONS.admin!, SESSIONS.user!]),
     body: chance(94) ? body : spoiled({ ...body, ...oneOf([{ version: 37 }, { mode: 'x' }, { data: undefined }, { data: [] }, {}]) }),

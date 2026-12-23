@@ -15,7 +15,7 @@ use floway_gateway_catalog::GatewayModelCandidate;
 use floway_gateway_contracts::metrics::PerformanceOperation;
 use floway_gateway_dump::DumpAccumulator;
 use floway_http::{HttpHeaders, decode_uri_component};
-use floway_json::{Json, JsonObject, ObjectExt, encode_base64url, json};
+use floway_json::{Json, JsonObject, ObjectExt, encode_base64url, json, json_object};
 use floway_protocols::common::{Frame, HttpRequestBody, SseWritable, google_rpc_http_status_code};
 use floway_protocols::gemini_generate_content::{
     GenerateContentAccumulator, MISSING_TERMINAL_MESSAGE, has_inline_input_images, is_error_event, to_sse,
@@ -24,6 +24,7 @@ use floway_protocols::gemini_generate_content::{
 use floway_upstream_runtime::ops::{EventStream, GeminiGenerateContent, OperationOk, OperationResult, Reply};
 use floway_upstream_runtime::{OperationError, ResponseHead, StreamFailure};
 use floway_upstream_shared::endpoints::{ModelEndpoint, ModelEndpoints, ModelKind};
+use floway_upstream_shared::options::InstructionRole;
 use futures_util::StreamExt;
 
 use super::affinity::{compatibility_of, select_candidates};
@@ -45,6 +46,45 @@ const TARGETS: [Protocol; 4] = [
     Protocol::OpenAiResponses,
 ];
 
+/// `applyGeminiGenerateContentRoleCompatibility` with the `user` role. The
+/// instruction is stated as empty where the upstream could put in its own.
+fn instructions_to_user(payload: &mut JsonObject) {
+    let says_something = |part: &Json| {
+        let Some(part) = part.as_object() else { return false };
+        let is_empty_text = part
+            .get("text")
+            .is_some_and(|text| text.as_text().is_none_or(|text| text.is_empty()));
+        part.len() > usize::from(is_empty_text)
+    };
+    let instruction = payload.get("systemInstruction").and_then(Json::as_object);
+    let instruction = instruction.filter(|instruction| {
+        let parts = instruction.get("parts").and_then(Json::as_array);
+        parts.is_some_and(|parts| parts.iter().any(says_something))
+    });
+    let message = instruction.map(|instruction| json_object! { ..instruction, "role": "user" });
+    let Some(contents) = payload.get_mut("contents").and_then(Json::as_array_mut) else {
+        return;
+    };
+    let role = |content: &Json| content.get("role").and_then(Json::as_str).map(str::to_owned);
+    let starts_with_user = contents
+        .first()
+        .is_some_and(|first| first.get("role").is_none() || role(first).as_deref() == Some("user"));
+    for content in contents.iter_mut() {
+        if matches!(role(content).as_deref(), Some("system" | "developer"))
+            && let Some(content) = content.as_object_mut()
+        {
+            content.set("role", "user");
+        }
+    }
+    let needs_empty = message.is_some() || !starts_with_user;
+    if let Some(message) = message {
+        contents.insert(0, message.into());
+    }
+    if needs_empty {
+        payload.set("systemInstruction", json!({ "parts": vec![json!({ "text": "" })] }));
+    }
+}
+
 /// `shapeGeminiGenerateContentRequestStage`: the last changes to a request
 /// before it goes upstream.
 fn shape_request(payload: &mut Json, candidate: &GatewayModelCandidate) {
@@ -58,6 +98,9 @@ fn shape_request(payload: &mut Json, candidate: &GatewayModelCandidate) {
             .unwrap_or_default();
         config.set("functionCallingConfig", json!({ "mode": "NONE" }));
         payload.set("toolConfig", config);
+    }
+    if candidate.model.options.instruction_role == InstructionRole::User {
+        instructions_to_user(payload);
     }
     if let Some(rules) = &candidate.rules {
         apply_to_gemini_generate_content(payload, rules);

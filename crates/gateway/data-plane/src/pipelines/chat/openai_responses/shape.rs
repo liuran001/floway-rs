@@ -135,11 +135,40 @@ fn null_unresolved_namespaces(payload: &mut JsonObject) {
     }
 }
 
+/// The `user` role of [`fit_roles`]. The instructions are stated as empty
+/// where the upstream could put in its own.
+fn instructions_to_user(payload: &mut JsonObject) {
+    let stated = payload.get("instructions").and_then(Json::as_text);
+    let instructions = stated.filter(|text| !text.is_empty()).cloned();
+    let starts_with_user = input(payload)
+        .first()
+        .is_some_and(|item| kind(item) == "message" && text(item, "role") == Some("user"));
+    let is_instruction =
+        |item: &Json| kind(item) == "message" && matches!(text(item, "role"), Some("system" | "developer"));
+    if input(payload).iter().any(is_instruction) {
+        for item in input_mut(payload).iter_mut().filter(|item| is_instruction(item)) {
+            if let Some(item) = item.as_object_mut() {
+                item.set("role", "user");
+            }
+        }
+    }
+    if instructions.is_some() || !starts_with_user {
+        payload.set("instructions", "");
+    }
+    if let Some(instructions) = instructions {
+        let message = json!({ "type": "message", "role": "user", "content": instructions });
+        input_mut(payload).insert(0, message);
+    }
+}
+
 /// `applyOpenAIResponsesRoleCompatibility`.
 fn fit_roles(payload: &mut JsonObject, options: &UpstreamOptionValues) {
     let rewrites_later_system = options.inline_system == InlineSystem::RewriteAll;
     if options.instruction_role == InstructionRole::Preserve && !rewrites_later_system {
         return;
+    }
+    if options.instruction_role == InstructionRole::User {
+        return instructions_to_user(payload);
     }
     let mut is_leading = true;
     let mut changes = Vec::new();

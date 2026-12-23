@@ -31,7 +31,7 @@ pub const UPSTREAM_OPTION_SPECS: [(&str, UpstreamOptionSpec); 21] = [
     ("vendorDialect", Enum(&["standard", "deepseek", "qwen", "mistral"])),
     ("usageCachedTokensAccounting", Enum(&["auto", "exclusive"])),
     ("stripPromptCacheKey", Boolean),
-    ("instructionRole", Enum(&["preserve", "system", "developer"])),
+    ("instructionRole", Enum(&["preserve", "system", "developer", "user"])),
     ("inlineSystem", Enum(&["keep", "rewrite-disallowed", "rewrite-all"])),
     ("emptyToolsToolChoiceNone", Boolean),
     ("openaiChatCompletionsCustomTools", NATIVE_OR_SHIM),
@@ -111,6 +111,7 @@ pub enum InstructionRole {
     Preserve,
     System,
     Developer,
+    User,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

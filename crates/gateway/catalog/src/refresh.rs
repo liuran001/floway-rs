@@ -27,7 +27,7 @@ use crate::runtime_repo::UpstreamState;
 /// Stored models hold what code derived from the listing. Raise this whenever
 /// that or its form changes, so that rows of older versions are listed again.
 /// It is TypeScript's, which reads the same rows.
-pub const MODEL_CATALOG_REVISION: i64 = 44;
+pub const MODEL_CATALOG_REVISION: i64 = 45;
 
 const AUTOMATIC_REFRESH_INTERVAL_MS: i64 = 10 * 60_000;
 const BACKOFF_DELAYS_MS: [i64; 4] = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000];

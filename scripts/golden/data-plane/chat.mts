@@ -223,7 +223,7 @@ const collaborating = (payload: Any): Any => {
   for (const tool of lists.flat().flatMap((tool: Any) => tool.tools ?? [])) {
     if (tool.type === 'function' && chance(70)) tool.parameters = { type: 'object', properties: { message: chance(90) ? { type: 'string', encrypted: true } : 'odd', to: { type: 'string' } } };
   }
-  if (chance(8)) made.tools = [...made.tools ?? [], { type: 'function', name: oneOf(['collaboration-optimize', 'collaboration-optimize__x']) }];
+  if (chance(16)) made.tools = [...made.tools ?? [], { type: 'function', name: oneOf(['collaboration-optimize', 'collaboration-optimize__x', 'collaboration__spawn_agent', 'collaboration.wait']) }];
   for (const item of made.input) if (item.type === 'function_call' && chance(20)) item.encrypted_function_args = chance(80) ? [] : oneOf<unknown>([['message'], null]);
   return made;
 };
@@ -371,7 +371,7 @@ const OPTIONS = {
   vendorDialect: [30, () => oneOf(['deepseek', 'qwen', 'mistral'])],
   usageCachedTokensAccounting: [30, () => oneOf(['exclusive', 'auto'])],
   stripPromptCacheKey: [30, () => true],
-  instructionRole: [30, () => oneOf(['system', 'developer'])],
+  instructionRole: [30, () => oneOf(['system', 'developer', 'user', 'user'])],
   inlineSystem: [30, () => oneOf(['rewrite-disallowed', 'rewrite-all'])],
   emptyToolsToolChoiceNone: [30, () => true],
   openaiChatCompletionsCustomTools: [40, () => 'shim'],

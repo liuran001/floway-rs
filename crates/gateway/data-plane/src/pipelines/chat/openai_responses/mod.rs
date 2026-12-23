@@ -119,10 +119,6 @@ pub async fn target(attempt: Attempt<'_>, mut request: ResponsesRequest) -> Oper
     {
         *payload = lowered;
     }
-    let collaboration = match payload.as_object_mut() {
-        Some(payload) if options.openai_responses_collaboration == Support::Shim => collaboration::lower(payload)?,
-        _ => None,
-    };
     let custom_tools: Option<ResponsesRestorer> = if options.openai_responses_custom_tools == Support::Shim {
         lower(attempt, payload, |payload, files| {
             lower_responses_custom_tools(payload, files, AMBIENT)
@@ -151,21 +147,34 @@ pub async fn target(attempt: Attempt<'_>, mut request: ResponsesRequest) -> Oper
     if let Some(restorer) = custom_tools {
         body = transform(body, Restore(restorer));
     }
-    if let Some(restorer) = collaboration {
-        body = transform(body, restorer);
-    }
     Ok(OperationOk { head, body })
 }
 
-/// The `route-target` stage.
-async fn route(attempt: Attempt<'_>, request: ResponsesRequest) -> Attempted<EventStream> {
+/// The `shim-collaboration` and `route-target` stages.
+async fn route(attempt: Attempt<'_>, mut request: ResponsesRequest) -> Attempted<EventStream> {
     let own = Protocol::OpenAiResponses;
-    match pick_target(&TARGETS, attempt.candidate.model.endpoints) {
-        Some(target) if target != own => {
-            call_translated(attempt, own, target, request.payload, errors::input_error).await
-        }
-        _ => Attempted::from(target(attempt, request).await),
+    let model = &attempt.candidate.model;
+    let other = pick_target(&TARGETS, model.endpoints).filter(|target| *target != own);
+    let is_plain = other.is_some() || model.options.openai_responses_collaboration == Support::Shim;
+    let lowered = match request.payload.as_object_mut() {
+        Some(payload) if is_plain => collaboration::lower(payload, other.is_some()),
+        _ => Ok(None),
+    };
+    let restorer = match lowered {
+        Ok(restorer) => restorer,
+        Err(error) => return Attempted::from(Err(error)),
+    };
+    let mut attempted = match other {
+        Some(target) => call_translated(attempt, own, target, request.payload, errors::input_error).await,
+        None => Attempted::from(target(attempt, request).await),
+    };
+    if let Some(restorer) = restorer {
+        attempted.outcome = attempted.outcome.map(|ok| OperationOk {
+            head: ok.head,
+            body: transform(ok.body, restorer),
+        });
     }
+    attempted
 }
 
 /// `openaiResponsesRoutingStages` and what they lead to: the first upstream
