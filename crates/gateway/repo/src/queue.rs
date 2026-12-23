@@ -242,12 +242,15 @@ mod tests {
     /// Runs them in one transaction, which starts when all are in line.
     async fn together(repo: &Repo, writes: Vec<fn(Ctx<'_>) -> anyhow::Result<()>>) -> Vec<Result<(), String>> {
         let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (started, is_held) = oneshot::channel();
         let mut waiting = Vec::new();
         let held = repo.clone();
-        let hold = tokio::spawn(async move { held.call(move |_| Ok(wait.recv()?)).await });
-        while !repo.queue().line().calls.is_empty() || !repo.queue().line().is_served {
-            tokio::task::yield_now().await;
-        }
+        let hold = move |_: Ctx<'_>| {
+            let _ = started.send(());
+            Ok(wait.recv()?)
+        };
+        let hold = tokio::spawn(async move { held.call(hold).await });
+        is_held.await.unwrap();
         for write in writes {
             let repo = repo.clone();
             waiting.push(tokio::spawn(async move { repo.record(write).await }));
