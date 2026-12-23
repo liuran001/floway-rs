@@ -33,10 +33,12 @@ pub(crate) struct EmbeddedAsset {
     pub path: &'static str,
     pub sha256: &'static str,
     pub len: usize,
-    /// Absent when there are compressed variants.
-    pub raw: Option<&'static [u8]>,
-    pub br: Option<&'static [u8]>,
-    pub gzip: Option<&'static [u8]>,
+    pub bytes: EmbeddedBytes,
+}
+
+pub(crate) enum EmbeddedBytes {
+    Raw(&'static [u8]),
+    Brotli(&'static [u8]),
 }
 
 include!(concat!(env!("OUT_DIR"), "/web_assets.rs"));
@@ -45,7 +47,7 @@ pub const STATIC_ASSET_CACHE_CONTROL: &str = "public, max-age=31536000, immutabl
 const MIN_COMPRESS_BYTES: usize = 1024;
 const STATIC_CONTENT_ENCODINGS: &[&str] = &["br", "gzip"];
 /// Quality 5 balances ratio and latency for on-the-fly compression of disk
-/// assets; embedded assets are precompressed at quality 11 by `build.rs`.
+/// assets; embedded assets are kept as brotli of quality 11 by `build.rs`.
 const BROTLI_STATIC_QUALITY: u32 = 5;
 const BLOCKED_METADATA_FILES: &[&str] = &["_headers", "_redirects"];
 const UNAVAILABLE: &str = "Dashboard assets are unavailable; this Floway binary was built without the web dashboard.";
@@ -104,8 +106,8 @@ impl AssetSource {
 struct Asset {
     len: usize,
     raw: Option<Bytes>,
+    /// All there is of an embedded asset that compresses.
     br: Option<Bytes>,
-    gzip: Option<Bytes>,
     etag_basis: String,
     modified: Option<SystemTime>,
 }
@@ -115,11 +117,11 @@ impl Asset {
         if let Some(raw) = self.raw {
             return Ok(raw);
         }
-        let gzip = self.gzip.context("an embedded asset without its bytes")?;
+        let br = self.br.context("an asset without its bytes")?;
         Ok(tokio::task::spawn_blocking(move || -> std::io::Result<Bytes> {
             use std::io::Read as _;
             let mut raw = Vec::with_capacity(self.len);
-            flate2::read::GzDecoder::new(&gzip[..]).read_to_end(&mut raw)?;
+            brotli::Decompressor::new(&br[..], 64 * 1024).read_to_end(&mut raw)?;
             Ok(Bytes::from(raw))
         })
         .await??)
@@ -131,11 +133,14 @@ impl AssetSource {
         match self {
             Self::Embedded => Ok(WEB_ASSETS.binary_search_by(|asset| asset.path.cmp(rel)).ok().map(|i| {
                 let asset = &WEB_ASSETS[i];
+                let (raw, br) = match asset.bytes {
+                    EmbeddedBytes::Raw(raw) => (Some(Bytes::from_static(raw)), None),
+                    EmbeddedBytes::Brotli(br) => (None, Some(Bytes::from_static(br))),
+                };
                 Asset {
                     len: asset.len,
-                    raw: asset.raw.map(Bytes::from_static),
-                    br: asset.br.map(Bytes::from_static),
-                    gzip: asset.gzip.map(Bytes::from_static),
+                    raw,
+                    br,
                     etag_basis: format!("{:x}-{}", asset.len, &asset.sha256[..16]),
                     modified: None,
                 }
@@ -164,7 +169,6 @@ impl AssetSource {
                     len: raw.len(),
                     raw: Some(raw),
                     br: None,
-                    gzip: None,
                     etag_basis: format!("{:x}-{:x}", meta.len(), modified_ms),
                     modified: Some(modified),
                 }))
@@ -292,10 +296,7 @@ async fn respond(
             Some(bytes) => bytes,
             None => compress(asset.unpacked().await?, Coding::Brotli).await?,
         },
-        Some(_) => match asset.gzip {
-            Some(bytes) => bytes,
-            None => compress(asset.unpacked().await?, Coding::Gzip).await?,
-        },
+        Some(_) => compress(asset.unpacked().await?, Coding::Gzip).await?,
     };
     builder = builder.header(header::CONTENT_LENGTH, body.len());
     let body = if method == Method::HEAD {

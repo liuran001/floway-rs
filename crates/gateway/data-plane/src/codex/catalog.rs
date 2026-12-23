@@ -9,6 +9,7 @@
 //! (`rust-v0.177.3`, Apache-2.0).
 
 use std::collections::HashMap;
+use std::io::Read as _;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
@@ -165,8 +166,12 @@ fn persistent_profile(catalog: &CodexCatalog) -> Option<(PersistentProfile, Opti
 /// than a model that an upstream has.
 /// <https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/models-manager/models.json>
 pub static BUNDLED: LazyLock<Arc<CodexCatalog>> = LazyLock::new(|| {
-    let text = include_str!("../../../../../floway/gateway/data-plane/src/codex/catalog/bundled.json");
-    let catalog = floway_json::parse(text).expect("the bundled catalog is JSON");
+    let packed: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/codex_catalog.br"));
+    let mut text = String::new();
+    brotli::Decompressor::new(packed, 64 * 1024)
+        .read_to_string(&mut text)
+        .expect("the bundled catalog unpacks");
+    let catalog = floway_json::parse(&text).expect("the bundled catalog is JSON");
     Arc::new(CodexCatalog::new(&catalog).expect("the bundled catalog has models"))
 });
 

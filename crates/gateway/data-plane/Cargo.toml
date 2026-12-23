@@ -10,6 +10,7 @@ aes-gcm.workspace = true
 anyhow.workspace = true
 async-stream.workspace = true
 axum = { workspace = true, features = ["ws"] }
+brotli.workspace = true
 bytes.workspace = true
 floway-gateway-agent-setup.workspace = true
 floway-gateway-catalog.workspace = true
@@ -45,8 +46,10 @@ tokio-util = { workspace = true, features = ["rt"] }
 tracing.workspace = true
 url.workspace = true
 
-[dev-dependencies]
+[build-dependencies]
 brotli.workspace = true
+
+[dev-dependencies]
 floway-proxy.workspace = true
 floway-upstream-azure.workspace = true
 floway-upstream-chatgpt.workspace = true

@@ -34,7 +34,6 @@ mimalloc = { workspace = true, features = ["override"] }
 
 [build-dependencies]
 brotli.workspace = true
-flate2.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]

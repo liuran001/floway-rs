@@ -1,7 +1,7 @@
 //! Build-time inputs of the single binary:
 //! - the dashboard bundle (`web/dist` as made by `scripts/build-web.mjs`, or
-//!   `FLOWAY_WEB_DIST_BUILD_DIR`), embedded with brotli and gzip variants
-//!   precompressed so serving it costs no CPU;
+//!   `FLOWAY_WEB_DIST_BUILD_DIR`), embedded once, as brotli; what a client
+//!   without brotli gets is made from that when it asks;
 //! - the Floway commit this tree is synced to, for `floway version`.
 
 use std::env;
@@ -112,27 +112,16 @@ fn embed_web(dist: Option<&Path>, out_dir: &Path) {
             .map(|(_, ext)| ext.to_ascii_lowercase())
             .unwrap_or_default();
         let compressible = base == "LICENSE" || COMPRESSIBLE.contains(&ext.as_str());
-        let (raw_bytes, br, gzip) = if compressible && raw.len() >= MIN_COMPRESS_BYTES {
+        let bytes = if compressible && raw.len() >= MIN_COMPRESS_BYTES {
             let br_path = compressed_dir.join(format!("{index}.br"));
-            let gz_path = compressed_dir.join(format!("{index}.gz"));
             write_brotli(&raw, &br_path);
-            write_gzip(&raw, &gz_path);
-            // The file itself is the gzip variant unpacked.
-            (
-                "None".to_owned(),
-                format!("Some(include_bytes!({:?}))", s(&br_path)),
-                format!("Some(include_bytes!({:?}))", s(&gz_path)),
-            )
+            format!("EmbeddedBytes::Brotli(include_bytes!({:?}))", s(&br_path))
         } else {
-            (
-                format!("Some(include_bytes!({:?}))", s(&path)),
-                "None".to_owned(),
-                "None".to_owned(),
-            )
+            format!("EmbeddedBytes::Raw(include_bytes!({:?}))", s(&path))
         };
         writeln!(
             out,
-            "    EmbeddedAsset {{ path: {rel:?}, sha256: {sha256:?}, len: {}, raw: {raw_bytes}, br: {br}, gzip: {gzip} }},",
+            "    EmbeddedAsset {{ path: {rel:?}, sha256: {sha256:?}, len: {}, bytes: {bytes} }},",
             raw.len()
         )
         .unwrap();
@@ -169,13 +158,6 @@ fn write_brotli(raw: &[u8], path: &Path) {
     let mut writer = brotli::CompressorWriter::new(file, 64 * 1024, 11, 22);
     writer.write_all(raw).unwrap();
     writer.flush().unwrap();
-}
-
-fn write_gzip(raw: &[u8], path: &Path) {
-    let file = fs::File::create(path).unwrap();
-    let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::best());
-    encoder.write_all(raw).unwrap();
-    encoder.finish().unwrap();
 }
 
 fn floway_commit(floway_dir: &Path) -> Option<String> {

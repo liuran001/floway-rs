@@ -4,11 +4,11 @@ use std::cmp::Ordering;
 use std::sync::LazyLock;
 
 use floway_json::string::compare_code_units;
-use icu_collator::CollatorPreferences;
 use icu_collator::preferences::CollationNumericOrdering;
-use icu_collator::{Collator, CollatorBorrowed};
+use icu_collator::{CollatorBorrowed, CollatorPreferences};
 
 use crate::ascii_collation::AsciiCollation;
+use crate::root_collation;
 
 /// `KEY_SOURCES`: whether a create or rotate makes a fresh key or takes the one
 /// in `custom_key`. Not stored.
@@ -21,12 +21,12 @@ pub const CUSTOM_API_KEY_MAX_LENGTH: usize = 4096;
 static API_KEY_NAME_COLLATOR: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {
     let mut prefs = CollatorPreferences::from(&icu_locale::locale!("en"));
     prefs.numeric_ordering = Some(CollationNumericOrdering::True);
-    Collator::try_new(prefs, Default::default()).expect("compiled collation data for `en`")
+    root_collation::collator(prefs)
 });
 
 static LOCALE_COLLATOR: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {
     let prefs = CollatorPreferences::from(&icu_locale::locale!("en"));
-    Collator::try_new(prefs, Default::default()).expect("compiled collation data for `en`")
+    root_collation::collator(prefs)
 });
 
 static ASCII: LazyLock<AsciiCollation> = LazyLock::new(|| AsciiCollation::of(&LOCALE_COLLATOR));

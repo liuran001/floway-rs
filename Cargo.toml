@@ -77,6 +77,8 @@ hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "service", "tokio"] }
 icu_collator = "2.4.1"
 icu_locale = "2.4.1"
+icu_normalizer = "2.4.0"
+icu_provider = "2.4.0"
 indexmap = "2.15.0"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-fat", "tzdb-bundle-always"] }
 memchr = "2.8.4"
@@ -135,3 +137,62 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "unwind"
+
+# Compiled for size: the control plane, and what reads pictures, which measured
+# no slower that way, as nearly all of that time goes into encoding the WebP.
+[profile.release.package.av1oxide]
+opt-level = "s"
+[profile.release.package.clap_builder]
+opt-level = "s"
+[profile.release.package.fontconfig-parser]
+opt-level = "s"
+[profile.release.package.fontdb]
+opt-level = "s"
+[profile.release.package.harfrust]
+opt-level = "s"
+[profile.release.package.image]
+opt-level = "s"
+[profile.release.package.moxcms]
+opt-level = "s"
+[profile.release.package.read-fonts]
+opt-level = "s"
+[profile.release.package.resvg]
+opt-level = "s"
+[profile.release.package.roxmltree]
+opt-level = "s"
+[profile.release.package.skrifa]
+opt-level = "s"
+[profile.release.package.svgtypes]
+opt-level = "s"
+[profile.release.package.tiff]
+opt-level = "s"
+[profile.release.package.usvg]
+opt-level = "s"
+[profile.release.package.floway-gateway-agent-setup]
+opt-level = "s"
+[profile.release.package.floway-gateway-control-plane]
+opt-level = "s"
+[profile.release.package.floway-gateway-scheduled]
+opt-level = "s"
+[profile.release.package.floway-upstream-azure-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-chatgpt-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-cloudflare-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-copilot-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-custom-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-kimi-code-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-ollama-control-plane]
+opt-level = "s"
+[profile.release.package.floway-upstream-vertex-control-plane]
+opt-level = "s"
+[profile.release.package.floway-schema]
+opt-level = "s"
+[profile.release.package.floway-webauthn]
+opt-level = "s"
