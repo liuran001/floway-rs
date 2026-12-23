@@ -2,7 +2,10 @@
 //! `libs/platform/src/image-processor.ts` and of the encoding in
 //! `platforms/node/src/sharp-image-processor.ts`.
 //!
-//! sharp's formats are read except for AVIF and SVG, which no provider takes.
+//! All formats of sharp are read.
+
+mod avif;
+mod svg;
 
 use std::io::Cursor;
 
@@ -43,8 +46,18 @@ pub trait ImageProcessor: Send + Sync {
     fn compress_to_webp(&self, input: Bytes, target: Option<ImageDimensions>) -> BoxFuture<'_, Result<Bytes>>;
 }
 
+/// sharp's `limitInputPixels`.
+/// <https://sharp.pixelplumbing.com/api-constructor>
+const MAX_PIXELS: u64 = 0x3FFF * 0x3FFF;
+
 /// The size of an image, from its header. `None` for what is no image.
 pub fn dimensions_from_bytes(bytes: &[u8]) -> Option<ImageDimensions> {
+    if avif::is_avif(bytes) {
+        return avif::dimensions(bytes);
+    }
+    if svg::is_measurable(bytes) {
+        return svg::dimensions(bytes);
+    }
     let size = imagesize::blob_size(bytes).ok()?;
     Some(ImageDimensions {
         width: u32::try_from(size.width).ok()?,
@@ -109,9 +122,24 @@ fn to_srgb(pixels: &mut Vec<u8>, layout: Layout, profile: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Encodes an image anew. This takes a while, so not on a thread that serves
-/// requests.
-pub fn compress_to_webp(input: &[u8], target: Option<ImageDimensions>) -> Result<Vec<u8>> {
+/// What a decoder makes of a file: RGB or RGBA of 8 bits each.
+struct Picture {
+    size: ImageDimensions,
+    pixels: Vec<u8>,
+    has_alpha: bool,
+    /// The ICC profile of its colors.
+    profile: Option<Vec<u8>>,
+}
+
+/// Reads an image. One that is drawn rather than stored is made as large as
+/// `target` right away.
+fn read(input: &[u8], target: Option<ImageDimensions>) -> Result<Picture> {
+    if avif::is_avif(input) {
+        return avif::decode(input);
+    }
+    if svg::is_svg(input) {
+        return svg::draw(input, target);
+    }
     let reader = ImageReader::new(Cursor::new(input)).with_guessed_format()?;
     if reader.format().is_none() {
         bail!("Input buffer contains unsupported image format");
@@ -119,14 +147,33 @@ pub fn compress_to_webp(input: &[u8], target: Option<ImageDimensions>) -> Result
     let mut decoder = reader.into_decoder()?;
     let profile = decoder.icc_profile()?;
     let decoded = DynamicImage::from_decoder(decoder)?;
-    let source = ImageDimensions {
-        width: decoded.width(),
-        height: decoded.height(),
-    };
     let has_alpha = decoded.color().has_alpha();
-    let (mut pixels, layout, pixel_type) = match has_alpha {
-        true => (decoded.into_rgba8().into_raw(), Layout::Rgba, PixelType::U8x4),
-        false => (decoded.into_rgb8().into_raw(), Layout::Rgb, PixelType::U8x3),
+    Ok(Picture {
+        size: ImageDimensions {
+            width: decoded.width(),
+            height: decoded.height(),
+        },
+        pixels: match has_alpha {
+            true => decoded.into_rgba8().into_raw(),
+            false => decoded.into_rgb8().into_raw(),
+        },
+        has_alpha,
+        profile,
+    })
+}
+
+/// Encodes an image anew. This takes a while, so not on a thread that serves
+/// requests.
+pub fn compress_to_webp(input: &[u8], target: Option<ImageDimensions>) -> Result<Vec<u8>> {
+    let Picture {
+        size: source,
+        mut pixels,
+        has_alpha,
+        profile,
+    } = read(input, target)?;
+    let (layout, pixel_type) = match has_alpha {
+        true => (Layout::Rgba, PixelType::U8x4),
+        false => (Layout::Rgb, PixelType::U8x3),
     };
     // A profile that cannot be read says nothing about the image.
     if let Some(profile) = profile
@@ -134,10 +181,7 @@ pub fn compress_to_webp(input: &[u8], target: Option<ImageDimensions>) -> Result
     {
         tracing::debug!("An image's color profile is ignored: {error:#}");
     }
-    let mut size = source;
-    if let Some(target) = target {
-        size = inside(source, target);
-    }
+    let size = target.map_or(source, |target| inside(source, target));
     if size != source {
         let original = Image::from_vec_u8(source.width, source.height, pixels, pixel_type)?;
         let mut resized = Image::new(size.width, size.height, pixel_type);
@@ -155,6 +199,10 @@ pub fn compress_to_webp(input: &[u8], target: Option<ImageDimensions>) -> Result
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
     use image::{ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 
     use super::*;
@@ -167,6 +215,27 @@ mod tests {
         let mut out = Cursor::new(Vec::new());
         image.into().write_to(&mut out, format).unwrap();
         out.into_inner()
+    }
+
+    #[test]
+    fn survives_drawings_made_to_break_it() {
+        let nested = |depth: usize, part: &str| {
+            let (open, close) = (part.repeat(depth), "</g>".repeat(depth));
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\">{open}<path d=\"M0 0h9v9\"/>{close}</svg>"
+            )
+        };
+        let group = "<g opacity=\".9\" transform=\"rotate(1)\">";
+        assert!(compress_to_webp(nested(250, group).as_bytes(), None).is_ok());
+        for depth in [300, 1000, 100_000] {
+            assert!(compress_to_webp(nested(depth, group).as_bytes(), None).is_err());
+        }
+        let mut bomb = GzEncoder::new(Vec::new(), Compression::fast());
+        for _ in 0..80 {
+            bomb.write_all(&vec![b' '; 1 << 20]).unwrap();
+        }
+        let refused = compress_to_webp(&bomb.finish().unwrap(), None).unwrap_err();
+        assert_eq!(refused.to_string(), "The compressed SVG is too large");
     }
 
     #[test]

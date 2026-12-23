@@ -7,14 +7,22 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+av1oxide = "0.6.2"
 bytes.workspace = true
+flate2.workspace = true
 fast_image_resize = "6.2.0"
 futures-util.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "tiff", "webp"] }
 imagesize = "0.15.0"
 moxcms = "0.8"
+resvg = { version = "0.51.0", default-features = false, features = ["raster-images", "svgz", "system-fonts", "text"] }
 tracing.workspace = true
 webp = { version = "0.3.1", default-features = false }
+
+[dev-dependencies]
+floway-json.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
