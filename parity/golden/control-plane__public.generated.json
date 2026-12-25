@@ -1,6 +1,6 @@
 {
  "scenario": "control-plane/public",
- "flowayCommit": "39dc6a253af2fcdb5e74035a0512ade25dbea1d5",
+ "flowayCommit": "201b4706175b834a9bae1ce149afa21bef0ec49b",
  "mockPort": 18799,
  "seed": {
   "rows": {
@@ -13,8 +13,8 @@
      "scope_key": "upstreams",
      "sort_order": 0,
      "values_json": "{\"Model.Use\":true}",
-     "created_at": "2026-12-23T20:30:57.596Z",
-     "updated_at": "2026-12-23T20:30:57.596Z"
+     "created_at": "2026-12-25T14:47:45.353Z",
+     "updated_at": "2026-12-25T14:47:45.353Z"
     }
    ],
    "cleanup_backfills": [
@@ -47,7 +47,7 @@
      "backend": "disabled",
      "tavily_api_key": "",
      "microsoft_web_iq_api_key": "",
-     "updated_at": "2026-12-23T20:30:57.619Z",
+     "updated_at": "2026-12-25T14:47:45.380Z",
      "jina_api_key": "",
      "passthrough_openai_search": 0,
      "alpha_search_upstream_id": "",
@@ -58,7 +58,7 @@
     {
      "id": 1,
      "site_name": null,
-     "updated_at": "2026-12-23T20:30:57.989Z",
+     "updated_at": "2026-12-25T14:47:45.842Z",
      "request_log_enabled": 1,
      "request_log_retention_days": null,
      "request_log_record_ip": 1,
@@ -79,7 +79,7 @@
      "username": "admin",
      "password_hash": null,
      "is_admin": 1,
-     "created_at": "2026-12-23T20:30:57.596Z",
+     "created_at": "2026-12-25T14:47:45.353Z",
      "deleted_at": null,
      "password_change_required": 0,
      "enabled": 1
