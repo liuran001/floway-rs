@@ -47,6 +47,9 @@ pub struct CatalogUpstreamMeta {
 pub struct ModelContribution {
     pub upstream: Arc<CatalogUpstreamMeta>,
     pub model: Arc<UpstreamModel>,
+    /// The model as the upstream itself has it, without a prefix. Usage and
+    /// performance are recorded under its id.
+    pub own: Arc<UpstreamModel>,
 }
 
 pub(crate) struct CatalogEntry {

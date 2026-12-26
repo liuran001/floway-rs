@@ -13,7 +13,8 @@ use rusqlite::params;
 use crate::ctx::Ctx;
 use crate::monitoring::histogram::{TPOT_UPPER_EDGES_US, TTFT_UPPER_EDGES_MS, bucket_for_value};
 use crate::monitoring::{
-    PerformanceOverviewQuery, PerformanceSliceQuery, query_performance_overview, query_performance_slices,
+    ModelReadings, ModelReadingsQuery, PerformanceOverviewQuery, PerformanceSliceQuery, query_model_readings,
+    query_performance_overview, query_performance_slices,
 };
 use crate::row::{Columns, Row};
 
@@ -185,6 +186,10 @@ impl Performance<'_> {
 
     pub fn query_slices(&self, query: &PerformanceSliceQuery) -> anyhow::Result<Vec<PerformanceQuerySlice>> {
         query_performance_slices(&self.0, query)
+    }
+
+    pub fn query_model_readings(&self, query: &ModelReadingsQuery<'_>) -> anyhow::Result<Vec<ModelReadings>> {
+        query_model_readings(&self.0, query)
     }
 
     pub fn list_all(&self) -> anyhow::Result<Vec<PerformanceMetricsRecord>> {

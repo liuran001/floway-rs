@@ -1,3 +1,47 @@
+diff --git a/web/app/__tests__/components/sidebar/nav_test.tsx b/web/app/__tests__/components/sidebar/nav_test.tsx
+index 71cc620..c41fd2c 100644
+--- a/web/app/__tests__/components/sidebar/nav_test.tsx
++++ b/web/app/__tests__/components/sidebar/nav_test.tsx
+@@ -1,4 +1,5 @@
+ import { fireEvent, screen, waitFor } from '@testing-library/react';
++import { useState } from 'react';
+ import { createMemoryRouter, RouterProvider } from 'react-router';
+ import { expect, test, vi } from 'vitest';
+ 
+@@ -65,6 +66,33 @@ test('supports desktop collapse toggle with icon-only mode and hover tooltips',
+   });
+ });
+ 
++test('keeps the same links through a collapse, so that their labels fade instead of being drawn anew', () => {
++  const CollapsibleSidebar = () => {
++    const [collapsed, setCollapsed] = useState(false);
++    return (
++      <Sidebar
++        collapsed={collapsed}
++        onToggleCollapse={() => setCollapsed(value => !value)}
++        user={{
++          id: 2,
++          username: 'operator',
++          isAdmin: false,
++          canViewPermissions: false,
++          canViewUpstreams: true,
++          preferences: { ...defaultUserPreferences },
++        }}
++      />
++    );
++  };
++  renderInApp(<RouterProvider router={createMemoryRouter([{ path: '/', Component: CollapsibleSidebar }])} />);
++
++  const link = screen.getByRole('link', { name: 'Upstreams' });
++  fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
++  expect(screen.getByRole('link', { name: 'Upstreams' })).toBe(link);
++  fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
++  expect(screen.getByRole('link', { name: 'Upstreams' })).toBe(link);
++});
++
+ test('brand title links back to overview and closes mobile drawer when clicked', () => {
+   const onNavigate = vi.fn();
+   const router = createMemoryRouter([
 diff --git a/web/app/src/api/invitation-codes.ts b/web/app/src/api/invitation-codes.ts
 new file mode 100644
 index 0000000..cfef0c2
@@ -151,6 +195,50 @@ index 0000000..cfef0c2
 +  if (code === 'username_taken') return { field: 'username', message };
 +  return { field: code.startsWith('invitation_code_') ? 'invitationCode' : null, message };
 +};
+diff --git a/web/app/src/api/model-availability.ts b/web/app/src/api/model-availability.ts
+new file mode 100644
+index 0000000..ff4154f
+--- /dev/null
++++ b/web/app/src/api/model-availability.ts
+@@ -0,0 +1,38 @@
++import { abortOptions, authFetch, callApi, type ApiResult } from './client';
++
++export const availabilityRanges = ['24h', '7d', '30d'] as const;
++export type AvailabilityRange = typeof availabilityRanges[number];
++
++export interface AvailabilityReading {
++  requests: number;
++  errors: number;
++  ttftMsP50: number | null;
++  tpotUsP50: number | null;
++}
++
++/** Requests and those of them that failed. */
++export type AvailabilitySlot = readonly [requests: number, errors: number];
++
++export interface ModelAvailability extends AvailabilityReading {
++  id: string;
++  slots: AvailabilitySlot[];
++  /** Those with requests that the user may see. */
++  upstreams: (AvailabilityReading & { id: string })[];
++}
++
++/**
++ * How the models the user may use have answered everyone, at the upstreams the
++ * user may use them from. A model nobody asked is not there.
++ */
++export interface AvailabilityOverview {
++  /** `YYYY-MM-DDTHH`, UTC. */
++  start: string;
++  end: string;
++  slotHours: number;
++  total: AvailabilityReading & { slots: AvailabilitySlot[] };
++  models: ModelAvailability[];
++}
++
++// This server's own, so the typed client does not know it.
++export const getModelAvailability = (range: AvailabilityRange, signal?: AbortSignal): Promise<ApiResult<AvailabilityOverview>> =>
++  callApi(() => authFetch(`/api/models/availability?range=${range}`, { ...abortOptions(signal).init }) as Promise<Response & { status: 200; json(): Promise<AvailabilityOverview> }>);
 diff --git a/web/app/src/api/types.ts b/web/app/src/api/types.ts
 index 1e59c40..828bf37 100644
 --- a/web/app/src/api/types.ts
@@ -1347,6 +1435,457 @@ index 3100942..d0d8bfb 100644
  
        {serverError && (
          <OutcomeMessageBar className="mt-[18px]" onDismiss={() => setServerError(null)}>
+diff --git a/web/app/src/components/model-directory/availability-bar.tsx b/web/app/src/components/model-directory/availability-bar.tsx
+new file mode 100644
+index 0000000..d37e8fe
+--- /dev/null
++++ b/web/app/src/components/model-directory/availability-bar.tsx
+@@ -0,0 +1,46 @@
++import { useTranslation } from '../../i18n/translation';
++import { availabilityTone, formatAvailability, type SlotView } from './availability';
++import { useLocale } from '@floway-dev/web-i18n';
++import { formatCount, numericDateTime } from '@floway-dev/web-lib';
++import type { BadgeTone } from '@floway-dev/web-ui';
++import { Tooltip } from '@floway-dev/web-winui';
++
++const FILLS: Record<BadgeTone, string> = {
++  accent: 'var(--winui-system-fill-attention)',
++  danger: 'var(--winui-system-fill-critical)',
++  neutral: 'var(--winui-control-strong-stroke-disabled)',
++  success: 'var(--winui-system-fill-success)',
++  warning: 'var(--winui-system-fill-caution)',
++};
++
++/**
++ * One tick for each slot of the range, oldest first. `detailed` tells of each
++ * tick under the pointer, which a page full of these bars is better off without.
++ */
++export function AvailabilityBar({ detailed = false, label, slots }: {
++  detailed?: boolean;
++  label: string;
++  slots: readonly SlotView[];
++}) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  return (
++    <div aria-label={label} className={`flex items-stretch gap-0.5 min-w-0 ${detailed ? 'h-8' : 'h-5'}`} role="img">
++      {slots.map(slot => {
++        const tick = (
++          <span
++            className="flex-1 min-w-0 rounded-sm"
++            key={slot.start.getTime()}
++            style={{ backgroundColor: FILLS[availabilityTone(slot.percent)] }}
++          />
++        );
++        if (!detailed) return tick;
++        const time = `${numericDateTime(slot.start)} – ${numericDateTime(slot.end)}`;
++        const reading = slot.percent === null
++          ? t('models.directory.noRequests')
++          : `${formatAvailability(slot.percent, locale)} · ${t('models.directory.requests', { count: formatCount(slot.requests, locale) })}`;
++        return <Tooltip content={{ children: `${time}\n${reading}`, className: 'whitespace-pre-line' }} key={slot.start.getTime()} relationship="description">{tick}</Tooltip>;
++      })}
++    </div>
++  );
++}
+diff --git a/web/app/src/components/model-directory/availability.ts b/web/app/src/components/model-directory/availability.ts
+new file mode 100644
+index 0000000..7ac172d
+--- /dev/null
++++ b/web/app/src/components/model-directory/availability.ts
+@@ -0,0 +1,42 @@
++import type { AvailabilityReading, AvailabilitySlot } from '../../api/model-availability';
++import type { BadgeTone } from '@floway-dev/web-ui';
++
++const HOUR_MS = 60 * 60_000;
++
++/**
++ * The share of requests that did not fail, in percent, or null without any.
++ * Rounded down, so that only a model without failures reads 100%.
++ */
++export const availabilityPercent = (requests: number, errors: number): number | null =>
++  requests === 0 ? null : Math.floor((requests - errors) * 10_000 / requests) / 100;
++
++export const formatAvailability = (percent: number, locale: string): string =>
++  `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(percent)}%`;
++
++/** Where the colours change is this dashboard's own choice. */
++export const availabilityTone = (percent: number | null): BadgeTone => {
++  if (percent === null) return 'neutral';
++  if (percent >= 99) return 'success';
++  return percent >= 95 ? 'warning' : 'danger';
++};
++
++export const readingPercent = (reading: Pick<AvailabilityReading, 'requests' | 'errors'> | undefined): number | null =>
++  reading === undefined ? null : availabilityPercent(reading.requests, reading.errors);
++
++export interface SlotView {
++  start: Date;
++  end: Date;
++  requests: number;
++  percent: number | null;
++}
++
++/** The slots with their times; the last one ends with the hour that is under way. */
++export const slotViews = (slots: readonly AvailabilitySlot[], start: string, slotHours: number): SlotView[] => {
++  const first = Date.parse(`${start}:00:00Z`);
++  return slots.map(([requests, errors], index) => ({
++    start: new Date(first + index * slotHours * HOUR_MS),
++    end: new Date(first + (index + 1) * slotHours * HOUR_MS),
++    requests,
++    percent: availabilityPercent(requests, errors),
++  }));
++};
+diff --git a/web/app/src/components/model-directory/card.tsx b/web/app/src/components/model-directory/card.tsx
+new file mode 100644
+index 0000000..fe05625
+--- /dev/null
++++ b/web/app/src/components/model-directory/card.tsx
+@@ -0,0 +1,102 @@
++import { memo } from 'react';
++
++import { useTranslation } from '../../i18n/translation';
++import type { CatalogIndex } from '../models/catalog-index';
++import { ModelInfoBadges } from '../models/info-badges';
++import { formatUsdCost } from '../requests/request-logs-stats';
++import { pricingEntryDraftsFor, baseEntryOf, pricingFieldRate, PRICING_FIELDS_BY_KIND } from '../upstream-editor/pricing-model';
++import { availabilityTone, formatAvailability, readingPercent, slotViews } from './availability';
++import { AvailabilityBar } from './availability-bar';
++import type { DirectoryEntry } from './listing';
++import { useLocale } from '@floway-dev/web-i18n';
++import { formatCompactCount, formatDuration, formatTokenRateFromTpot, NO_READING } from '@floway-dev/web-lib';
++import { copyOutcomeIcon, Panel, RowTitleButton, StatusBadge, TooltipIconButton, TruncationTooltip, useCopyLabel, useCopyToClipboard } from '@floway-dev/web-ui';
++import { Text } from '@floway-dev/web-winui';
++
++function BasePrices({ model, pricing }: Pick<DirectoryEntry, 'model' | 'pricing'>) {
++  const { t } = useTranslation();
++  if (pricing === 'varies') return <Text className="text-fui-fg3" size={200}>{t('models.directory.priceVaries')}</Text>;
++  const base = baseEntryOf(pricingEntryDraftsFor(pricing));
++  const prices = base === undefined ? [] : PRICING_FIELDS_BY_KIND[model.kind]
++    // The prices of the cache are for the details.
++    .filter(field => !field.metric.startsWith('input_cache'))
++    .flatMap(field => {
++      const rate = pricingFieldRate(base, field);
++      return rate === undefined ? [] : [{ field, rate }];
++    });
++  return (
++    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
++      {prices.length === 0
++        ? <Text className="text-fui-fg3" size={200}>{t('models.directory.noPrice')}</Text>
++        : prices.map(({ field, rate }) => (
++            <Text className="text-fui-fg2" key={field.metric} size={200}>
++              {t(`models.editor.pricingMetrics.${field.metric}`)}{' '}
++              <strong className="tabular-nums">{formatUsdCost(rate)}</strong>
++              {` / ${t(`models.editor.pricingUnits.${field.displayUnitKey}`)}`}
++            </Text>
++          ))}
++    </div>
++  );
++}
++
++/** One model of the directory. `range` is what its readings were taken over. */
++export const ModelCard = memo(function ModelCard({ catalog, entry, onOpen, range }: {
++  catalog: CatalogIndex;
++  entry: DirectoryEntry;
++  onOpen: (modelId: string) => void;
++  range: { start: string; slotHours: number } | null;
++}) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const { copy, outcomeFor } = useCopyToClipboard();
++  const copyLabel = useCopyLabel();
++  const { availability, model } = entry;
++  const percent = readingPercent(availability);
++  const facts = availability === undefined ? [] : [
++    [t('models.directory.ttft'), availability.ttftMsP50 === null ? NO_READING : formatDuration(Math.round(availability.ttftMsP50), locale)],
++    [t('models.directory.speed'), formatTokenRateFromTpot(availability.tpotUsP50)],
++    [t('models.directory.requestCount'), formatCompactCount(availability.requests, locale)],
++  ];
++
++  return (
++    // Off the screen it takes no part in layout; the size stands in until it was there once.
++    <Panel aria-label={model.display_name} className="!flex !flex-col !gap-3 min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_260px]" role="listitem">
++      <div className="flex items-start justify-between gap-2 min-w-0">
++        <div className="grid gap-0.5 min-w-0">
++          <RowTitleButton onClick={() => onOpen(model.id)}>{model.display_name}</RowTitleButton>
++          <div className="flex items-center gap-1 min-w-0">
++            <TruncationTooltip content={model.id} relationship="label">
++              {measureRef => <Text block className="font-mono text-fui-fg2 min-w-0" ref={measureRef} size={200} truncate wrap={false}>{model.id}</Text>}
++            </TruncationTooltip>
++            <TooltipIconButton
++              icon={copyOutcomeIcon(outcomeFor())}
++              label={copyLabel(outcomeFor(), t('models.editor.copy'))}
++              onClick={() => copy(model.id)}
++            />
++          </div>
++        </div>
++        <span className="flex-none">
++          <StatusBadge tone={availabilityTone(percent)}>{percent === null ? t('models.directory.noReading') : formatAvailability(percent, locale)}</StatusBadge>
++        </span>
++      </div>
++      <ModelInfoBadges cap={null} catalog={catalog} model={model} />
++      <BasePrices model={model} pricing={entry.pricing} />
++      {availability !== undefined && range !== null && percent !== null && (
++        <div className="grid gap-2 mt-auto min-w-0">
++          <AvailabilityBar
++            label={t('models.directory.barLabel', { value: formatAvailability(percent, locale) })}
++            slots={slotViews(availability.slots, range.start, range.slotHours)}
++          />
++          <dl className="grid grid-cols-3 gap-2 m-0 min-w-0">
++            {facts.map(([label, value]) => (
++              <div className="grid min-w-0" key={label}>
++                <dt><Text block className="text-fui-fg3" size={100} truncate wrap={false}>{label}</Text></dt>
++                <dd className="m-0"><Text block className="tabular-nums" size={200} truncate wrap={false}>{value}</Text></dd>
++              </div>
++            ))}
++          </dl>
++        </div>
++      )}
++    </Panel>
++  );
++});
+diff --git a/web/app/src/components/model-directory/details-dialog.tsx b/web/app/src/components/model-directory/details-dialog.tsx
+new file mode 100644
+index 0000000..0ece5ce
+--- /dev/null
++++ b/web/app/src/components/model-directory/details-dialog.tsx
+@@ -0,0 +1,149 @@
++import type { ReactNode } from 'react';
++
++import { useTranslation } from '../../i18n/translation';
++import type { CatalogIndex } from '../models/catalog-index';
++import { ModelInfoBadges } from '../models/info-badges';
++import { formatUsdCost } from '../requests/request-logs-stats';
++import { endpointOptionsFor } from '../upstream-editor/endpoints';
++import { pricingEntryCoordinateLabel, pricingEntryDraftsFor, pricingFieldLabel, pricingFieldRate, visiblePricingFields } from '../upstream-editor/pricing-model';
++import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
++import { availabilityTone, formatAvailability, readingPercent, slotViews } from './availability';
++import { AvailabilityBar } from './availability-bar';
++import type { DirectoryEntry } from './listing';
++import { GENERATION_ENDPOINT_KEYS } from '@floway-dev/upstream-shared';
++import { useLocale } from '@floway-dev/web-i18n';
++import { formatCount, formatDuration, formatTokenRateFromTpot, NO_READING } from '@floway-dev/web-lib';
++import { Chip, DialogShell, EmptyStateLine, SECTION_STACK_CLASS, SectionHeader, StatusBadge, TableColumns } from '@floway-dev/web-ui';
++import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
++import {
++  Button,
++  DialogActions,
++  DialogTitle,
++  Table,
++  TableBody,
++  TableCell,
++  TableHeader,
++  TableHeaderCell,
++  TableRow,
++  Text,
++} from '@floway-dev/web-winui';
++
++function Section({ children, title }: { children: ReactNode; title: string }) {
++  return <section className={SECTION_STACK_CLASS}><SectionHeader level={3} title={title} />{children}</section>;
++}
++
++function Availability({ entry, range }: { entry: DirectoryEntry; range: { start: string; slotHours: number } | null }) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const { availability, upstreams } = entry;
++  const percent = readingPercent(availability);
++  if (availability === undefined || range === null || percent === null) return <EmptyStateLine>{t('models.directory.noRequests')}</EmptyStateLine>;
++  const named = availability.upstreams.flatMap(reading => {
++    const upstream = upstreams.find(({ id }) => id === reading.id);
++    return upstream === undefined ? [] : [{ reading, upstream }];
++  });
++  const rows = [
++    { key: '', name: <Text weight="semibold">{t('models.directory.allUsable')}</Text>, reading: availability },
++    ...named.map(({ reading, upstream }) => ({ key: reading.id, name: <UpstreamBadge label={upstream.name} upstream={upstream} />, reading })),
++  ];
++  return <>
++    <AvailabilityBar
++      detailed
++      label={t('models.directory.barLabel', { value: formatAvailability(percent, locale) })}
++      slots={slotViews(availability.slots, range.start, range.slotHours)}
++    />
++    <ScrollArea axes="horizontal" className="min-w-0">
++      <Table aria-label={t('models.directory.availability')} className="min-w-[580px]">
++        <TableColumns widths={[null, '96px', '88px', '136px', '112px']} />
++        <TableHeader><TableRow>
++          <TableHeaderCell>{t('models.directory.upstream')}</TableHeaderCell>
++          <TableHeaderCell>{t('models.directory.availability')}</TableHeaderCell>
++          <TableHeaderCell>{t('models.directory.requestCount')}</TableHeaderCell>
++          <TableHeaderCell>{t('models.directory.ttft')}</TableHeaderCell>
++          <TableHeaderCell>{t('models.directory.speed')}</TableHeaderCell>
++        </TableRow></TableHeader>
++        <TableBody>{rows.map(({ key, name, reading }) => {
++          const share = readingPercent(reading);
++          return <TableRow key={key}>
++            <TableCell>{name}</TableCell>
++            <TableCell>{share === null ? NO_READING : <StatusBadge tone={availabilityTone(share)}>{formatAvailability(share, locale)}</StatusBadge>}</TableCell>
++            <TableCell className="tabular-nums">{formatCount(reading.requests, locale)}</TableCell>
++            <TableCell className="tabular-nums">{reading.ttftMsP50 === null ? NO_READING : formatDuration(Math.round(reading.ttftMsP50), locale)}</TableCell>
++            <TableCell className="tabular-nums">{formatTokenRateFromTpot(reading.tpotUsP50)}</TableCell>
++          </TableRow>;
++        })}</TableBody>
++      </Table>
++    </ScrollArea>
++  </>;
++}
++
++function Pricing({ model, pricing }: Pick<DirectoryEntry, 'model' | 'pricing'>) {
++  const { t } = useTranslation();
++  if (pricing === 'varies') return <EmptyStateLine>{t('models.directory.priceVaries')}</EmptyStateLine>;
++  const entries = pricingEntryDraftsFor(pricing);
++  if (entries.length === 0) return <EmptyStateLine>{t('models.directory.noPrice')}</EmptyStateLine>;
++  // Only what some entry states: nothing asks to be filled in here.
++  const fields = visiblePricingFields(entries, model.kind, { hasImageEndpoint: false, supportsImageOutput: false })
++    .filter(({ metric }) => entries.some(entry => entry.rates[metric] !== undefined));
++  return <ScrollArea axes="horizontal" className="min-w-0">
++    <Table aria-label={t('models.editor.pricing')} style={{ minWidth: `${160 + fields.length * 104}px` }}>
++      <TableHeader><TableRow>
++        <TableHeaderCell>{t('models.editor.pricingConditions')}</TableHeaderCell>
++        {fields.map(field => <TableHeaderCell key={field.metric}>{pricingFieldLabel(t(`models.editor.pricingMetrics.${field.metric}`), t(`models.editor.pricingUnits.${field.displayUnitKey}`))}</TableHeaderCell>)}
++      </TableRow></TableHeader>
++      <TableBody>{entries.map(entry => <TableRow key={entry.id}>
++        <TableCell>{pricingEntryCoordinateLabel(entry, (operator, value) => t('models.editor.pricingThreshold', { operator: operator === 'gt' ? '>' : '≥', value })) ?? t('models.editor.pricingBase')}</TableCell>
++        {fields.map(field => <TableCell className="tabular-nums" key={field.metric}>{formatUsdCost(pricingFieldRate(entry, field) ?? null)}</TableCell>)}
++      </TableRow>)}</TableBody>
++    </Table>
++  </ScrollArea>;
++}
++
++function Capabilities({ model }: Pick<DirectoryEntry, 'model'>) {
++  const { t } = useTranslation();
++  const { modalities, reasoning } = model.generation ?? {};
++  const groups = [
++    { label: t('models.editor.inputModalities'), values: modalities?.input.map(modality => t(`models.directory.modalities.${modality}`)) ?? [] },
++    { label: t('models.editor.outputModalities'), values: modalities?.output.map(modality => t(`models.directory.modalities.${modality}`)) ?? [] },
++    { label: t('models.editor.effortLevels'), values: reasoning?.effort?.supported ?? [] },
++    { label: t('models.editor.endpoints'), values: endpointOptionsFor(GENERATION_ENDPOINT_KEYS.filter(key => key in model.endpoints)).map(({ label }) => label) },
++  ].filter(({ values }) => values.length > 0);
++  return <dl className="grid gap-3 m-0">
++    {groups.map(({ label, values }) => <div className="grid gap-1.5 min-w-0" key={label}>
++      <dt><Text className="text-fui-fg3" size={200}>{label}</Text></dt>
++      <dd className="flex flex-wrap gap-1.5 m-0 min-w-0">{values.map(value => <Chip key={value}>{value}</Chip>)}</dd>
++    </div>)}
++  </dl>;
++}
++
++export function ModelDetailsDialog({ catalog, entry, onOpenChange, open, range }: {
++  catalog: CatalogIndex;
++  entry: DirectoryEntry;
++  onOpenChange: (open: boolean) => void;
++  open: boolean;
++  range: { start: string; slotHours: number } | null;
++}) {
++  const { t } = useTranslation();
++  const { model } = entry;
++  return <DialogShell
++    actions={<DialogActions><Button onClick={() => onOpenChange(false)}>{t('models.directory.close')}</Button></DialogActions>}
++    onOpenChange={(_, data) => { if (!data.open) onOpenChange(false); }}
++    open={open}
++    title={<DialogTitle>{model.display_name}</DialogTitle>}
++    width="editor"
++  >
++    <div className="grid gap-2 min-w-0">
++      <div className="flex flex-wrap items-center gap-2 min-w-0">
++        <Text className="font-mono break-all" size={200}>{model.id}</Text>
++        <Chip>{t(`models.editor.kindValue.${model.kind}`)}</Chip>
++      </div>
++      <ModelInfoBadges cap={null} catalog={catalog} model={model} />
++    </div>
++    <Section title={t('models.directory.availability')}>
++      <Text className="text-fui-fg2" size={200}>{t('models.directory.scopeHint')}</Text>
++      <Availability entry={entry} range={range} />
++    </Section>
++    <Section title={t('models.editor.pricing')}><Pricing model={model} pricing={entry.pricing} /></Section>
++    <Section title={t('models.directory.capabilities')}><Capabilities model={model} /></Section>
++  </DialogShell>;
++}
+diff --git a/web/app/src/components/model-directory/listing.ts b/web/app/src/components/model-directory/listing.ts
+new file mode 100644
+index 0000000..4cd890c
+--- /dev/null
++++ b/web/app/src/components/model-directory/listing.ts
+@@ -0,0 +1,82 @@
++import type { AvailabilityOverview, ModelAvailability } from '../../api/model-availability';
++import type { ControlPlaneModel } from '../../api/types';
++import { effectiveUpstreams } from '../models/badges';
++import type { CatalogIndex } from '../models/catalog-index';
++import { reachableTargets } from '../models/reachability';
++import { readingPercent } from './availability';
++import { decimalStringToNumber } from '@floway-dev/pricing';
++import type { ModelKind } from '@floway-dev/upstream-shared';
++
++export const directorySorts = ['default', 'popular', 'availability', 'ttft', 'price'] as const;
++export type DirectorySort = typeof directorySorts[number];
++
++export interface DirectoryEntry {
++  model: ControlPlaneModel;
++  upstreams: readonly ControlPlaneModel['upstreams'][number][];
++  /** An alias costs what its target does; `varies` where it has several. */
++  pricing: ControlPlaneModel['pricing'] | 'varies';
++  /** Absent for a model nobody asked, or when nothing is known. */
++  availability: ModelAvailability | undefined;
++}
++
++export interface DirectoryFilter {
++  query: string;
++  kind: ModelKind | null;
++  upstreamId: string | null;
++}
++
++const pricingOf = (model: ControlPlaneModel, catalog: CatalogIndex): DirectoryEntry['pricing'] => {
++  if (model.aliasedFrom === undefined || model.pricing !== undefined) return model.pricing;
++  const targets = reachableTargets(model, catalog, null);
++  return targets.length > 1 ? 'varies' : targets[0]?.pricing;
++};
++
++export const directoryEntries = (
++  models: readonly ControlPlaneModel[],
++  catalog: CatalogIndex,
++  availability: AvailabilityOverview | null,
++): DirectoryEntry[] => {
++  const readings = new Map(availability?.models.map(model => [model.id, model]));
++  return models.map(model => ({
++    model,
++    upstreams: effectiveUpstreams(model, catalog, null),
++    pricing: pricingOf(model, catalog),
++    availability: readings.get(model.id),
++  }));
++};
++
++export const filterEntries = (entries: readonly DirectoryEntry[], { kind, query, upstreamId }: DirectoryFilter): DirectoryEntry[] => {
++  const needle = query.trim().toLocaleLowerCase();
++  return entries.filter(({ model, upstreams }) =>
++    (kind === null || model.kind === kind)
++    && (upstreamId === null || upstreams.some(upstream => upstream.id === upstreamId))
++    && (needle === '' || model.id.toLocaleLowerCase().includes(needle) || model.display_name.toLocaleLowerCase().includes(needle)));
++};
++
++/** USD per token at the base price. */
++const inputPrice = ({ pricing }: DirectoryEntry): number | null => {
++  if (pricing === undefined || pricing === 'varies') return null;
++  const base = pricing.entries.find(entry => Object.keys(entry.selector ?? {}).length === 0);
++  const price = base?.rates.input_tokens;
++  return price === undefined ? null : decimalStringToNumber(price);
++};
++
++// Whatever has no value goes last, in either direction.
++const SORT_VALUES: Record<Exclude<DirectorySort, 'default'>, (entry: DirectoryEntry) => number | null> = {
++  popular: ({ availability }) => availability === undefined ? null : -availability.requests,
++  availability: ({ availability }) => {
++    const percent = readingPercent(availability);
++    return percent === null ? null : -percent;
++  },
++  ttft: ({ availability }) => availability?.ttftMsP50 ?? null,
++  price: inputPrice,
++};
++
++export const sortEntries = (entries: readonly DirectoryEntry[], sort: DirectorySort): DirectoryEntry[] => {
++  if (sort === 'default') return [...entries];
++  const valueOf = SORT_VALUES[sort];
++  return entries
++    .map(entry => ({ entry, value: valueOf(entry) ?? Infinity }))
++    .sort((left, right) => left.value === right.value ? 0 : left.value - right.value)
++    .map(({ entry }) => entry);
++};
 diff --git a/web/app/src/components/models/reachability.ts b/web/app/src/components/models/reachability.ts
 index 0d8559f..7dc474d 100644
 --- a/web/app/src/components/models/reachability.ts
@@ -1524,11 +2063,137 @@ index 0000000..728e44a
 +    </>
 +  );
 +}
+diff --git a/web/app/src/components/sidebar/nav.tsx b/web/app/src/components/sidebar/nav.tsx
+index cdaf341..c3411c2 100644
+--- a/web/app/src/components/sidebar/nav.tsx
++++ b/web/app/src/components/sidebar/nav.tsx
+@@ -5,8 +5,8 @@ import {
+   PanelLeftExpandRegular,
+   ShareIos20Color,
+ } from '@fluentui/react-icons';
+-import { useId, useRef } from 'react';
+-import type { MouseEventHandler } from 'react';
++import { useId, useRef, useState } from 'react';
++import type { MouseEventHandler, ReactElement } from 'react';
+ import { useLinkClickHandler, useLocation, useNavigation } from 'react-router';
+ 
+ import type { AuthUser } from '../../api/auth';
+@@ -53,22 +53,19 @@ const useStyles = makeStyles({
+     paddingTop: '8px',
+     whiteSpace: 'nowrap',
+   },
+-  // Compact pane keeps the 20px glyph at left: 12px inside the 44px rail slot
+-  // (12 + 20 + 12 = 44), so icons stay anchored with zero horizontal jump
+-  // while the sidebar width transitions.
+-  itemCollapsed: {
+-    gap: 0,
+-    paddingLeft: '12px',
+-    paddingRight: '12px',
+-  },
++  // The label keeps the width it has in the open pane and is cut off by its
++  // item, so it only fades: a width that followed the pane would lay it out in
++  // every frame and end it in an ellipsis on the way. The glyph stays 12px
++  // inside the 44px rail slot (12 + 20 + 12 = 44) without moving.
+   itemLabel: {
+     display: 'inline-block',
+-    maxWidth: '200px',
++    flexShrink: 0,
++    maxWidth: 'calc(var(--floway-sidebar-width, 320px) - 78px)',
+     opacity: 1,
+     overflow: 'hidden',
+     textOverflow: 'ellipsis',
+     transitionDuration: 'var(--winui-expand-animation-duration)',
+-    transitionProperty: 'opacity, max-width',
++    transitionProperty: 'opacity',
+     transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+     whiteSpace: 'nowrap',
+     '@media (prefers-reduced-motion: reduce)': {
+@@ -76,7 +73,6 @@ const useStyles = makeStyles({
+     },
+   },
+   itemLabelCollapsed: {
+-    maxWidth: 0,
+     opacity: 0,
+     transitionDuration: 'var(--winui-collapse-animation-duration)',
+   },
+@@ -193,7 +189,7 @@ function SidebarLink({ collapsed = false, icon, label, onNavigate, pending, to }
+   const item = (
+     <NavItem
+       as="a"
+-      className={mergeClasses(styles.item, collapsed && styles.itemCollapsed)}
++      className={styles.item}
+       data-nav-pending={pending || undefined}
+       data-nav-value={to}
+       href={to}
+@@ -209,9 +205,23 @@ function SidebarLink({ collapsed = false, icon, label, onNavigate, pending, to }
+       </span>
+     </NavItem>
+   );
+-  return collapsed
+-    ? <Tooltip content={label} positioning="after" relationship="label">{item}</Tooltip>
+-    : item;
++  return <RailTooltip collapsed={collapsed} label={label}>{item}</RailTooltip>;
++}
++
++// The tooltip wraps the item in both states and only shows in one. Put around
++// it on collapsing, it would mount every item of the pane anew, and a new
++// element has no label to fade out.
++function RailTooltip({ children, collapsed, label }: { children: ReactElement; collapsed: boolean; label: string }) {
++  const [asked, setAsked] = useState(false);
++  return <Tooltip
++    content={label}
++    onVisibleChange={(_, data) => setAsked(data.visible)}
++    positioning="after"
++    relationship="label"
++    visible={collapsed && asked}
++  >
++    {children}
++  </Tooltip>;
+ }
+ 
+ const AccountIcon = accountPage.icon;
+@@ -255,7 +265,7 @@ export function Sidebar({
+   const signOutLabel = t('auth.logout.label');
+   const signOutItem = (
+     <NavItem
+-      className={mergeClasses(styles.item, collapsed && styles.itemCollapsed)}
++      className={styles.item}
+       icon={<ShareIos20Color className={styles.signOutIcon} idPrefix={iconIdPrefix} />}
+       value="logout"
+     >
+@@ -319,7 +329,7 @@ export function Sidebar({
+         </div>
+       </NavDrawerHeader>
+       <NavDrawerBody className="!bg-transparent overflow-hidden !p-0">
+-        <ScrollArea axes="vertical" className="h-full min-h-0" contentClassName="px-[10px]" noTabIndex>
++        <ScrollArea axes="vertical" className="h-full min-h-0" contentClassName="px-[10px]" noTabIndex resizesInMotion>
+           <div className="relative" ref={bodyRef}>
+             <NavSelectionIndicator containerRef={bodyRef} inset={NAV_INDICATOR_INSET} otherListIs="below" selectedValue={selectedValue} />
+             {visibleGroups.map((group, groupIndex) => (
+@@ -374,9 +384,7 @@ export function Sidebar({
+             pending={pendingValue === accountPage.to}
+             to={accountPage.to}
+           />
+-          {collapsed
+-            ? <Tooltip content={signOutLabel} positioning="after" relationship="label">{signOutItem}</Tooltip>
+-            : signOutItem}
++          <RailTooltip collapsed={collapsed} label={signOutLabel}>{signOutItem}</RailTooltip>
+         </div>
+       </NavDrawerFooter>
+     </NavDrawer>
 diff --git a/web/app/src/components/sidebar/page-labels.ts b/web/app/src/components/sidebar/page-labels.ts
-index 4c53dde..44c806c 100644
+index 4c53dde..2d97cb6 100644
 --- a/web/app/src/components/sidebar/page-labels.ts
 +++ b/web/app/src/components/sidebar/page-labels.ts
-@@ -11,6 +11,7 @@ export const pageLabelKeys: ReadonlyMap<string, string> = new Map([
+@@ -1,6 +1,7 @@
+ export const pageLabelKeys: ReadonlyMap<string, string> = new Map([
+   ['/dashboard', 'overview.title'],
+   ['/dashboard/playground', 'playground.title'],
++  ['/dashboard/models', 'models.directory.title'],
+   ['/dashboard/providers/upstreams', 'upstreams.title'],
+   ['/dashboard/providers/search', 'search.title'],
+   ['/dashboard/providers/proxy', 'proxies.title'],
+@@ -11,6 +12,7 @@ export const pageLabelKeys: ReadonlyMap<string, string> = new Map([
    ['/dashboard/monitor/usage', 'monitoring.usage.title'],
    ['/dashboard/monitor/performance', 'monitoring.performance.title'],
    ['/dashboard/admin/users', 'directory.title'],
@@ -1537,16 +2202,17 @@ index 4c53dde..44c806c 100644
    ['/dashboard/admin/plugins', 'plugins.title'],
    ['/dashboard/admin/backup-restore', 'backupRestore.title'],
 diff --git a/web/app/src/components/sidebar/pages.ts b/web/app/src/components/sidebar/pages.ts
-index 1c557a7..06f298c 100644
+index 1c557a7..3894731 100644
 --- a/web/app/src/components/sidebar/pages.ts
 +++ b/web/app/src/components/sidebar/pages.ts
-@@ -1,5 +1,4 @@
+@@ -1,5 +1,5 @@
  import {
 -  Apps20Color,
++  BuildingStore20Color,
    Chat20Color,
    Clipboard20Color,
    Cloud20Color,
-@@ -10,6 +9,7 @@ import {
+@@ -10,6 +10,7 @@ import {
    Home20Color,
    LockShield20Color,
    People20Color,
@@ -1554,7 +2220,15 @@ index 1c557a7..06f298c 100644
    Person20Color,
    PersonKey20Color,
    SearchSparkle20Color,
-@@ -80,8 +80,8 @@ export const navGroups: NavGroup[] = [
+@@ -50,6 +51,7 @@ export const navGroups: NavGroup[] = [
+     items: [
+       { to: '/dashboard', labelKey: 'overview.title', icon: Home20Color },
+       { to: '/dashboard/playground', labelKey: 'playground.title', icon: Chat20Color },
++      { to: '/dashboard/models', labelKey: 'models.directory.title', icon: BuildingStore20Color },
+     ],
+   },
+   {
+@@ -80,8 +82,8 @@ export const navGroups: NavGroup[] = [
      labelKey: 'app.navigation.groups.admin',
      items: [
        { to: '/dashboard/admin/users', labelKey: 'directory.title', icon: People20Color, adminOnly: true },
@@ -1564,6 +2238,63 @@ index 1c557a7..06f298c 100644
        { to: '/dashboard/admin/backup-restore', labelKey: 'backupRestore.title', icon: Database20Color, adminOnly: true },
        { to: '/dashboard/admin/site-settings', labelKey: 'settings.site.title', icon: Settings20Color, adminOnly: true },
      ],
+diff --git a/web/app/src/components/sidebar/pane-slide.ts b/web/app/src/components/sidebar/pane-slide.ts
+new file mode 100644
+index 0000000..03470cb
+--- /dev/null
++++ b/web/app/src/components/sidebar/pane-slide.ts
+@@ -0,0 +1,51 @@
++import { useLayoutEffect, useRef } from 'react';
++
++import { holdLayoutReaders, prefersReducedMotion } from '@floway-dev/web-lib';
++import { COLLAPSE_ANIMATION_MS, CONTROL_FAST_OUT_SLOW_IN_EASING, EXPAND_ANIMATION_MS } from '@floway-dev/web-winui';
++
++/**
++ * Collapses and expands the sidebar the way WinUI's SplitView does it inline:
++ * the content takes its final column in the first frame and a transform carries
++ * it there. Animating the column itself lays the whole page out again in every
++ * frame, and draws every chart on it again.
++ * https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/SplitView/SplitView_themeresources.xaml#L355-L405
++ *
++ * The pane does animate its width, which cuts its labels off at the edge of the
++ * content. It is out of the page's flow, so only its own rows follow.
++ */
++export const usePaneSlide = (collapsed: boolean) => {
++  const paneRef = useRef<HTMLDivElement>(null);
++  const contentRef = useRef<HTMLDivElement>(null);
++  const shownRef = useRef<{ contentLeft: number; paneWidth: number } | null>(null);
++  const slidesRef = useRef<Animation[]>([]);
++
++  useLayoutEffect(() => {
++    const shown = shownRef.current;
++    shownRef.current = null;
++    const pane = paneRef.current;
++    const content = contentRef.current;
++    if (!shown || !pane || !content) return;
++    for (const slide of slidesRef.current) slide.cancel();
++    slidesRef.current = [];
++    if (prefersReducedMotion()) return;
++    const paneWidth = pane.getBoundingClientRect().width;
++    const contentLeft = content.getBoundingClientRect().left;
++    const timing = { duration: collapsed ? COLLAPSE_ANIMATION_MS : EXPAND_ANIMATION_MS, easing: CONTROL_FAST_OUT_SLOW_IN_EASING };
++    slidesRef.current = [
++      pane.animate([{ width: `${shown.paneWidth}px` }, { width: `${paneWidth}px` }], timing),
++      content.animate([{ translate: `${shown.contentLeft - contentLeft}px` }, { translate: '0px' }], timing),
++    ];
++    holdLayoutReaders(Promise.allSettled(slidesRef.current.map(slide => slide.finished)));
++  }, [collapsed]);
++
++  return {
++    contentRef,
++    paneRef,
++    /** Called before `collapsed` changes: a slide starts from what is on screen, be it halfway through another. */
++    rememberShown: () => {
++      const pane = paneRef.current;
++      const content = contentRef.current;
++      if (pane && content) shownRef.current = { contentLeft: content.getBoundingClientRect().left, paneWidth: pane.getBoundingClientRect().width };
++    },
++  };
++};
 diff --git a/web/app/src/components/upstream-editor/workspace.tsx b/web/app/src/components/upstream-editor/workspace.tsx
 index b90e5b7..ea14116 100644
 --- a/web/app/src/components/upstream-editor/workspace.tsx
@@ -2112,7 +2843,7 @@ index 0000000..7440bb3
 +  return count;
 +};
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index 7c628be..a5b4098 100644
+index 7c628be..b5b50cc 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,38 @@ const en = {
@@ -2195,7 +2926,61 @@ index 7c628be..a5b4098 100644
        breadcrumbLabel: 'Upstreams navigation',
        empty: 'No upstreams configured. Add an upstream to serve models.',
        actions: {
-@@ -1852,6 +1918,143 @@ const en = {
+@@ -477,6 +543,53 @@ const en = {
+           serviceTier: 'service tier',
+         },
+       },
++      directory: {
++        title: 'Models',
++        refresh: 'Refresh models',
++        usableModels: 'Models you can use',
++        availability: 'Availability',
++        requestCount: 'Requests',
++        ttft: 'First token (P50)',
++        speed: 'Speed (P50)',
++        upstream: 'Upstream',
++        capabilities: 'Capabilities',
++        close: 'Close',
++        scopeHint: 'Availability is the share of upstream requests that succeeded. It counts everyone’s requests, but only those to upstreams you can use.',
++        allUsable: 'All upstreams you can use',
++        requests: '{{count}} requests',
++        noRequests: 'No requests in this period',
++        noReading: 'No data',
++        noPrice: 'No price set',
++        priceVaries: 'The price depends on the model that answers',
++        barLabel: 'Availability over time, {{value}} overall',
++        allKinds: 'All types',
++        allUpstreams: 'All upstreams',
++        empty: 'There are no models you can use yet.',
++        noMatches: 'No models match these filters.',
++        range: {
++          'label': 'Period',
++          '24h': '24 hours',
++          '7d': '7 days',
++          '30d': '30 days',
++        },
++        sort: {
++          label: 'Sort by',
++          default: 'Default order',
++          popular: 'Most used',
++          availability: 'Highest availability',
++          ttft: 'Fastest first token',
++          price: 'Lowest input price',
++        },
++        modalities: {
++          text: 'Text',
++          image: 'Image',
++          audio: 'Audio',
++        },
++        errors: {
++          models: 'Couldn’t load the models: {{message}}',
++          availability: 'Couldn’t load the availability: {{message}}',
++        },
++      },
+       aliases: {
+         title: 'Model aliases',
+         listTitle: 'Aliases',
+@@ -1852,6 +1965,143 @@ const en = {
            },
          },
        },
@@ -2339,7 +3124,7 @@ index 7c628be..a5b4098 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -1971,6 +2174,7 @@ const en = {
+@@ -1971,6 +2221,7 @@ const en = {
          emptyRecord: 'Set at least one permission explicitly (including Off).',
          invalidJson: 'Enter valid JSON for the scope.',
          invalidScope: 'Enter a valid scope object.',
@@ -2347,7 +3132,7 @@ index 7c628be..a5b4098 100644
          invalidModelRegex: 'Invalid model regular expression: {{error}}',
        },
        delete: {
-@@ -2159,12 +2363,12 @@ const en = {
+@@ -2159,12 +2410,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -2365,7 +3150,7 @@ index 7c628be..a5b4098 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index 3eabffe..31ab286 100644
+index 3eabffe..2748cfb 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,38 @@ const zhHansCN = {
@@ -2448,7 +3233,61 @@ index 3eabffe..31ab286 100644
        breadcrumbLabel: '上游导航',
        empty: '尚未配置上游。添加上游后即可提供模型服务。',
        actions: {
-@@ -1839,6 +1905,141 @@ const zhHansCN = {
+@@ -472,6 +538,53 @@ const zhHansCN = {
+           serviceTier: '服务层级',
+         },
+       },
++      directory: {
++        title: '模型广场',
++        refresh: '刷新模型',
++        usableModels: '可用模型',
++        availability: '可用率',
++        requestCount: '请求数',
++        ttft: '首 Token（P50）',
++        speed: '速度（P50）',
++        upstream: '上游',
++        capabilities: '能力',
++        close: '关闭',
++        scopeHint: '可用率是上游请求的成功比例，统计所有用户的请求，但只包含你可以使用的上游。',
++        allUsable: '你可用的全部上游',
++        requests: '{{count}} 次请求',
++        noRequests: '此时段内没有请求',
++        noReading: '暂无数据',
++        noPrice: '未设置价格',
++        priceVaries: '价格取决于实际使用的模型',
++        barLabel: '各时段可用率，总体 {{value}}',
++        allKinds: '全部类型',
++        allUpstreams: '全部上游',
++        empty: '还没有你可以使用的模型。',
++        noMatches: '没有符合筛选条件的模型。',
++        range: {
++          'label': '时间范围',
++          '24h': '24 小时',
++          '7d': '7 天',
++          '30d': '30 天',
++        },
++        sort: {
++          label: '排序方式',
++          default: '默认顺序',
++          popular: '使用最多',
++          availability: '可用率最高',
++          ttft: '首 Token 最快',
++          price: '输入价格最低',
++        },
++        modalities: {
++          text: '文本',
++          image: '图像',
++          audio: '音频',
++        },
++        errors: {
++          models: '无法加载模型：{{message}}',
++          availability: '无法加载可用率：{{message}}',
++        },
++      },
+       aliases: {
+         title: '模型别名',
+         listTitle: '别名',
+@@ -1839,6 +1952,141 @@ const zhHansCN = {
            },
          },
        },
@@ -2590,7 +3429,7 @@ index 3eabffe..31ab286 100644
      },
      permissions: {
        title: '权限',
-@@ -1958,6 +2159,7 @@ const zhHansCN = {
+@@ -1958,6 +2206,7 @@ const zhHansCN = {
          emptyRecord: '至少显式设置一项权限（包括“关”）。',
          invalidJson: '请输入有效的范围 JSON。',
          invalidScope: '请输入有效的范围对象。',
@@ -2598,7 +3437,7 @@ index 3eabffe..31ab286 100644
          invalidModelRegex: '模型正则表达式无效：{{error}}',
        },
        delete: {
-@@ -2132,12 +2334,12 @@ const zhHansCN = {
+@@ -2132,12 +2381,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -2629,10 +3468,18 @@ index ed9ae5d..c08432d 100644
      const match = new RegExp(pattern).exec(path);
      if (match) early.push(...addresses.map(address => address.replace('$1', () => match[1]!)));
 diff --git a/web/app/src/page-prefetch.ts b/web/app/src/page-prefetch.ts
-index 75f3166..6e7bcc4 100644
+index 75f3166..ba406a3 100644
 --- a/web/app/src/page-prefetch.ts
 +++ b/web/app/src/page-prefetch.ts
-@@ -30,6 +30,7 @@ const prefetches: readonly (readonly [pattern: RegExp, prefetch: Prefetch])[] =
+@@ -17,6 +17,7 @@ const loaderOf = (route: () => Promise<{ clientLoader: unknown }>): Prefetch =>
+ const prefetches: readonly (readonly [pattern: RegExp, prefetch: Prefetch])[] = [
+   [/^\/dashboard$/, loaderOf(() => import('./routes/dashboard-index'))],
+   [/^\/dashboard\/playground$/, loaderOf(() => import('./routes/dashboard-playground'))],
++  [/^\/dashboard\/models$/, loaderOf(() => import('./routes/dashboard-models'))],
+   [/^\/dashboard\/providers\/upstreams$/, loaderOf(() => import('./routes/dashboard-providers-upstreams'))],
+   [/^\/dashboard\/providers\/upstreams\/new\/(?<kind>[^/]+)$/, loaderOf(() => import('./routes/dashboard-providers-upstreams-new'))],
+   [/^\/dashboard\/providers\/upstreams\/(?<id>[^/]+)$/, loaderOf(() => import('./routes/dashboard-providers-upstreams-edit'))],
+@@ -30,6 +31,7 @@ const prefetches: readonly (readonly [pattern: RegExp, prefetch: Prefetch])[] =
    [/^\/dashboard\/monitor\/usage$/, loaderOf(() => import('./routes/dashboard-monitor-usage'))],
    [/^\/dashboard\/monitor\/performance$/, loaderOf(() => import('./routes/dashboard-monitor-performance'))],
    [/^\/dashboard\/admin\/users$/, loaderOf(() => import('./routes/dashboard-admin-users'))],
@@ -2675,10 +3522,10 @@ index 24d1984..1ddd8d7 100644
    const previousClientPlugins = getWebPluginClientState().plugins;
    const nextIds = new Set(payload.plugins.map(entry => entry.id));
 diff --git a/web/app/src/routes.ts b/web/app/src/routes.ts
-index 4a45156..e266339 100644
+index 4a45156..1a7fc62 100644
 --- a/web/app/src/routes.ts
 +++ b/web/app/src/routes.ts
-@@ -23,6 +23,7 @@ const developmentRoutes =
+@@ -23,10 +23,12 @@ const developmentRoutes =
  export default [
    index('routes/home.tsx'),
    route('login', 'routes/legacy-redirects.tsx', { id: 'routes/legacy-redirects-login' }),
@@ -2686,7 +3533,12 @@ index 4a45156..e266339 100644
    route('oauth/:provider', 'routes/oauth-callback.tsx'),
    route('dashboard', 'routes/dashboard.tsx', [
      index('routes/dashboard-index.tsx'),
-@@ -43,11 +44,8 @@ export default [
+     route('playground', 'routes/dashboard-playground.tsx'),
++    route('models', 'routes/dashboard-models.tsx'),
+     route('providers/upstreams', 'routes/dashboard-providers-upstreams.tsx'),
+     route('providers/upstreams/new/:kind', 'routes/dashboard-providers-upstreams-new.tsx'),
+     route('providers/upstreams/:id', 'routes/dashboard-providers-upstreams-edit.tsx'),
+@@ -43,11 +45,8 @@ export default [
      route('monitor/usage', 'routes/dashboard-monitor-usage.tsx'),
      route('monitor/performance', 'routes/dashboard-monitor-performance.tsx'),
      route('admin/users', 'routes/dashboard-admin-users.tsx'),
@@ -2936,6 +3788,183 @@ index 0000000..ba3754c
 +      />}
 +    </section>
 +  );
++}
+diff --git a/web/app/src/routes/dashboard-models.tsx b/web/app/src/routes/dashboard-models.tsx
+new file mode 100644
+index 0000000..09793c2
+--- /dev/null
++++ b/web/app/src/routes/dashboard-models.tsx
+@@ -0,0 +1,171 @@
++import { SearchRegular } from '@fluentui/react-icons';
++import { useCallback, useMemo, useState } from 'react';
++import { useNavigation, useSearchParams } from 'react-router';
++
++import { abortOptions, api, callApi } from '../api/client';
++import { availabilityRanges, getModelAvailability, type AvailabilityOverview, type AvailabilityRange } from '../api/model-availability';
++import { mapResult, mergeResults } from '../api/partial-results';
++import type { ControlPlaneModel } from '../api/types';
++import { formatAvailability, readingPercent } from '../components/model-directory/availability';
++import { ModelCard } from '../components/model-directory/card';
++import { ModelDetailsDialog } from '../components/model-directory/details-dialog';
++import { directoryEntries, directorySorts, filterEntries, sortEntries, type DirectorySort } from '../components/model-directory/listing';
++import { indexCatalog } from '../components/models/catalog-index';
++import { useTranslation } from '../i18n/translation';
++import { loadPage } from '../page-data';
++import { usePageData, useSeededState } from '../use-page-data';
++import type { Route } from './+types/dashboard-models';
++import { requireDashboardUser } from './guards';
++import { MODEL_KINDS, type ModelKind } from '@floway-dev/upstream-shared';
++import { useLocale } from '@floway-dev/web-i18n';
++import { formatCount, NO_READING } from '@floway-dev/web-lib';
++import {
++  Dropdown,
++  EmptyStateLine,
++  Input,
++  OutcomeMessageBar,
++  PageHeader,
++  Panel,
++  ResourceListActions,
++  useDialogInvocation,
++  useRefresh,
++} from '@floway-dev/web-ui';
++import { Option, Tab, TabList, Text } from '@floway-dev/web-winui';
++
++// `null` is a fetch that failed: neither an account without models nor a model
++// nobody asked.
++type DirectoryData = {
++  models: ControlPlaneModel[] | null;
++  availability: AvailabilityOverview | null;
++};
++
++interface LoaderData {
++  range: AvailabilityRange;
++  directory: DirectoryData;
++  error: string | null;
++  availabilityError: string | null;
++}
++
++const ANY = '';
++
++const rangeOf = (search: URLSearchParams): AvailabilityRange =>
++  availabilityRanges.find(range => range === search.get('range')) ?? '24h';
++
++const loadPageData = async (range: AvailabilityRange, current: DirectoryData, signal?: AbortSignal): Promise<LoaderData> => {
++  const [models, availability] = await Promise.all([
++    callApi(() => api.api.models.$get({ query: {} }, abortOptions(signal))),
++    getModelAvailability(range, signal),
++  ]);
++  const { values, errors } = mergeResults(current, { models: mapResult(models, body => body.data), availability });
++  return { range, directory: values, error: errors.models, availabilityError: errors.availability };
++};
++
++// The range decides what is loaded, so changing it in the address loads anew,
++// unlike what other pages keep there.
++export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
++  await requireDashboardUser();
++  const range = rangeOf(new URL(request.url).searchParams);
++  return await loadPage(request, () => loadPageData(range, { models: null, availability: null }), { stored: true });
++}
++
++function Figure({ label, value }: { label: string; value: string }) {
++  return (
++    <Panel className="!flex !flex-col !gap-1 min-w-0">
++      <Text className="text-fui-fg3" size={200}>{label}</Text>
++      <Text className="tabular-nums leading-tight" size={600} truncate weight="semibold" wrap={false}>{value}</Text>
++    </Panel>
++  );
++}
++
++export default function DashboardModels({ loaderData }: Route.ComponentProps) {
++  const pageData = usePageData(loaderData);
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const navigation = useNavigation();
++  const [, setSearchParams] = useSearchParams();
++  const [directory, setDirectory] = useSeededState(pageData.directory);
++  const [error, setError] = useSeededState(pageData.error);
++  const [availabilityError, setAvailabilityError] = useSeededState(pageData.availabilityError);
++  const [query, setQuery] = useState('');
++  const [kind, setKind] = useState<ModelKind | null>(null);
++  const [upstreamId, setUpstreamId] = useState<string | null>(null);
++  const [sort, setSort] = useState<DirectorySort>('default');
++  const { close: closeDetails, invocation: details, isOpen: detailsOpen, open: openDetails } = useDialogInvocation<string>();
++  const { range } = pageData;
++  const { availability, models } = directory;
++
++  const next = navigation.location;
++  const nextRange = next?.pathname === '/dashboard/models' ? rangeOf(new URLSearchParams(next.search)) : range;
++  const { refresh, refreshing } = useRefresh(useCallback(async (signal: AbortSignal) => {
++    const next = await loadPageData(range, directory, signal);
++    if (signal.aborted) return;
++    setDirectory(next.directory);
++    setError(next.error);
++    setAvailabilityError(next.availabilityError);
++  }, [directory, range, setAvailabilityError, setDirectory, setError]));
++
++  const catalog = useMemo(() => indexCatalog(models), [models]);
++  const entries = useMemo(() => directoryEntries(models ?? [], catalog, availability), [availability, catalog, models]);
++  const kinds = MODEL_KINDS.filter(value => entries.some(({ model }) => model.kind === value));
++  const upstreams = useMemo(
++    () => [...new Map(entries.flatMap(entry => entry.upstreams.map(upstream => [upstream.id, upstream]))).values()]
++      .sort((left, right) => left.name.localeCompare(right.name, locale)),
++    [entries, locale],
++  );
++  // What is chosen may be gone after a refresh.
++  const chosenKind = kinds.find(value => value === kind) ?? null;
++  const chosenUpstream = upstreams.find(({ id }) => id === upstreamId) ?? null;
++  const chosenUpstreamId = chosenUpstream?.id ?? null;
++  const shown = sortEntries(filterEntries(entries, { query, kind: chosenKind, upstreamId: chosenUpstreamId }), sort);
++  const opened = details && entries.find(({ model }) => model.id === details.value);
++  const total = readingPercent(availability?.total);
++
++  const selectRange = (next: AvailabilityRange) => {
++    if (next === nextRange) return;
++    setSearchParams(next === '24h' ? {} : { range: next }, { preventScrollReset: true, replace: true });
++  };
++
++  return <section className="dashboard-page">
++    <PageHeader
++      actions={<div className="flex flex-wrap items-center gap-2">
++        <TabList aria-label={t('models.directory.range.label')} onTabSelect={(_, data) => selectRange(data.value as AvailabilityRange)} selectedValue={nextRange} size="small">
++          {availabilityRanges.map(value => <Tab key={value} value={value}>{t(`models.directory.range.${value}`)}</Tab>)}
++        </TabList>
++        <ResourceListActions onRefresh={() => void refresh()} refreshLabel={t('models.directory.refresh')} refreshing={refreshing || nextRange !== range} />
++      </div>}
++      title={t('models.directory.title')}
++    />
++    {error !== null && <OutcomeMessageBar onDismiss={() => setError(null)}>{t('models.directory.errors.models', { message: error })}</OutcomeMessageBar>}
++    {availabilityError !== null && <OutcomeMessageBar intent="warning" onDismiss={() => setAvailabilityError(null)}>{t('models.directory.errors.availability', { message: availabilityError })}</OutcomeMessageBar>}
++    {models === null ? <Panel><EmptyStateLine>{t('common.errors.viewUnavailable')}</EmptyStateLine></Panel> : <>
++      <div className="grid gap-2">
++        <div className="grid grid-cols-3 gap-3 max-[680px]:grid-cols-1">
++          <Figure label={t('models.directory.usableModels')} value={formatCount(models.length, locale)} />
++          <Figure label={t('models.directory.availability')} value={total === null ? NO_READING : formatAvailability(total, locale)} />
++          <Figure label={t('models.directory.requestCount')} value={availability === null ? NO_READING : formatCount(availability.total.requests, locale)} />
++        </div>
++        <Text className="text-fui-fg3" size={200}>{t('models.directory.scopeHint')}</Text>
++      </div>
++      <div className="flex flex-wrap items-center gap-2">
++        <Input aria-label={t('models.editor.search')} autoComplete="off" className="flex-[1_1_220px] max-w-[360px]" contentBefore={<SearchRegular />} onChange={(_, data) => setQuery(data.value)} placeholder={t('models.editor.search')} value={query} />
++        {kinds.length > 1 && <Dropdown aria-label={t('models.editor.kind')} className="!min-w-[140px]" onOptionSelect={(_, data) => setKind(kinds.find(value => value === data.optionValue) ?? null)} selectedOptions={[chosenKind ?? ANY]} value={chosenKind === null ? t('models.directory.allKinds') : t(`models.editor.kindValue.${chosenKind}`)}>
++          <Option value={ANY}>{t('models.directory.allKinds')}</Option>
++          {kinds.map(value => <Option key={value} value={value}>{t(`models.editor.kindValue.${value}`)}</Option>)}
++        </Dropdown>}
++        {upstreams.length > 1 && <Dropdown aria-label={t('models.directory.upstream')} className="!min-w-[160px]" onOptionSelect={(_, data) => setUpstreamId(data.optionValue ?? null)} selectedOptions={[chosenUpstreamId ?? ANY]} value={chosenUpstream?.name ?? t('models.directory.allUpstreams')}>
++          <Option value={ANY}>{t('models.directory.allUpstreams')}</Option>
++          {upstreams.map(upstream => <Option key={upstream.id} value={upstream.id}>{upstream.name}</Option>)}
++        </Dropdown>}
++        <Dropdown aria-label={t('models.directory.sort.label')} className="!min-w-[160px]" onOptionSelect={(_, data) => setSort(data.optionValue as DirectorySort)} selectedOptions={[sort]} value={t(`models.directory.sort.${sort}`)}>
++          {directorySorts.map(value => <Option key={value} value={value}>{t(`models.directory.sort.${value}`)}</Option>)}
++        </Dropdown>
++      </div>
++      {shown.length === 0
++        ? <Panel><EmptyStateLine>{entries.length === 0 ? t('models.directory.empty') : t('models.directory.noMatches')}</EmptyStateLine></Panel>
++        : <div aria-label={t('models.directory.title')} className="grid grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))] gap-3" role="list">
++            {shown.map(entry => <ModelCard catalog={catalog} entry={entry} key={entry.model.id} onOpen={openDetails} range={availability} />)}
++          </div>}
++      {details && opened && <ModelDetailsDialog catalog={catalog} entry={opened} key={details.key} onOpenChange={open => { if (!open) closeDetails(); }} open={detailsOpen} range={availability} />}
++    </>}
++  </section>;
 +}
 diff --git a/web/app/src/routes/dashboard-monitor-performance.tsx b/web/app/src/routes/dashboard-monitor-performance.tsx
 index da9ce0e..c7cfe4e 100644
@@ -3191,6 +4220,54 @@ index 514c6eb..7e33bc0 100644
              {administrator && <TooltipIconButton disabled={busy || record.pluginUnavailable === true || !creatableKinds.has(record.kind)} icon={<CopyRegular />} label={t('upstreams.actions.copyNamed', { name: record.name })} to={upstreamCopyPath(record)} />}
              {administrator && <TooltipIconButton danger disabled={busy && !deleting} disabledFocusable={deleting} icon={deleting ? <Spinner size="tiny" /> : <DeleteRegular />}
                label={t('upstreams.actions.deleteNamed', { name: record.name })} onClick={() => onDelete(record)} />}
+diff --git a/web/app/src/routes/dashboard.tsx b/web/app/src/routes/dashboard.tsx
+index f6fdae9..b8fda6a 100644
+--- a/web/app/src/routes/dashboard.tsx
++++ b/web/app/src/routes/dashboard.tsx
+@@ -15,6 +15,7 @@ import { FlowayLogo } from '../components/logo';
+ import { pageFrameTransitionClass, usePageFrames } from '../components/page-frames';
+ import { Sidebar } from '../components/sidebar/nav';
+ import { visiblePages } from '../components/sidebar/pages';
++import { usePaneSlide } from '../components/sidebar/pane-slide';
+ import { useTranslation } from '../i18n/translation';
+ import { forgetPages } from '../page-data';
+ import { preloadPagesWhenIdle } from '../page-files';
+@@ -149,7 +150,9 @@ function DashboardShell({ user }: { user: AuthUser }) {
+   useEffect(() => preloadPagesWhenIdle(), []);
+   useEffect(() => keepPagesReady(visiblePages(user).map(page => page.to)), [user]);
+   useEffect(prefetchPointedLinks, []);
++  const paneSlide = usePaneSlide(sidebarCollapsed);
+   const toggleSidebarCollapsed = () => {
++    paneSlide.rememberShown();
+     setSidebarCollapsed(current => {
+       const next = !current;
+       writeStoredSidebarCollapsed(next);
+@@ -238,11 +241,11 @@ function DashboardShell({ user }: { user: AuthUser }) {
+         >
+           {t('app.navigation.skip')}
+         </a>
+-        <div className="grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] h-[100dvh] min-h-0 max-[900px]:grid-cols-1 max-[900px]:grid-rows-[58px_minmax(0,1fr)]">
+-          <div
+-            className={`min-h-0 overflow-hidden max-[900px]:hidden transition-[width] ease-[var(--winui-control-fast-out-slow-in-easing)] motion-reduce:transition-none ${sidebarCollapsed ? 'w-[64px] duration-[var(--winui-collapse-animation-duration)]' : 'w-[clamp(240px,18vw,290px)] duration-[var(--winui-expand-animation-duration)]'}`}
+-          >
+-            <Sidebar collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebarCollapsed} user={user} />
++        <div className="grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] h-[100dvh] min-h-0 overflow-hidden max-[900px]:grid-cols-1 max-[900px]:grid-rows-[58px_minmax(0,1fr)]">
++          <div className={`relative min-h-0 max-[900px]:hidden [--floway-sidebar-width:clamp(240px,18vw,290px)] ${sidebarCollapsed ? 'w-[64px]' : 'w-[var(--floway-sidebar-width)]'}`}>
++            <div className="absolute inset-y-0 start-0 w-full overflow-hidden [contain:strict]" ref={paneSlide.paneRef}>
++              <Sidebar collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebarCollapsed} user={user} />
++            </div>
+           </div>
+           <header className="hidden max-[900px]:flex items-center gap-3 border-b border-b-solid border-fui-divider px-4">
+             <Button
+@@ -253,7 +256,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
+             />
+             <FlowayLogo to="/dashboard" />
+           </header>
+-          <div className="flex flex-col min-h-0 overflow-hidden">
++          <div className="flex flex-col min-h-0 overflow-hidden" ref={paneSlide.contentRef}>
+             <div
+               className="flex-none p-[19px_var(--floway-page-inset)_15px] max-[680px]:p-[13px_16px_13px] empty:hidden"
+               ref={setHeaderHost}
 diff --git a/web/app/src/routes/home.tsx b/web/app/src/routes/home.tsx
 index 641fb23..7dc4980 100644
 --- a/web/app/src/routes/home.tsx
@@ -3444,6 +4521,149 @@ index 0000000..14dfa52
 +    </ScrollArea>
 +  );
 +}
+diff --git a/web/charts/src/use-element-size.ts b/web/charts/src/use-element-size.ts
+index 6620bdc..2e90a5c 100644
+--- a/web/charts/src/use-element-size.ts
++++ b/web/charts/src/use-element-size.ts
+@@ -1,5 +1,7 @@
+ import { useLayoutEffect, useState } from 'react';
+ 
++import { whenLayoutRests } from '@floway-dev/web-lib';
++
+ export interface ElementSize {
+   width: number;
+   height: number;
+@@ -16,9 +18,16 @@ export const useElementSize = (element: HTMLElement | null): ElementSize => {
+       setSize(prev => (prev.width === width && prev.height === height ? prev : { width, height }));
+     };
+     update();
+-    const observer = new ResizeObserver(update);
++    let dropUpdate = () => {};
++    const observer = new ResizeObserver(() => {
++      dropUpdate();
++      dropUpdate = whenLayoutRests(update);
++    });
+     observer.observe(element);
+-    return () => observer.disconnect();
++    return () => {
++      dropUpdate();
++      observer.disconnect();
++    };
+   }, [element]);
+   return size;
+ };
+diff --git a/web/lib/__tests__/layout-motion_test.ts b/web/lib/__tests__/layout-motion_test.ts
+new file mode 100644
+index 0000000..5696c7b
+--- /dev/null
++++ b/web/lib/__tests__/layout-motion_test.ts
+@@ -0,0 +1,46 @@
++import { expect, test, vi } from 'vitest';
++
++import { holdLayoutReaders, whenLayoutRests } from '../src/layout-motion';
++
++const motion = () => {
++  let finish = () => {};
++  holdLayoutReaders(new Promise<void>(resolve => { finish = resolve; }));
++  return async () => {
++    finish();
++    await new Promise(resolve => setTimeout(resolve));
++  };
++};
++
++test('runs at once while nothing moves', () => {
++  const run = vi.fn();
++  whenLayoutRests(run);
++  expect(run).toHaveBeenCalledTimes(1);
++});
++
++test('waits for the motion under way and runs once', async () => {
++  const finish = motion();
++  const run = vi.fn();
++  whenLayoutRests(run);
++  expect(run).not.toHaveBeenCalled();
++  await finish();
++  expect(run).toHaveBeenCalledTimes(1);
++});
++
++test('waits for the motion that took over from the one it waited for', async () => {
++  const finishFirst = motion();
++  const run = vi.fn();
++  whenLayoutRests(run);
++  const finishSecond = motion();
++  await finishFirst();
++  expect(run).not.toHaveBeenCalled();
++  await finishSecond();
++  expect(run).toHaveBeenCalledTimes(1);
++});
++
++test('does not run once dropped', async () => {
++  const finish = motion();
++  const run = vi.fn();
++  whenLayoutRests(run)();
++  await finish();
++  expect(run).not.toHaveBeenCalled();
++});
+diff --git a/web/lib/src/index.ts b/web/lib/src/index.ts
+index 90baea8..463aba2 100644
+--- a/web/lib/src/index.ts
++++ b/web/lib/src/index.ts
+@@ -77,6 +77,7 @@ export {
+   type PageTransitionKind,
+ } from './page-navigation';
+ export { clampPercent, percentText } from './percent';
++export { holdLayoutReaders, whenLayoutRests } from './layout-motion';
+ export { prefersReducedMotion } from './reduced-motion';
+ export { oneOf, repeatedValues } from './search-params';
+ export { installSecureContextCrypto } from './secure-context-crypto';
+diff --git a/web/lib/src/layout-motion.ts b/web/lib/src/layout-motion.ts
+new file mode 100644
+index 0000000..e3b8a51
+--- /dev/null
++++ b/web/lib/src/layout-motion.ts
+@@ -0,0 +1,29 @@
++let motion: Promise<unknown> | null = null;
++
++/**
++ * Says that boxes are on their way to where the layout has already put them,
++ * until `finished` resolves. What would draw itself anew for its new size waits
++ * for that with `whenLayoutRests`, so that it draws once and does not take the
++ * main thread from the motion.
++ */
++export const holdLayoutReaders = (finished: Promise<unknown>): void => {
++  motion = finished;
++  void finished.then(() => {
++    if (motion === finished) motion = null;
++  });
++};
++
++/** Runs `run` at once, or after the motion under way. Returns a way to drop it. */
++export const whenLayoutRests = (run: () => void): (() => void) => {
++  let dropped = false;
++  const attempt = () => {
++    if (dropped) return;
++    // Another motion may have started while this one was waited for.
++    if (motion) void motion.then(attempt);
++    else run();
++  };
++  attempt();
++  return () => {
++    dropped = true;
++  };
++};
+diff --git a/web/ui/src/dialog-shell.tsx b/web/ui/src/dialog-shell.tsx
+index fed943e..c608a67 100644
+--- a/web/ui/src/dialog-shell.tsx
++++ b/web/ui/src/dialog-shell.tsx
+@@ -88,7 +88,7 @@ export function DialogShell({ actions, children, onExited, onOpenChange, onSubmi
+           <DialogBody className="floway-dialog-shell__body">
+             {title}
+             <DialogContent className="floway-dialog-shell__content">
+-              <ScrollArea axes="vertical" className="floway-dialog-shell__scroller h-full min-h-0" contentClassName="grid gap-4" viewportClassName="floway-dialog-shell__scrollport">
++              <ScrollArea axes="vertical" className="floway-dialog-shell__scroller h-full min-h-0" contentClassName="floway-dialog-shell__scroll-content grid gap-4">
+                 {children}
+               </ScrollArea>
+             </DialogContent>
 diff --git a/web/ui/src/index.ts b/web/ui/src/index.ts
 index 17a4326..132d9f1 100644
 --- a/web/ui/src/index.ts
@@ -3456,3 +4676,144 @@ index 17a4326..132d9f1 100644
  } from './table-actions';
  export { TableColumns } from './table-columns';
  export { TableExpansionRow } from './table-expansion-row';
+diff --git a/web/ui/src/scroll-area.tsx b/web/ui/src/scroll-area.tsx
+index 3b3a4d8..944e0a8 100644
+--- a/web/ui/src/scroll-area.tsx
++++ b/web/ui/src/scroll-area.tsx
+@@ -31,6 +31,12 @@ interface ScrollAreaProps extends PropsWithChildren {
+   className?: string | undefined;
+   contentClassName?: string | undefined;
+   noTabIndex?: boolean | undefined;
++  /**
++   * For a scroller whose own size, or that of its content, is animated: the
++   * scrollbar follows the first change at once and the rest when they pause.
++   * Following each one measures the whole scroller anew in every frame.
++   */
++  resizesInMotion?: boolean | undefined;
+   /**
+    * Styles the scrollport itself -- the box that clips. Padding on the host is
+    * outside the clip, so a shadow, focus ring or outline drawn inside the
+@@ -122,12 +128,23 @@ const VIEWPORT_STYLES: Record<ScrollAxes, Record<'native' | 'overlay', CSSProper
+   },
+ };
+ 
++// Each is the timeout, the longest wait, and whether the first change is taken
++// at once. Only changes of the tree and of sizes come with a motion; the other
++// two are the library's defaults, which its types ask to repeat.
++const MOTION_DEBOUNCE: { [source in 'mutation' | 'resize' | 'event' | 'env']: [number, number, boolean] | [number, number] } = {
++  mutation: [100, 500, true],
++  resize: [100, 500, true],
++  event: [33, 99],
++  env: [222, 666, true],
++};
++
+ const initializeScrollArea = (
+   host: HTMLElement,
+   viewport: HTMLElement,
+   axes: ScrollAxes,
+   noTabIndex: boolean,
+   overlayScrollbarsEnabled: boolean,
++  resizesInMotion: boolean,
+ ) => {
+   if (!overlayScrollbarsEnabled) return;
+   let disposed = false;
+@@ -136,6 +153,7 @@ const initializeScrollArea = (
+     if (disposed) return;
+     instance = OverlayScrollbars({ target: host, elements: { viewport } }, {
+       overflow: libraryOverflowFor(axes),
++      ...(resizesInMotion ? { update: { debounce: MOTION_DEBOUNCE } } : {}),
+       scrollbars: {
+         autoHide: 'leave',
+         autoHideSuspend: true,
+@@ -156,6 +174,7 @@ const initializeScrollArea = (
+ interface ScrollAreaHost {
+   axes: ScrollAxes;
+   noTabIndex?: boolean;
++  resizesInMotion?: boolean;
+   /**
+    * A host whose scrollport is built by something else -- a virtualised list
+    * owning its own element -- hands it over here instead of taking
+@@ -170,7 +189,7 @@ interface ScrollAreaHost {
+  * between them. `ScrollArea` is this hook over a plain div; a host that has to
+  * be some other element calls the hook directly.
+  */
+-export const useScrollAreaHost = ({ axes, noTabIndex = false, viewport }: ScrollAreaHost) => {
++export const useScrollAreaHost = ({ axes, noTabIndex = false, resizesInMotion = false, viewport }: ScrollAreaHost) => {
+   const hostRef = useRef<HTMLDivElement>(null);
+   const viewportRef = useRef<HTMLDivElement>(null);
+   const overlayScrollbarsEnabled = useOverlayScrollbarsEnabled();
+@@ -179,8 +198,8 @@ export const useScrollAreaHost = ({ axes, noTabIndex = false, viewport }: Scroll
+     const host = hostRef.current;
+     const scrollport = viewport === undefined ? viewportRef.current : viewport;
+     if (!host || !scrollport) return;
+-    return initializeScrollArea(host, scrollport, axes, noTabIndex, overlayScrollbarsEnabled);
+-  }, [axes, noTabIndex, overlayScrollbarsEnabled, viewport]);
++    return initializeScrollArea(host, scrollport, axes, noTabIndex, overlayScrollbarsEnabled, resizesInMotion);
++  }, [axes, noTabIndex, overlayScrollbarsEnabled, resizesInMotion, viewport]);
+ 
+   return {
+     hostProps: {
+@@ -199,9 +218,10 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
+   className,
+   contentClassName = '',
+   noTabIndex = false,
++  resizesInMotion = false,
+   viewportClassName,
+ }, forwardedRef) {
+-  const { hostProps, viewportRef, viewportStyle } = useScrollAreaHost({ axes, noTabIndex });
++  const { hostProps, viewportRef, viewportStyle } = useScrollAreaHost({ axes, noTabIndex, resizesInMotion });
+   useImperativeHandle(forwardedRef, () => viewportRef.current as HTMLDivElement, [viewportRef]);
+ 
+   return (
+diff --git a/web/winui/src/index.ts b/web/winui/src/index.ts
+index 1f80ace..aba5dbf 100644
+--- a/web/winui/src/index.ts
++++ b/web/winui/src/index.ts
+@@ -17,9 +17,11 @@ export {
+   RANGE_LARGE_COLUMNS,
+ } from './winui/calendar-range';
+ export {
++  COLLAPSE_ANIMATION_MS,
+   CONTROL_FAST_ANIMATION_MS,
+   CONTROL_FAST_OUT_SLOW_IN_EASING,
+   CONTROL_NORMAL_ANIMATION_MS,
++  EXPAND_ANIMATION_MS,
+   PAGE_ENTER_EASING,
+   PAGE_ENTER_MS,
+   PAGE_ENTER_OFFSET_PX,
+diff --git a/web/winui/src/winui/controls/dialog.css.ts b/web/winui/src/winui/controls/dialog.css.ts
+index db0d8a9..1252dd8 100644
+--- a/web/winui/src/winui/controls/dialog.css.ts
++++ b/web/winui/src/winui/controls/dialog.css.ts
+@@ -158,9 +158,18 @@ export const dialogCss = `
+    are written together, on the two boxes DialogShell itself supplies, and a
+    DialogContent that is not DialogShell's gets neither. The length is the room
+    a focus visual needs outside the control it belongs to, which ../tokens.ts
+-   derives. */
++   derives.
++
++   The end side also makes room for the 12px rail of ./scrollbar.css.ts, which
++   is laid over the scrollport and would otherwise cover the content's edge. Both
++   fit in the 24px of padding beside the cell, so the content stays under the
++   title.
++
++   The room is on the content rather than on the scrollport, whose padding
++   OverlayScrollbars owns: it writes the host's there as an inline style. */
+ .floway-dialog-shell__content.floway-dialog-shell__content {
+-  margin-inline: calc(-1 * var(--winui-focus-visual-outset));
++  --floway-dialog-scroll-gutter: calc(var(--winui-focus-visual-outset) + 12px);
++  margin-inline: calc(-1 * var(--winui-focus-visual-outset)) calc(-1 * var(--floway-dialog-scroll-gutter));
+ }
+ 
+ /* ContentDialog presents its content with TextWrapping="Wrap", which breaks
+@@ -171,8 +180,8 @@ export const dialogCss = `
+    and overflow the scrollport instead of wrapping in it.
+    https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/CommonStyles/ContentDialog_themeresources.xaml#L246
+    https://drafts.csswg.org/css-text-4/#overflow-wrap-property */
+-.floway-dialog-shell__scrollport {
+-  padding-inline: var(--winui-focus-visual-outset);
++.floway-dialog-shell__scroll-content {
++  padding-inline: var(--winui-focus-visual-outset) var(--floway-dialog-scroll-gutter);
+   overflow-wrap: anywhere;
+ }
+ 

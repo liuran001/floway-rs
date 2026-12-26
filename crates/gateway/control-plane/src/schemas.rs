@@ -819,6 +819,10 @@ pub fn models_query() -> Schema {
     object(vec![("aliases", flag_query()), ("include_unlisted", flag_query())])
 }
 
+pub fn model_availability_query() -> Schema {
+    object(vec![("range", one_of(&["24h", "7d", "30d"]))])
+}
+
 /// A filter given once or several times, as a list without blanks.
 fn filter_values(item: Schema) -> Schema {
     union(vec![string(), array(string())])

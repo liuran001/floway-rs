@@ -12,18 +12,18 @@ use super::Server;
 
 const RANGE: &str = "start=2027-01-15T00&end=2027-01-15T12&bucket=hour&timezone_offset_minutes=0";
 
-struct Site {
-    server: Server,
+pub(super) struct Site {
+    pub(super) server: Server,
     router: Router,
     session: String,
     user: Value,
-    key: String,
+    pub(super) key: String,
     /// `Plain`, which has no prefix, and `Secret`, whose is `s/`.
-    upstreams: [String; 2],
+    pub(super) upstreams: [String; 2],
 }
 
 impl Site {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let mut server = Server::new(Vec::new()).await;
         server.world.now.store(1_800_000_000_000, Ordering::Relaxed);
         let env = [("ADMIN_KEY", "secret"), ("RUNTIME_LOCATION", "LOCAL")];
@@ -92,16 +92,16 @@ impl Site {
         serde_json::from_slice(&body).unwrap()
     }
 
-    async fn admin(&self, method: &str, path: &str, body: Value) -> Value {
+    pub(super) async fn admin(&self, method: &str, path: &str, body: Value) -> Value {
         self.send(method, path, ("x-floway-admin-key", "secret"), body).await
     }
 
-    async fn get(&self, path: &str) -> Value {
+    pub(super) async fn get(&self, path: &str) -> Value {
         self.send("GET", path, ("x-floway-session", &self.session), Value::Null)
             .await
     }
 
-    async fn allow(&self, scope: Value, values: Value) {
+    pub(super) async fn allow(&self, scope: Value, values: Value) {
         let record = json!({
             "principal": { "kind": "user", "id": self.user },
             "scope": scope,
@@ -111,7 +111,7 @@ impl Site {
         self.admin("POST", "/api/access-records", record).await;
     }
 
-    async fn see_secret(&self, permission: &str, value: Value) {
+    pub(super) async fn see_secret(&self, permission: &str, value: Value) {
         let scope = json!({ "kind": "upstream", "upstreamId": self.upstreams[1] });
         self.allow(scope, json!({ permission: value })).await;
     }

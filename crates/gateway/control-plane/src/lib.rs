@@ -1,7 +1,7 @@
 //! Control-plane HTTP API. Mirrors `gateway/control-plane` in the Floway
 //! TypeScript tree; the routes are those of `gateway/control-plane/src/routes.ts`
-//! and, of this server only, those of registration, invitation codes and trials
-//! of models.
+//! and, of this server only, those of registration, invitation codes, trials
+//! of models and their availability.
 
 mod access_control;
 mod agent_setup;
@@ -14,6 +14,7 @@ mod groups;
 mod http;
 mod invitation_codes;
 mod model_aliases;
+mod model_availability;
 mod models;
 mod oauth;
 mod performance;
@@ -106,6 +107,7 @@ fn account_routes() -> Router<ControlPlane> {
         .route("/api/request-logs/export", get(request_logs::export))
         .route("/api/request-logs/{id}", get(request_logs::detail))
         .route("/api/models", get(models::list))
+        .route("/api/models/availability", get(model_availability::overview))
         .route("/api/proxy-options", get(proxies::options))
         .route("/api/dump/keys/{keyId}/records", get(dump::list))
         .route("/api/dump/keys/{keyId}/records/{recordId}", get(dump::detail))

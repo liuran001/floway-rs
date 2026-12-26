@@ -8,11 +8,12 @@ use anyhow::Context as _;
 use axum::extract::State;
 use axum::http::StatusCode;
 use floway_gateway_catalog::{
-    AliasListing, CatalogUpstreamMeta, InternalModel, listed_real_models, load_addressable_surfaces,
-    merge_aliases_into_models, to_public_model,
+    AddressableSurfaces, AliasListing, CatalogUpstreamMeta, InternalModel, listed_real_models,
+    load_addressable_surfaces, merge_aliases_into_models, to_public_model,
 };
 use floway_gateway_contracts::public_models::PublicModel;
 use floway_gateway_repo::Ctx;
+use floway_gateway_repo::model_aliases::ModelAliasRecord;
 use floway_gateway_runtime::Caller;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -77,23 +78,34 @@ fn row(model: InternalModel, upstreams: &[Arc<CatalogUpstreamMeta>], unlisted: b
     }
 }
 
-fn load(repo: Ctx<'_>, caller: &Caller, query: &ListQuery) -> anyhow::Result<Models> {
+/// What the caller may address, and the models of it that are listed, those of
+/// the aliases among them.
+pub(crate) fn load_listed(
+    repo: Ctx<'_>,
+    caller: &Caller,
+    aliases: &[ModelAliasRecord],
+) -> anyhow::Result<(AddressableSurfaces, Vec<InternalModel>)> {
     let is_admin = caller.user.is_admin;
-    let aliases = match query.aliases.as_deref() {
-        Some("false") => Vec::new(),
-        _ => repo.model_aliases().list()?,
-    };
     let scope = if is_admin { None } else { caller.upstream_ids() };
-    let surfaces = load_addressable_surfaces(repo, &caller.user, scope, &aliases)?;
-    let entries = surfaces.caller.iter();
-    let upstreams: HashMap<&str, _> = entries.map(|entry| (&*entry.model.id, &*entry.upstreams)).collect();
+    let surfaces = load_addressable_surfaces(repo, &caller.user, scope, aliases)?;
     let listing = AliasListing {
-        aliases: &aliases,
+        aliases,
         gateway: &surfaces.gateway,
         caller: &surfaces.caller,
         narrow_targets: !is_admin,
     };
     let listed = merge_aliases_into_models(listed_real_models(&surfaces.caller), &listing)?;
+    Ok((surfaces, listed))
+}
+
+fn load(repo: Ctx<'_>, caller: &Caller, query: &ListQuery) -> anyhow::Result<Models> {
+    let aliases = match query.aliases.as_deref() {
+        Some("false") => Vec::new(),
+        _ => repo.model_aliases().list()?,
+    };
+    let (surfaces, listed) = load_listed(repo, caller, &aliases)?;
+    let entries = surfaces.caller.iter();
+    let upstreams: HashMap<&str, _> = entries.map(|entry| (&*entry.model.id, &*entry.upstreams)).collect();
     let rows = listed.into_iter().map(|model| {
         let upstreams = match model.aliased_from {
             Some(_) => &[],

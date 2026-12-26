@@ -4,12 +4,15 @@
 mod bucket;
 mod columns;
 pub(crate) mod histogram;
+mod model_readings;
 mod performance_overview;
 mod performance_rows;
 mod performance_slices;
 mod usage_overview;
 
 pub use bucket::{OverviewBucket, OverviewBucketId, OverviewCalendar};
+pub(crate) use model_readings::query_model_readings;
+pub use model_readings::{ModelReadings, ModelReadingsQuery};
 pub use performance_overview::PerformanceOverviewQuery;
 pub(crate) use performance_overview::query_performance_overview;
 pub use performance_slices::PerformanceSliceQuery;

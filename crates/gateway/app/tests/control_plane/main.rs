@@ -4,6 +4,7 @@
 
 mod hidden_upstreams;
 mod invitation_codes;
+mod model_availability;
 mod trials;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};

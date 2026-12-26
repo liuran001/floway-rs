@@ -144,6 +144,7 @@ impl Assembly {
         public_id: String,
         listed: bool,
     ) {
+        let own = model.clone();
         if form == AddressableForm::Prefixed {
             let surfaced = Arc::make_mut(&mut model);
             let name = surfaced.display_name.as_ref().unwrap_or(&surfaced.id);
@@ -158,7 +159,7 @@ impl Assembly {
             self.listed.insert(public_id.clone());
         }
         let upstream = upstream.clone();
-        self.catalog.add(public_id, ModelContribution { upstream, model });
+        self.catalog.add(public_id, ModelContribution { upstream, model, own });
     }
 
     fn finish(self) -> Arc<[AddressableIdEntry]> {
