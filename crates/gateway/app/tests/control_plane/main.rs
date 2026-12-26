@@ -2,6 +2,7 @@
 //! what the dashboard gets, what others are sent and which rows change with the
 //! TypeScript implementation.
 
+mod hidden_upstreams;
 mod invitation_codes;
 mod trials;
 
@@ -573,7 +574,8 @@ fn to_the_minute(sessions: &[String]) -> Vec<Value> {
     sessions.iter().map(minute).collect()
 }
 
-async fn replay(name: &str, text: &str) -> usize {
+/// Which cases differ.
+async fn replay(name: &str, text: &str) -> Vec<usize> {
     let vectors: Vectors = serde_json::from_str(text).unwrap();
     let setup = vectors.setup.join(";\n");
     let mut server = Server::new(vectors.tables).await;
@@ -585,7 +587,7 @@ async fn replay(name: &str, text: &str) -> usize {
         .sql("INSERT INTO registration_settings (id, enabled, invitation_required) VALUES (1, 1, 0)".to_owned())
         .await;
     let mut expected = Tables::new();
-    let mut failures = 0;
+    let mut failures = Vec::new();
     for (index, mut case) in vectors.cases.into_iter().enumerate() {
         server.world.now.store(case.at, Ordering::Relaxed);
         if case.reset {
@@ -693,7 +695,7 @@ async fn replay(name: &str, text: &str) -> usize {
             restored.await.unwrap();
         }
         if !differences.is_empty() {
-            failures += 1;
+            failures.push(index);
             println!(
                 "=== {name} {index}: {method} {path}\n{headers:?}\n{}\n{}",
                 String::from_utf8_lossy(&body),
@@ -701,18 +703,19 @@ async fn replay(name: &str, text: &str) -> usize {
             );
         }
     }
-    println!("{name}: {failures} requests differ");
+    println!("{name}: {} requests differ", failures.len());
     failures
 }
 
 macro_rules! suites {
-    ($($name:ident: $file:literal),+ $(,)?) => {$(
+    ($($name:ident: $file:literal $(except [$($departure:literal),+])?),+ $(,)?) => {$(
         #[tokio::test]
         async fn $name() {
             if std::env::var("FLOWAY_CONTROL_PLANE_VECTORS").is_ok() {
                 return;
             }
-            assert_eq!(replay(stringify!($name), include_str!($file)).await, 0);
+            let departures: &[usize] = &[$($($departure),+)?];
+            assert_eq!(replay(stringify!($name), include_str!($file)).await, departures);
         }
     )+};
 }
@@ -723,7 +726,9 @@ suites! {
     settings: "settings.generated.json",
     oauth: "oauth.generated.json",
     proxies: "proxies.generated.json",
-    monitoring: "monitoring.generated.json",
+    // Users ask here who may not see the upstreams that served them; see
+    // `hidden_upstreams`.
+    monitoring: "monitoring.generated.json" except [16, 19, 26, 27, 31, 34, 35],
     tools: "tools.generated.json",
     upstreams: "upstreams.generated.json",
     upstream_actions: "upstream-actions.generated.json",
@@ -799,7 +804,7 @@ async fn named_vectors() {
     };
     let mut failures = 0;
     for file in files.split(',') {
-        failures += replay(file, &std::fs::read_to_string(file).unwrap()).await;
+        failures += replay(file, &std::fs::read_to_string(file).unwrap()).await.len();
     }
     assert_eq!(failures, 0);
 }

@@ -268,6 +268,7 @@ pub async fn overview(State(control_plane): Service, caller: Caller, Query(query
                 is_admin: identity.actor.is_admin,
                 visible_user_ids: identity.sorted_user_ids(),
                 visible_upstreams: identity.sorted_upstream_ids(),
+                hides_upstreams: true,
                 start: slices.scan_start.clone(),
                 end: slices.window_end.clone(),
                 owned_keys_only,

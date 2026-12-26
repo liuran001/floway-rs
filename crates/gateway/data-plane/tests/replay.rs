@@ -708,7 +708,7 @@ async fn wire(server: &Server) -> Option<String> {
         repo.all(sql, [], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
     });
     let (key, id) = find.await.unwrap().pop()?;
-    let mut stream = server.dumps.store.open_wire_stream(key, id).await.unwrap()?;
+    let mut stream = server.dumps.store.open_wire_stream(key, id, None).await.unwrap()?;
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
         bytes.extend_from_slice(&chunk.unwrap());

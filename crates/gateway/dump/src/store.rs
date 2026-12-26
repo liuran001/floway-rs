@@ -55,6 +55,15 @@ pub struct DumpListOptions {
     pub query: Option<String>,
     pub failures: bool,
     pub limit: i64,
+    pub seen_upstreams: SeenUpstreams,
+}
+
+/// The upstreams that whom a dump is for may know of; `None` for all. The
+/// others are as if deleted, and what they were sent and answered is left out.
+pub type SeenUpstreams = Option<Vec<String>>;
+
+fn seen_upstreams_param(seen: &SeenUpstreams) -> Option<String> {
+    seen.as_ref().map(|ids| json!(ids).to_string())
 }
 
 /// The JSON of a `DumpRecord`, piece by piece.
@@ -106,7 +115,9 @@ fn rows<T>(
     repo.all(sql, params, |row| Ok(map(row)))?.into_iter().collect()
 }
 
+/// Its first parameter is [`seen_upstreams_param`].
 const DUMP_SOURCE: &str = "FROM dump_records d LEFT JOIN upstreams u ON u.id = d.upstream_id \
+     AND (?1 IS NULL OR u.id IN (SELECT value FROM json_each(?1))) \
      JOIN api_keys k ON k.id = d.key_id AND k.deleted_at IS NULL AND k.dump_retention_seconds IS NOT NULL";
 const UPSTREAM_COLUMNS: &str = "d.upstream_id, u.name AS upstream_name, u.kind AS upstream_kind, u.hue AS upstream_hue";
 
@@ -155,10 +166,15 @@ impl DumpStore {
     }
 
     /// The record as the dashboard reads it, or `None` if it is not kept.
-    pub async fn open_wire_stream(&self, key_id: String, record_id: String) -> anyhow::Result<Option<DumpWireStream>> {
+    pub async fn open_wire_stream(
+        &self,
+        key_id: String,
+        record_id: String,
+        seen_upstreams: SeenUpstreams,
+    ) -> anyhow::Result<Option<DumpWireStream>> {
         let wire = self
             .repo
-            .blocking(move |repo| RecordWire::open(repo, &key_id, &record_id))
+            .blocking(move |repo| RecordWire::open(repo, &key_id, &record_id, &seen_upstreams))
             .await?;
         Ok(wire.map(RecordWire::into_stream))
     }
@@ -328,7 +344,11 @@ fn list(repo: Ctx<'_>, key_id: &str, options: DumpListOptions) -> anyhow::Result
     // Ids order the records of one millisecond, so that a page neither
     // repeats nor skips any.
     let mut conditions = String::from("d.key_id = ? AND d.created_at >= ? - k.dump_retention_seconds * 1000");
-    let mut params: Vec<SqlValue> = vec![key_id.to_owned().into(), repo.now_ms().into()];
+    let mut params: Vec<SqlValue> = vec![
+        seen_upstreams_param(&options.seen_upstreams).into(),
+        key_id.to_owned().into(),
+        repo.now_ms().into(),
+    ];
     if let Some((id, created_at)) = before {
         conditions.push_str(" AND (d.created_at < ? OR (d.created_at = ? AND d.id < ?))");
         params.extend([created_at.into(), created_at.into(), id.into()]);
@@ -424,7 +444,12 @@ fn open_body(files: &FileStore, body: &BodyDescriptor) -> anyhow::Result<Box<dyn
 }
 
 impl RecordWire {
-    fn open(repo: &Repo, key_id: &str, record_id: &str) -> anyhow::Result<Option<Self>> {
+    fn open(
+        repo: &Repo,
+        key_id: &str,
+        record_id: &str,
+        seen_upstreams: &SeenUpstreams,
+    ) -> anyhow::Result<Option<Self>> {
         let context = |part: &str| format!("dump record {record_id} {part}");
         let files = repo.files();
         let found = repo.call_blocking(|repo| {
@@ -436,7 +461,7 @@ impl RecordWire {
                      {DUMP_SOURCE} \
                      WHERE d.key_id = ? AND d.id = ? AND d.created_at >= ? - k.dump_retention_seconds * 1000"
                 ),
-                params![key_id, record_id, repo.now_ms()],
+                params![seen_upstreams_param(seen_upstreams), key_id, record_id, repo.now_ms()],
                 |row| {
                     let body = |column: &'static str, part: &str| -> anyhow::Result<Option<BodyDescriptor>> {
                         let text: Option<String> = row.get(column)?;
@@ -467,6 +492,14 @@ impl RecordWire {
         // answer starts.
         if let Some(body) = wire.upstream_body.take_if(|body| body.kind == BodyType::Capture) {
             wire.capture = Some(CaptureFile::open(open_body(&wire.files, &body)?)?);
+        }
+        if let Some(seen) = seen_upstreams {
+            if wire.metadata.upstream.is_none() {
+                wire.upstream_body = None;
+            }
+            if let Some(capture) = &mut wire.capture {
+                capture.hide_others(seen, wire.metadata.upstream.is_some());
+            }
         }
         Ok(Some(wire))
     }

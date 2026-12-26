@@ -212,6 +212,8 @@ pub(crate) fn write_capture(
 pub(crate) struct CaptureFile {
     frame: Frame,
     bodies: BufReader<Box<dyn Read + Send>>,
+    /// The only upstreams whose exchanges are shown; `None` for all.
+    seen_upstreams: Option<Vec<String>>,
 }
 
 fn redacted(headers: &HeaderLines) -> HeaderLines {
@@ -230,7 +232,21 @@ impl CaptureFile {
             bail!("dump capture frame is truncated");
         }
         let frame = serde_json::from_slice(&line).context("Invalid dump capture frame")?;
-        Ok(Self { frame, bodies })
+        Ok(Self {
+            frame,
+            bodies,
+            seen_upstreams: None,
+        })
+    }
+
+    /// Leaves out the exchanges with upstreams that are not among `seen`, and
+    /// the view of the one that served the request unless `is_server_seen`.
+    pub(crate) fn hide_others(&mut self, seen: &[String], is_server_seen: bool) {
+        self.seen_upstreams = Some(seen.to_vec());
+        if !is_server_seen {
+            // Its bodies come last.
+            self.frame.upstream = None;
+        }
     }
 
     pub(crate) fn has_upstream(&self) -> bool {
@@ -248,10 +264,24 @@ impl CaptureFile {
 
     /// The JSON of `DumpCapture`.
     pub(crate) fn render_capture(&mut self, out: &mut dyn Write) -> anyhow::Result<()> {
-        let Self { frame, bodies } = self;
+        let Self {
+            frame,
+            bodies,
+            seen_upstreams,
+        } = self;
         out.write_all(br#"{"exchanges":["#)?;
-        for (index, exchange) in frame.capture.exchanges.iter().enumerate() {
-            if index > 0 {
+        let mut is_first = true;
+        for exchange in &frame.capture.exchanges {
+            let is_seen = |seen: &Vec<String>| seen.contains(&exchange.upstream_id);
+            if !seen_upstreams.as_ref().is_none_or(is_seen) {
+                let answered = exchange.response.as_ref().map_or(0, |answer| answer.body.byte_length);
+                let length = exchange.request.body.byte_length + answered;
+                if io::copy(&mut bodies.take(length), &mut io::sink())? < length {
+                    bail!("dump capture frame is truncated");
+                }
+                continue;
+            }
+            if !std::mem::take(&mut is_first) {
                 out.write_all(b",")?;
             }
             let FrameRequest {
@@ -308,7 +338,7 @@ impl CaptureFile {
 
     /// The JSON of `DumpUpstreamResponse`, after the capture.
     pub(crate) fn render_upstream(&mut self, out: &mut dyn Write) -> anyhow::Result<()> {
-        let Self { frame, bodies } = self;
+        let Self { frame, bodies, .. } = self;
         let upstream = frame
             .upstream
             .as_ref()

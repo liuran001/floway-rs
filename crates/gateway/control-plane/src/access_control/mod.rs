@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use floway_gateway_access_control::{
     AccessEvaluation, AccessPrincipal, AccessRecord, AccessRecordConflictError, AccessRecordInput, AccessResolution,
-    AccessScope, PermissionDecision, UpstreamEditLevel, resolve_effective_assignments,
+    AccessScope, PermissionDecision, resolve_effective_assignments,
 };
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::upstreams::StoredUpstreamMeta;
@@ -28,6 +28,7 @@ pub use check::{check_many, load_subject_access_resolver};
 use permission_view::{PermissionViewContext, can_view_principal, load_permission_view_context, members_by_group};
 pub use upstream_edit::{
     UpstreamAccess, check_full_upstream_action, resolve_upstream_accesses, resolve_upstream_edit_level,
+    seen_upstream_ids,
 };
 
 /// Whether `subject` may read an upstream or change something of it. There is
@@ -35,8 +36,7 @@ pub use upstream_edit::{
 pub fn is_upstream_visible(repo: Ctx<'_>, subject: &User, upstream_id: &str) -> anyhow::Result<bool> {
     let ids = [upstream_id.to_owned()];
     let accesses = resolve_upstream_accesses(repo, subject, &ids)?;
-    let is_visible = |access: &UpstreamAccess| access.view || access.edit != UpstreamEditLevel::Off;
-    Ok(accesses.iter().any(is_visible) && !repo.upstreams().get_meta_by_ids(&ids)?.is_empty())
+    Ok(accesses.into_iter().any(UpstreamAccess::is_seen) && !repo.upstreams().get_meta_by_ids(&ids)?.is_empty())
 }
 
 const INVALID_ID: &str = "Invalid permission rule ID";

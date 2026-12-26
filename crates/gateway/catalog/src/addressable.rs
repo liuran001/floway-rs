@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use floway_gateway_access_control::{
     AccessEvaluation, AccessPermission, AccessPrincipal, AccessRecord, AccessRequirement, AccessResolver, AccessScope,
-    ModelPattern, ModelUsePlan,
+    ModelPattern, ModelUsePlan, UpstreamEditLevel,
 };
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::model_aliases::ModelAliasRecord;
@@ -76,6 +76,19 @@ impl ModelUse {
         self.resolver.plan_model_use(&self.evaluation)
     }
 
+    /// Whether the user may know which upstream it is.
+    fn sees(&self, upstream_id: &str) -> bool {
+        let scope = AccessScope::Upstream {
+            upstream_id: upstream_id.to_owned(),
+        };
+        let requirements = [
+            AccessRequirement::Flag(AccessPermission::UpstreamView),
+            AccessRequirement::Edit(UpstreamEditLevel::Models),
+        ];
+        let satisfies = |requirement| self.resolver.satisfies(&scope, requirement, &self.evaluation);
+        requirements.into_iter().any(satisfies)
+    }
+
     pub fn allows(&self, upstream_id: &str, model_id: &str) -> bool {
         let scope = AccessScope::UpstreamModel {
             upstream_id: upstream_id.to_owned(),
@@ -134,7 +147,11 @@ impl Assembly {
         if form == AddressableForm::Prefixed {
             let surfaced = Arc::make_mut(&mut model);
             let name = surfaced.display_name.as_ref().unwrap_or(&surfaced.id);
-            surfaced.display_name = Some(format!("{}: {name}", upstream.name));
+            surfaced.display_name = Some(match upstream.visible {
+                true => format!("{}: {name}", upstream.name),
+                // Told apart by the prefix, which the id has too.
+                false => format!("{}{name}", public_id.strip_suffix(&*surfaced.id).unwrap_or_default()),
+            });
             surfaced.id.clone_from(&public_id);
         }
         if listed && !self.listed.contains(&public_id) {
@@ -170,13 +187,20 @@ fn assemble(catalog: UpstreamCatalog, rules: Option<(&ModelUse, &ModelUsePlan)>)
             hue,
             model_prefix,
         } = upstream;
+        let visible = rules.is_none_or(|(model_use, _)| model_use.sees(&id));
         let rules = rules.filter(|(_, plan)| plan.upstreams_with_model_rules.contains(&id));
         let forms = match &model_prefix {
             None => &[AddressableForm::Unprefixed][..],
             Some(prefix) => &prefix.addressable,
         };
         let models = models.remove(&id).unwrap_or_default();
-        let upstream = Arc::new(CatalogUpstreamMeta { id, kind, name, hue });
+        let upstream = Arc::new(CatalogUpstreamMeta {
+            id,
+            kind,
+            name,
+            hue,
+            visible,
+        });
         // An upstream may have one id in several kinds.
         let mut allowed = HashMap::new();
         for model in models {
@@ -200,7 +224,7 @@ fn assemble(catalog: UpstreamCatalog, rules: Option<(&ModelUse, &ModelUsePlan)>)
     assembly.finish()
 }
 
-/// `assembleResolvedMatches`.
+/// `assembleResolvedMatches`. Nobody is told of these upstreams.
 fn assemble_matches(matches: Vec<ResolvedUpstreamModelMatch>) -> Arc<[AddressableIdEntry]> {
     let mut assembly = Assembly::default();
     for found in matches {
@@ -210,6 +234,7 @@ fn assemble_matches(matches: Vec<ResolvedUpstreamModelMatch>) -> Arc<[Addressabl
             kind: record.kind.clone(),
             name: record.name.clone(),
             hue: record.hue,
+            visible: true,
         });
         let prefix = record.model_prefix.as_ref();
         let listed = prefix.is_none_or(|prefix| prefix.listed.contains(&found.matched_form));

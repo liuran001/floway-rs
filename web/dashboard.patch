@@ -151,6 +151,21 @@ index 0000000..cfef0c2
 +  if (code === 'username_taken') return { field: 'username', message };
 +  return { field: code.startsWith('invitation_code_') ? 'invitationCode' : null, message };
 +};
+diff --git a/web/app/src/api/types.ts b/web/app/src/api/types.ts
+index 1e59c40..828bf37 100644
+--- a/web/app/src/api/types.ts
++++ b/web/app/src/api/types.ts
+@@ -24,7 +24,9 @@ export type ControlPlaneUser = ControlPlaneUserDirectory['users'][number];
+ export type ControlPlaneGroup = ControlPlaneUserDirectory['groups'][number];
+ export type UpstreamOption = InferResponseType<typeof api.api['upstream-options']['$get'], 200>[number];
+ 
+-export type ControlPlaneModel = InferResponseType<typeof api.api.models.$get, 200>['data'][number];
++// `hiddenUpstreamIds` are those of its upstreams that the caller may use but
++// not see. Nothing but the id is told of them.
++export type ControlPlaneModel = InferResponseType<typeof api.api.models.$get, 200>['data'][number] & { hiddenUpstreamIds?: string[] };
+ export type ListedUpstreamRecord = InferResponseType<typeof api.api.upstreams.$get, 200>[number];
+ export type SearchConfig = InferResponseType<typeof api.api['search-config']['$get'], 200>;
+ export type BackupImportCounts = InferResponseType<typeof api.api.import.$post, 200>['imported'];
 diff --git a/web/app/src/api/upstream-trials.ts b/web/app/src/api/upstream-trials.ts
 new file mode 100644
 index 0000000..0778911
@@ -302,6 +317,29 @@ index d03e8df..7554512 100644
      {administratorBypass && <OutcomeMessageBar intent="info">{t('permissions.administratorBypass')}</OutcomeMessageBar>}
  
      <Field className="min-w-0" label={{ children: renderScopeHeader }} validationMessage={scopeError ?? undefined} validationState={scopeError ? 'error' : 'none'}>
+diff --git a/web/app/src/components/api-keys/detail-page.tsx b/web/app/src/components/api-keys/detail-page.tsx
+index 3afad3c..48133c9 100644
+--- a/web/app/src/components/api-keys/detail-page.tsx
++++ b/web/app/src/components/api-keys/detail-page.tsx
+@@ -390,7 +390,8 @@ export function ApiKeyDetailPage({
+         icon={<TextEditStyle24Regular />}
+       />
+ 
+-      <UpstreamAccessControl
++      {/* Who sees no upstream has none to choose from. */}
++      {(upstreams.length > 0 || values.upstreamOverride) && <UpstreamAccessControl
+         available={upstreams}
+         disabled={saving}
+         ids={values.upstreamIds}
+@@ -399,7 +400,7 @@ export function ApiKeyDetailPage({
+           setValue('upstreamOverride', next.override);
+           setValue('upstreamIds', next.ids);
+         }}
+-      />
++      />}
+ 
+       <Controller
+         control={control}
 diff --git a/web/app/src/components/document-title-sync.tsx b/web/app/src/components/document-title-sync.tsx
 index c19afd3..c1e317a 100644
 --- a/web/app/src/components/document-title-sync.tsx
@@ -1309,6 +1347,21 @@ index 3100942..d0d8bfb 100644
  
        {serverError && (
          <OutcomeMessageBar className="mt-[18px]" onDismiss={() => setServerError(null)}>
+diff --git a/web/app/src/components/models/reachability.ts b/web/app/src/components/models/reachability.ts
+index 0d8559f..7dc474d 100644
+--- a/web/app/src/components/models/reachability.ts
++++ b/web/app/src/components/models/reachability.ts
+@@ -5,7 +5,9 @@ import { indexCatalog } from './catalog-index';
+ const realModelReachable = (
+   model: ControlPlaneModel,
+   cap: readonly string[] | null,
+-) => cap === null || model.upstreams.some(upstream => cap.includes(upstream.id));
++) => cap === null
++  || model.upstreams.some(upstream => cap.includes(upstream.id))
++  || (model.hiddenUpstreamIds?.some(id => cap.includes(id)) ?? false);
+ 
+ export const reachableTargets = (
+   alias: ControlPlaneModel,
 diff --git a/web/app/src/components/overview/system-status-card.tsx b/web/app/src/components/overview/system-status-card.tsx
 index 64e6438..8de31fb 100644
 --- a/web/app/src/components/overview/system-status-card.tsx
@@ -2884,6 +2937,39 @@ index 0000000..ba3754c
 +    </section>
 +  );
 +}
+diff --git a/web/app/src/routes/dashboard-monitor-performance.tsx b/web/app/src/routes/dashboard-monitor-performance.tsx
+index da9ce0e..c7cfe4e 100644
+--- a/web/app/src/routes/dashboard-monitor-performance.tsx
++++ b/web/app/src/routes/dashboard-monitor-performance.tsx
+@@ -45,7 +45,7 @@ import { useFirstPoll, useNewerPageData } from '../use-page-data';
+ import type { Route } from './+types/dashboard-monitor-performance';
+ import { requireDashboardUser } from './guards';
+ import { revalidateOnPathnameChange } from './revalidation';
+-import { sortApiKeyIdsByName } from '@floway-dev/gateway-contracts';
++import { sortApiKeyIdsByName, usageWithoutUpstreamDimensionValue } from '@floway-dev/gateway-contracts';
+ import { useLocale } from '@floway-dev/web-i18n';
+ import { formatDuration, formatCount, formatTokenRateFromTpot, useEntryRewrite } from '@floway-dev/web-lib';
+ import {
+@@ -339,7 +339,9 @@ export default function DashboardMonitorPerformance({ loaderData }: Route.Compon
+     ...changeMonitoringFilter(current, key, value, identityContext),
+   }));
+   const buckets = useMemo(() => dashboardChartBuckets(loadedQuery.range, loadedAt), [loadedAt, loadedQuery.range]);
+-  const labels = useMemo(() => overview && performanceLabels(overview, overview.upstreams), [overview]);
++  // Stands for every upstream that the user may not see.
++  const hiddenUpstream = useMemo(() => ({ id: usageWithoutUpstreamDimensionValue, name: t('monitoring.usage.filters.unknownUpstream'), hue: 0 }), [t]);
++  const labels = useMemo(() => overview && performanceLabels(overview, [...overview.upstreams, hiddenUpstream]), [hiddenUpstream, overview]);
+   const chartData = useMemo(() => {
+     if (overview === null || labels === null || dataset === null) return null;
+     return buildPerformanceChartData({
+@@ -525,7 +527,7 @@ export default function DashboardMonitorPerformance({ loaderData }: Route.Compon
+             labels={rankingDataset === undefined ? labels : performanceLabels({
+               users: [...overview.users, ...rankingDataset.snapshot.users],
+               keys: rankingDataset.snapshot.keys,
+-            }, [...overview.upstreams, ...rankingDataset.snapshot.upstreams])}
++            }, [...overview.upstreams, ...rankingDataset.snapshot.upstreams, hiddenUpstream])}
+             membersByGroup={tableView.membersByGroup}
+             onSortChange={setSort} percentile={percentile} rows={tableView.rows} sort={sort} />}
+         </Panel>
 diff --git a/web/app/src/routes/dashboard-providers-upstreams.tsx b/web/app/src/routes/dashboard-providers-upstreams.tsx
 index 514c6eb..7e33bc0 100644
 --- a/web/app/src/routes/dashboard-providers-upstreams.tsx

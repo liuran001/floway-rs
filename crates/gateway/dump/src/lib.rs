@@ -17,5 +17,5 @@ mod wire;
 pub use accumulator::{CapturedResponse, DumpAccumulator, Dumps, RequestLogConfig, RequestSnapshot};
 pub use broker::DumpBroker;
 pub use events::DumpEvents;
-pub use store::{DumpListOptions, DumpStore, DumpWireStream};
+pub use store::{DumpListOptions, DumpStore, DumpWireStream, SeenUpstreams};
 pub use ulid::ulid;

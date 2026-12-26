@@ -38,6 +38,8 @@ pub struct CatalogUpstreamMeta {
     pub kind: String,
     pub name: String,
     pub hue: i64,
+    /// Whether whom the catalog is for may know which upstream it is.
+    pub visible: bool,
 }
 
 /// What one upstream has under a model id.

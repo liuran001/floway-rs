@@ -43,6 +43,10 @@ struct Model {
     #[serde(flatten)]
     model: PublicModel,
     upstreams: Vec<UpstreamOfModel>,
+    /// Those the caller may not see. The ids tell which models a key that is
+    /// limited to them reaches.
+    #[serde(rename = "hiddenUpstreamIds", skip_serializing_if = "Vec::is_empty")]
+    hidden_upstream_ids: Vec<String>,
     /// The id is accepted but not listed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unlisted: bool,
@@ -58,7 +62,8 @@ struct Models {
 }
 
 fn row(model: InternalModel, upstreams: &[Arc<CatalogUpstreamMeta>], unlisted: bool) -> Model {
-    let upstreams = upstreams.iter().map(|upstream| UpstreamOfModel {
+    let (visible, hidden): (Vec<_>, Vec<_>) = upstreams.iter().partition(|upstream| upstream.visible);
+    let visible = visible.into_iter().map(|upstream| UpstreamOfModel {
         kind: upstream.kind.clone(),
         id: upstream.id.clone(),
         name: upstream.name.clone(),
@@ -66,7 +71,8 @@ fn row(model: InternalModel, upstreams: &[Arc<CatalogUpstreamMeta>], unlisted: b
     });
     Model {
         model: to_public_model(model),
-        upstreams: upstreams.collect(),
+        upstreams: visible.collect(),
+        hidden_upstream_ids: hidden.into_iter().map(|upstream| upstream.id.clone()).collect(),
         unlisted,
     }
 }

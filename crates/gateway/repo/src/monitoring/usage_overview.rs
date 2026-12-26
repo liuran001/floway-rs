@@ -26,6 +26,9 @@ pub struct UsageOverviewQuery {
     pub is_admin: bool,
     pub visible_user_ids: Vec<i64>,
     pub visible_upstreams: Vec<String>,
+    /// Whether those not among `visible_upstreams` are left unnamed, as rows
+    /// without an upstream are, unless `is_admin`.
+    pub hides_upstreams: bool,
     pub start: String,
     pub end: String,
     pub owned_keys_only: bool,
@@ -181,6 +184,8 @@ impl<'q> Reader<'q> {
             })
         })?;
         let upstream_id = row.get_ref(2)?.as_str_or_null()?;
+        let is_visible = upstream_id.is_some_and(|id| query.visible_upstreams.iter().any(|known| known == id));
+        let upstream_id = upstream_id.filter(|_| is_visible || query.is_admin || !query.hides_upstreams);
         // No upstream has an id of this kind.
         let upstream = self.upstreams.id(upstream_id.unwrap_or("\0"));
         let upstream_facts = self.upstream_facts.get(upstream, || {
@@ -190,7 +195,7 @@ impl<'q> Reader<'q> {
             );
             Ok(UpstreamFacts {
                 value: self.upstream_values.id(&value),
-                is_visible: upstream_id.is_some_and(|id| query.visible_upstreams.iter().any(|known| known == id)),
+                is_visible,
                 passes: passes(&query.filters.upstreams, value.as_str()),
             })
         })?;

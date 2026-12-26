@@ -14,6 +14,13 @@ pub struct UpstreamAccess {
     pub edit: UpstreamEditLevel,
 }
 
+impl UpstreamAccess {
+    /// Whether the upstream may be known to exist.
+    pub fn is_seen(self) -> bool {
+        self.view || self.edit != UpstreamEditLevel::Off
+    }
+}
+
 /// What `subject` may do with each upstream, in the order of `upstream_ids`.
 pub fn resolve_upstream_accesses(
     repo: Ctx<'_>,
@@ -58,9 +65,19 @@ pub fn can_view_upstreams(repo: Ctx<'_>, subject: &User) -> anyhow::Result<bool>
         return Ok(true);
     }
     let accesses = resolve_upstream_accesses(repo, subject, &repo.upstreams().list_ids()?)?;
-    Ok(accesses
-        .iter()
-        .any(|access| access.view || access.edit != UpstreamEditLevel::Off))
+    Ok(accesses.into_iter().any(UpstreamAccess::is_seen))
+}
+
+/// The upstreams `subject` may know of. `None` for an administrator, who may
+/// know of all, also of those that are gone.
+pub fn seen_upstream_ids(repo: Ctx<'_>, subject: &User) -> anyhow::Result<Option<Vec<String>>> {
+    if subject.is_admin {
+        return Ok(None);
+    }
+    let ids = repo.upstreams().list_ids()?;
+    let accesses = resolve_upstream_accesses(repo, subject, &ids)?;
+    let seen = ids.into_iter().zip(accesses).filter(|(_, access)| access.is_seen());
+    Ok(Some(seen.map(|(id, _)| id).collect()))
 }
 
 pub fn resolve_upstream_edit_level(

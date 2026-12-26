@@ -264,7 +264,7 @@ impl Fixture {
         let stream = self
             .dumps
             .store
-            .open_wire_stream(key_id.into(), id.into())
+            .open_wire_stream(key_id.into(), id.into(), None)
             .await
             .unwrap()?;
         let chunks: Vec<_> = stream.map(Result::unwrap).collect().await;
@@ -552,6 +552,7 @@ async fn records_what_typescript_records() {
             query: query.options.q.clone(),
             failures: query.options.failures,
             limit: query.options.limit,
+            seen_upstreams: None,
         };
         let list = fixture.dumps.store.list(query.key_id.clone(), options).await.unwrap();
         let list: Vec<Value> = list
@@ -628,7 +629,7 @@ async fn broken_captures_fail_before_or_in_the_stream() {
     let open = async |files: &[(&str, &[u8])]| {
         let fixture = with_record(files, column, value).await;
         let store = &fixture.dumps.store;
-        match store.open_wire_stream("kept".into(), "r".into()).await {
+        match store.open_wire_stream("kept".into(), "r".into(), None).await {
             Err(error) => Err(error.to_string()),
             Ok(stream) => {
                 let mut end = None;
@@ -656,6 +657,54 @@ async fn broken_captures_fail_before_or_in_the_stream() {
         open(&[("up", &frame("123"))]).await,
         Ok(Some("dump capture frame is truncated".into()))
     );
+}
+
+#[tokio::test]
+async fn upstreams_that_may_not_be_seen_are_left_out() {
+    let body = |length: u64| json!({ "encoding": "utf8", "byteLength": length });
+    let request = |url: &str| json!({ "url": url, "method": "POST", "headers": [], "body": body(2) });
+    let answer = json!({ "status": 500, "headers": [], "body": body(2), "complete": true, "error": null });
+    let frame = json!({
+        "capture": {
+            "exchanges": [
+                { "upstreamId": "u1", "request": request("https://one"), "response": answer, "error": null },
+                { "upstreamId": "u2", "request": request("https://two"), "response": null, "error": "gone" },
+            ],
+            "response": { "body": body(3), "complete": true, "error": null },
+        },
+        "upstream": { "status": 200, "headers": [], "body": { "type": "bytes", "body": body(2) } },
+    });
+    let fixture = with_record(
+        &[("up", format!("{frame}\nabcdefghijk").as_bytes())],
+        ", upstream_id, response_upstream_body_descriptor",
+        r#", 'u2', '{"key":"up","type":"capture"}'"#,
+    )
+    .await;
+    let read = async |seen: Option<&[&str]>| {
+        let seen = seen.map(|ids| ids.iter().map(|&id| id.to_owned()).collect());
+        let store = &fixture.dumps.store;
+        let stream = store.open_wire_stream("kept".into(), "r".into(), seen);
+        let chunks: Vec<_> = stream.await.unwrap().unwrap().map(Result::unwrap).collect().await;
+        let wire: Value = serde_json::from_slice(&chunks.concat()).unwrap();
+        let exchanges = wire["capture"]["exchanges"].as_array().unwrap().iter();
+        json!([
+            exchanges
+                .map(|exchange| json!([
+                    exchange["upstreamId"],
+                    exchange["request"]["body"]["data"],
+                    exchange["response"]["body"]["data"],
+                ]))
+                .collect::<Vec<_>>(),
+            wire["capture"]["response"]["body"]["data"],
+            wire["meta"]["upstream"]["name"],
+            wire["response"]["upstream"]["body"]["body"]["data"],
+        ])
+    };
+    let (one, two) = (json!(["u1", "ab", "cd"]), json!(["u2", "ef", null]));
+    assert_eq!(read(None).await, json!([[one, two], "ghi", "Second", "jk"]));
+    assert_eq!(read(Some(&["u1"])).await, json!([[one], "ghi", null, null]));
+    assert_eq!(read(Some(&["u2"])).await, json!([[two], "ghi", "Second", "jk"]));
+    assert_eq!(read(Some(&[])).await, json!([[], "ghi", null, null]));
 }
 
 /// A request body in a file that is gone.

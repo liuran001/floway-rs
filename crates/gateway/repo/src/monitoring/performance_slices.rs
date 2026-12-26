@@ -22,6 +22,9 @@ pub struct PerformanceSliceQuery {
     pub is_admin: bool,
     pub visible_user_ids: Vec<i64>,
     pub visible_upstreams: Vec<String>,
+    /// Whether those not among `visible_upstreams` are left unnamed, as rows
+    /// without an upstream are, unless `is_admin`.
+    pub hides_upstreams: bool,
     pub start: String,
     pub end: String,
     pub filters: PerformanceOverviewFilters,
@@ -94,6 +97,7 @@ pub(crate) fn query_performance_slices(
         is_admin: query.is_admin,
         visible_user_ids: &query.visible_user_ids,
         visible_upstreams: &query.visible_upstreams,
+        hides_upstreams: query.hides_upstreams && !query.is_admin,
         start: &query.start,
         end: &query.end,
         owned_keys_only: query.owned_keys_only,

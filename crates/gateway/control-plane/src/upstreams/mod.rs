@@ -183,8 +183,7 @@ pub async fn list(State(control_plane): Service, caller: Caller) -> Answer {
         let ids = records.iter().map(|record| record.id.clone()).collect();
         let accesses = accesses_by_id(repo, &caller, ids)?;
 
-        let seen = |access: &UpstreamAccess| access.view || access.edit != UpstreamEditLevel::Off;
-        let visible = records.iter().zip(&accesses).filter(|(_, access)| seen(access));
+        let visible = records.iter().zip(&accesses).filter(|(_, access)| access.is_seen());
         let visible: Vec<String> = visible.map(|(record, _)| record.id.clone()).collect();
         let manual_models = repo.upstream_models().list_manual_models_by_upstreams(&visible)?;
         let manual_models: HashMap<String, Vec<UpstreamModelConfig>> = manual_models.into_iter().collect();
@@ -198,7 +197,7 @@ pub async fn list(State(control_plane): Service, caller: Caller) -> Answer {
                 UpstreamEditLevel::Full => group.or(Some(&record.id)),
                 _ => None,
             };
-            if !seen(access) {
+            if !access.is_seen() {
                 continue;
             }
             let manual_models = manual_models.get(&record.id).map(Vec::as_slice).unwrap_or_default();
@@ -309,6 +308,10 @@ pub async fn options(State(control_plane): Service, caller: Caller, Query(query)
             uses = inspect_model_use(repo, &caller, &asked)?;
             if let Some(uses) = &uses {
                 upstreams.retain(|upstream| uses.get(&upstream.id).is_some_and(|model_use| model_use.allowed));
+                // To use an upstream is not to know of it.
+                let ids: Vec<_> = upstreams.iter().map(|upstream| upstream.id.clone()).collect();
+                let mut accesses = resolve_upstream_accesses(repo, &caller.user, &ids)?.into_iter();
+                upstreams.retain(|_| accesses.next().is_some_and(UpstreamAccess::is_seen));
             }
         }
         upstreams.sort_by_key(|upstream| upstream.sort_order);
@@ -345,7 +348,7 @@ pub async fn get(State(control_plane): Service, caller: Caller, params: Params) 
     let id = params.get("id").to_owned();
     let get = move |repo: Ctx<'_>, vendors: Vendors<'_>| -> Result<Map<String, Value>, Fault> {
         let access = access_to(repo, &caller, &id)?;
-        if !access.view && access.edit == UpstreamEditLevel::Off {
+        if !access.is_seen() {
             return Err(not_found(NOT_FOUND));
         }
         let record = repo.upstreams().get_by_id(&id)?;

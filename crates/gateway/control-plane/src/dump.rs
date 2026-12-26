@@ -8,8 +8,8 @@ use axum::body::{Body as ResponseBody, Bytes};
 use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::IntoResponse as _;
-use floway_gateway_contracts::dump::{DumpErrorMeta, DumpMetadata};
-use floway_gateway_dump::DumpListOptions;
+use floway_gateway_contracts::dump::{DumpErrorMeta, DumpMetadata, DumpUpstreamRef};
+use floway_gateway_dump::{DumpListOptions, SeenUpstreams};
 use floway_gateway_runtime::Caller;
 use futures_util::StreamExt as _;
 use futures_util::stream::{once, unfold};
@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::access_control::seen_upstream_ids;
 use crate::api_keys::owned_key;
 use crate::http::{Answer, ControlPlane, Fault, Params, Query, Service, checked, not_found, ok};
 use crate::schemas;
@@ -35,15 +36,23 @@ checked! {
     ListQuery: schemas::dump_list_query(),
 }
 
-/// The id of an API key of the caller's whose requests are recorded.
-async fn recorded_key(control_plane: &ControlPlane, caller: Caller, params: &Params) -> Result<String, Fault> {
+/// The id of an API key of the caller's whose requests are recorded, and the
+/// upstreams the caller may know of.
+async fn recorded_key(
+    control_plane: &ControlPlane,
+    caller: Caller,
+    params: &Params,
+) -> Result<(String, SeenUpstreams), Fault> {
     let id = params.get("keyId").to_owned();
-    let key = control_plane.call(move |repo| owned_key(repo, caller.user.id, &id));
-    let key = key.await?;
+    let found = control_plane.call(move |repo| {
+        let key = owned_key(repo, caller.user.id, &id)?;
+        Ok((key, seen_upstream_ids(repo, &caller.user)?))
+    });
+    let (key, seen_upstreams) = found.await?;
     if key.dump_retention_seconds.is_none() {
         return Err(not_found("Request logging is not enabled for this API key."));
     }
-    Ok(key.id)
+    Ok((key.id, seen_upstreams))
 }
 
 pub async fn list(
@@ -52,8 +61,9 @@ pub async fn list(
     params: Params,
     Query(query): Query<ListQuery>,
 ) -> Answer {
-    let key_id = recorded_key(&control_plane, caller, &params).await?;
+    let (key_id, seen_upstreams) = recorded_key(&control_plane, caller, &params).await?;
     let options = DumpListOptions {
+        seen_upstreams,
         before: query.before,
         failures: query.failures.as_deref() == Some("true"),
         query: query.q,
@@ -64,9 +74,13 @@ pub async fn list(
 }
 
 pub async fn detail(State(control_plane): Service, caller: Caller, params: Params) -> Answer {
-    let key_id = recorded_key(&control_plane, caller, &params).await?;
+    let (key_id, seen_upstreams) = recorded_key(&control_plane, caller, &params).await?;
     let id = params.get("recordId").to_owned();
-    let record = control_plane.dumps.store.open_wire_stream(key_id, id).await?;
+    let record = control_plane
+        .dumps
+        .store
+        .open_wire_stream(key_id, id, seen_upstreams)
+        .await?;
     let record = record.ok_or_else(|| not_found("Record not found"))?;
     let headers = [(CONTENT_TYPE, "application/json")];
     Ok((headers, ResponseBody::from_stream(record)).into_response())
@@ -77,9 +91,25 @@ struct Filter {
     failures: bool,
     /// In lower case.
     text: String,
+    seen_upstreams: SeenUpstreams,
 }
 
 impl Filter {
+    /// The dump as whom it is for may see it.
+    fn shown(&self, dump: Arc<DumpMetadata>) -> Arc<DumpMetadata> {
+        let is_hidden = |upstream: &DumpUpstreamRef| {
+            let seen = self.seen_upstreams.as_ref();
+            seen.is_some_and(|seen| !seen.contains(&upstream.id))
+        };
+        match dump.upstream.as_ref().is_some_and(is_hidden) {
+            false => dump,
+            true => Arc::new(DumpMetadata {
+                upstream: None,
+                ..DumpMetadata::clone(&dump)
+            }),
+        }
+    }
+
     fn takes(&self, dump: &DumpMetadata) -> bool {
         let is_failure = dump.persisted.error.is_some() || dump.persisted.status.is_some_and(|status| status >= 400);
         if self.failures && !is_failure {
@@ -121,7 +151,7 @@ async fn next_event(
 ) -> Option<(Bytes, Option<(UnboundedReceiver<Arc<DumpMetadata>>, Filter)>)> {
     let (mut dumps, filter) = state?;
     loop {
-        let dump = dumps.recv().await?;
+        let dump = filter.shown(dumps.recv().await?);
         if filter.takes(&dump) {
             return match event("appended", &*dump) {
                 Ok(event) => Some((event, Some((dumps, filter)))),
@@ -144,8 +174,9 @@ pub async fn stream(
     params: Params,
     Query(query): Query<ListQuery>,
 ) -> Answer {
-    let key_id = recorded_key(&control_plane, caller, &params).await?;
+    let (key_id, seen_upstreams) = recorded_key(&control_plane, caller, &params).await?;
     let filter = Filter {
+        seen_upstreams: seen_upstreams.clone(),
         failures: query.failures.as_deref() == Some("true"),
         text: query.q.as_deref().unwrap_or_default().to_lowercase(),
     };
@@ -156,6 +187,7 @@ pub async fn stream(
         query: query.q,
         failures: filter.failures,
         limit: DEFAULT_LIMIT,
+        seen_upstreams,
     };
     let records = control_plane.dumps.store.list(key_id, options).await?;
     let snapshot = event("snapshot", &json!({ "records": records }))?;

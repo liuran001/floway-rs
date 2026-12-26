@@ -85,7 +85,16 @@ async fn lists_and_resolves_as_typescript_does() {
     let worlds: Vec<World> = serde_json::from_str(&worlds).unwrap();
     for (at, world) in worlds.into_iter().enumerate() {
         let db = SqlDatabase::open_in_memory().unwrap();
-        let setup = world.setup.join(";\n");
+        // The TypeScript implementation names upstreams also to those who may
+        // not see them, so all may here.
+        let all_see = r#"
+            INSERT INTO access_records
+            (principal_type, principal_id, scope_json, scope_key, sort_order, values_json, created_at, updated_at)
+            SELECT 'user', users.id, json_object('kind', 'upstream', 'upstreamId', upstreams.id),
+            json_array('upstream', upstreams.id), 0, json_object('Upstream.View', json('true')), '', ''
+            FROM users, upstreams WHERE true ON CONFLICT DO UPDATE
+            SET values_json = json_set(values_json, '$."Upstream.View"', json('true'))"#;
+        let setup = format!("{};{all_see}", world.setup.join(";\n"));
         db.call(move |conn| {
             apply_migrations(conn, &MigrationSource::Embedded)?;
             Ok(conn.execute_batch(&setup)?)

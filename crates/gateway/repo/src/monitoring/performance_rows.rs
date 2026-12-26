@@ -7,6 +7,7 @@ use floway_gateway_contracts::metrics::PerformanceOperation;
 use floway_gateway_contracts::performance::{
     PerformanceDimensionValues, PerformanceGroupBy, PerformanceMetric, PerformanceOverviewFilters,
 };
+use floway_gateway_contracts::usage_metrics::USAGE_WITHOUT_UPSTREAM_DIMENSION_VALUE;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Row, params_from_iter};
 
@@ -20,6 +21,7 @@ pub(super) struct Selection<'q> {
     pub is_admin: bool,
     pub visible_user_ids: &'q [i64],
     pub visible_upstreams: &'q [String],
+    pub hides_upstreams: bool,
     pub start: &'q str,
     pub end: &'q str,
     pub owned_keys_only: bool,
@@ -145,6 +147,14 @@ pub(super) struct PerformanceRows {
 }
 
 #[derive(Clone, Copy)]
+struct UpstreamFacts {
+    /// The number of what it is called; hidden ones share one.
+    shown: usize,
+    is_visible: bool,
+    passes: bool,
+}
+
+#[derive(Clone, Copy)]
 struct KeyFacts {
     user: Option<usize>,
     is_owned: bool,
@@ -166,7 +176,7 @@ impl PerformanceRows {
         let mut key_facts: PerId<KeyFacts> = PerId::default();
         let mut hours: PerId<()> = PerId::default();
         let mut model_passes: PerId<bool> = PerId::default();
-        let mut upstream_facts: PerId<(bool, bool)> = PerId::default();
+        let mut upstream_facts: PerId<UpstreamFacts> = PerId::default();
         let mut operation_passes: PerId<bool> = PerId::default();
         let mut runtime_passes: PerId<bool> = PerId::default();
         let mut stmt = ctx.conn.prepare_cached(&format!(
@@ -193,19 +203,25 @@ FROM performance_summary WHERE {}",
                             || owner.is_some_and(|user_id| filters.user_ids.contains(&user_id))),
                 })
             })?;
-            let (upstream_is_visible, upstream_passes) = upstream_facts.get(upstream, || {
+            let upstream_facts = upstream_facts.get(upstream, || {
                 let name = this.upstreams.name(upstream);
-                Ok((
-                    selection.visible_upstreams.iter().any(|known| known == name),
-                    passes(&filters.upstreams, name),
-                ))
+                let is_visible = selection.visible_upstreams.iter().any(|known| known == name);
+                let shown = match is_visible || !selection.hides_upstreams {
+                    true => upstream,
+                    false => this.upstreams.id(USAGE_WITHOUT_UPSTREAM_DIMENSION_VALUE),
+                };
+                Ok(UpstreamFacts {
+                    shown,
+                    is_visible,
+                    passes: passes(&filters.upstreams, this.upstreams.name(shown)),
+                })
             })?;
-            if !facts.is_visible && !upstream_is_visible {
+            if !facts.is_visible && !upstream_facts.is_visible {
                 this.index.insert(coordinate, None);
                 continue;
             }
             let passes = facts.passes
-                && upstream_passes
+                && upstream_facts.passes
                 && model_passes.get(model, || Ok(passes(&filters.models, this.models.name(model))))?
                 && operation_passes.get(operation, || {
                     Ok(passes(&filters.operations, this.operations.name(operation)))
@@ -230,7 +246,7 @@ FROM performance_summary WHERE {}",
                 key,
                 user: facts.user,
                 model,
-                upstream,
+                upstream: upstream_facts.shown,
                 operation,
                 runtime_location,
                 is_owned: facts.is_owned,
