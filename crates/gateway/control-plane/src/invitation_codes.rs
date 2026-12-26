@@ -5,8 +5,9 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use floway_gateway_access_control::{AccessPrincipal, AccessRecordInput};
 use floway_gateway_repo::Ctx;
-use floway_gateway_repo::invitation_codes::{InvitationCode, InvitationUse, RegistrationSettings};
+use floway_gateway_repo::invitation_codes::{InvitationCode, InvitationUse, NewAccountAccess, RegistrationSettings};
 use floway_gateway_repo::users::{NewUser, User};
 use floway_json::date::{self, iso_string};
 use serde::Deserialize;
@@ -16,13 +17,14 @@ use crate::auth::DISABLED;
 use crate::auth::security::keep_challenge;
 use crate::auth::session::{complete_login_response, issue_session_response};
 use crate::http::{
-    Answer, Body, Fault, Params, Service, atomically, checked, created, done, not_found, ok, present, refused,
+    Answer, Body, Fault, Params, Service, atomically, bad_request, checked, created, done, not_found, ok, present,
+    refused,
 };
 use crate::oauth::SignupPolicy;
 use crate::schemas;
 use crate::shared::ids::short_id;
 use crate::shared::passwords::hash_password;
-use crate::users::{TAKEN, create_account};
+use crate::users::{TAKEN, check_groups, create_account};
 
 const NOT_FOUND: &str = "Invitation code not found";
 pub const CODE_REQUIRED: &str = "invitation_code_required";
@@ -35,6 +37,10 @@ const CODE_LETTERS: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /// proved who they are.
 const REACTIVATION: &str = "reactivation";
 
+fn yes() -> bool {
+    true
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateCode {
@@ -42,7 +48,12 @@ pub struct CreateCode {
     code: Option<String>,
     max_uses: Option<i64>,
     valid_for_seconds: Option<i64>,
+    #[serde(default = "yes")]
+    allows_registration: bool,
     allows_reactivation: bool,
+    access: Option<NewAccountAccess>,
+    #[serde(default)]
+    note: String,
 }
 
 #[derive(Deserialize)]
@@ -53,7 +64,16 @@ pub struct UpdateCode {
     /// Counted from when the code was made.
     #[serde(default, deserialize_with = "present")]
     valid_for_seconds: Option<Option<i64>>,
+    allows_registration: Option<bool>,
     allows_reactivation: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    access: Option<Option<NewAccountAccess>>,
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct OpenAccess {
+    access: Option<NewAccountAccess>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +93,7 @@ pub struct Reactivate {
 
 checked! {
     RegistrationSettings: schemas::registration_settings_body(),
+    OpenAccess: schemas::open_access_body(),
     CreateCode: schemas::create_invitation_code_body(),
     UpdateCode: schemas::update_invitation_code_body(),
     Register: schemas::auth_register_body(),
@@ -114,19 +135,63 @@ pub async fn put_registration(State(control_plane): Service, Body(settings): Bod
     ok(&settings)
 }
 
+fn check_access(repo: Ctx<'_>, access: Option<&NewAccountAccess>) -> Result<(), Fault> {
+    check_groups(repo, access.map(|access| &*access.group_ids))
+}
+
+/// What accounts start with that register without a code, and the group they
+/// join while that is not said.
+pub async fn get_open_access(State(control_plane): Service) -> Answer {
+    let policy = SignupPolicy::read(&control_plane.env)?;
+    let answer = control_plane.call(move |repo| {
+        Ok(json!({
+            "access": repo.invitation_codes().open_access()?,
+            "defaultGroupId": policy.default_group(repo)?.map(|group| group.id),
+        }))
+    });
+    ok(&answer.await?)
+}
+
+pub async fn put_open_access(state: Service, Body(OpenAccess { access }): Body<OpenAccess>) -> Answer {
+    let save = state.0.call(move |repo| {
+        check_access(repo, access.as_ref())?;
+        Ok(repo.invitation_codes().save_open_access(access.as_ref())?)
+    });
+    save.await?;
+    get_open_access(state).await
+}
+
 pub async fn list(State(control_plane): Service) -> Answer {
     ok(&control_plane.call(|repo| Ok(repo.invitation_codes().list()?)).await?)
 }
 
+fn save_code(repo: Ctx<'_>, mut code: InvitationCode) -> Result<InvitationCode, Fault> {
+    if !code.allows_registration {
+        if !code.allows_reactivation {
+            return Err(bad_request(
+                "An invitation code must allow registration, re-enabling, or both.",
+            ));
+        }
+        // It makes no accounts that could start with anything.
+        code.access = None;
+    }
+    repo.invitation_codes().save(&code)?;
+    Ok(code)
+}
+
 pub async fn create(State(control_plane): Service, Body(body): Body<CreateCode>) -> Answer {
     let code = control_plane.call(move |repo| {
+        check_access(repo, body.access.as_ref())?;
         let created_at = repo.now_iso();
         let code = InvitationCode {
             id: short_id(&repo, "invite"),
             code: body.code.unwrap_or_else(|| draw_code(repo)),
             max_uses: body.max_uses,
             expires_at: expiry(&created_at, body.valid_for_seconds)?,
+            allows_registration: body.allows_registration,
             allows_reactivation: body.allows_reactivation,
+            access: body.access,
+            note: body.note,
             created_at,
             use_count: 0,
             user_count: 0,
@@ -138,8 +203,7 @@ pub async fn create(State(control_plane): Service, Body(body): Body<CreateCode>)
                 "That invitation code already exists (codes are case-insensitive).",
             ));
         }
-        repo.invitation_codes().save(&code)?;
-        Ok(code)
+        save_code(repo, code)
     });
     created(&code.await?)
 }
@@ -155,11 +219,20 @@ pub async fn update(State(control_plane): Service, params: Params, Body(body): B
         if let Some(valid_for_seconds) = body.valid_for_seconds {
             code.expires_at = expiry(&code.created_at, valid_for_seconds)?;
         }
+        if let Some(allows_registration) = body.allows_registration {
+            code.allows_registration = allows_registration;
+        }
         if let Some(allows_reactivation) = body.allows_reactivation {
             code.allows_reactivation = allows_reactivation;
         }
-        repo.invitation_codes().save(&code)?;
-        Ok(code)
+        if let Some(access) = body.access {
+            check_access(repo, access.as_ref())?;
+            code.access = access;
+        }
+        if let Some(note) = body.note {
+            code.note = note;
+        }
+        save_code(repo, code)
     });
     ok(&code.await?)
 }
@@ -171,6 +244,17 @@ pub async fn delete(State(control_plane): Service, params: Params) -> Answer {
         return Err(not_found(NOT_FOUND));
     }
     done()
+}
+
+/// Who used the code, for what and when.
+pub async fn list_uses(State(control_plane): Service, params: Params) -> Answer {
+    let id = params.get("id").to_owned();
+    let uses = control_plane.call(move |repo| {
+        let codes = repo.invitation_codes();
+        codes.get(&id)?.ok_or_else(|| not_found(NOT_FOUND))?;
+        Ok(codes.list_uses(&id)?)
+    });
+    ok(&uses.await?)
 }
 
 /// The code a visitor typed, if it is good for anything now.
@@ -203,23 +287,72 @@ pub fn needs_code(repo: Ctx<'_>) -> Result<bool, Fault> {
     Ok(settings.invitation_required)
 }
 
-/// The code that a new account is made with, where it needs one.
-pub fn code_to_register(repo: Ctx<'_>, typed: Option<&str>) -> Result<Option<InvitationCode>, Fault> {
-    if !needs_code(repo)? {
-        return Ok(None);
-    }
-    let typed = typed.ok_or_else(|| coded(StatusCode::BAD_REQUEST, CODE_REQUIRED, CODE_REQUIRED_TEXT))?;
-    find_usable(repo, typed).map(Some)
+/// By which right someone gets an account, and what it starts with.
+pub struct Admission {
+    code: Option<InvitationCode>,
+    access: Option<NewAccountAccess>,
 }
 
-/// Whether `register` may go on, and with which code. The code comes first, so
+/// Lets someone register with the code they typed or, where none is needed,
+/// without one.
+pub fn admit(repo: Ctx<'_>, typed: Option<&str>) -> Result<Admission, Fault> {
+    let is_code_needed = needs_code(repo)?;
+    match typed {
+        Some(typed) => {
+            let mut code = find_usable(repo, typed)?;
+            if !code.allows_registration {
+                return Err(coded(
+                    StatusCode::BAD_REQUEST,
+                    "invitation_code_not_for_registration",
+                    "This invitation code only re-enables a disabled account.",
+                ));
+            }
+            Ok(Admission {
+                access: code.access.take(),
+                code: Some(code),
+            })
+        }
+        None if is_code_needed => Err(coded(StatusCode::BAD_REQUEST, CODE_REQUIRED, CODE_REQUIRED_TEXT)),
+        None => Ok(Admission {
+            code: None,
+            access: repo.invitation_codes().open_access()?,
+        }),
+    }
+}
+
+impl Admission {
+    /// Gives the new account what it starts with and counts the use of the code.
+    pub fn settle(&self, repo: Ctx<'_>, user_id: i64, policy: &SignupPolicy) -> anyhow::Result<()> {
+        if let Some(access) = &self.access {
+            repo.groups().replace_user_groups(user_id, &access.group_ids)?;
+            let first = repo.access_records().next_sort_order()?;
+            for (rule, sort_order) in access.rules.iter().zip(first..) {
+                repo.access_records().save(&AccessRecordInput {
+                    principal: AccessPrincipal::User { id: user_id },
+                    scope: rule.scope.clone(),
+                    sort_order,
+                    values: rule.values.clone(),
+                })?;
+            }
+        } else if let Some(group) = policy.default_group(repo)? {
+            repo.groups().replace_user_groups(user_id, &[group.id])?;
+        }
+        if let Some(code) = &self.code {
+            repo.invitation_codes()
+                .record_use(&code.id, user_id, InvitationUse::Registration)?;
+        }
+        Ok(())
+    }
+}
+
+/// Whether `register` may go on, and by which right. The code comes first, so
 /// that where one is needed only someone who has one learns which usernames
 /// there are.
-fn check_registration(repo: Ctx<'_>, body: &Register) -> Result<Option<InvitationCode>, Fault> {
-    let code = code_to_register(repo, body.invitation_code.as_deref())?;
+fn check_registration(repo: Ctx<'_>, body: &Register) -> Result<Admission, Fault> {
+    let admission = admit(repo, body.invitation_code.as_deref())?;
     match repo.users().find_by_username(&body.username)? {
         Some(_) => Err(coded(StatusCode::BAD_REQUEST, "username_taken", TAKEN)),
-        None => Ok(code),
+        None => Ok(admission),
     }
 }
 
@@ -231,7 +364,7 @@ pub async fn register(State(control_plane): Service, Body(body): Body<Register>)
         // Others may have used the code or taken the name while that ran.
         database.call(|repo| {
             atomically(repo, || {
-                let code = check_registration(repo, &body)?;
+                let admission = check_registration(repo, &body)?;
                 let user = create_account(
                     repo,
                     &NewUser {
@@ -244,11 +377,7 @@ pub async fn register(State(control_plane): Service, Body(body): Body<Register>)
                         password_change_required: None,
                     },
                 )?;
-                policy.assign_default_group(repo, user.id)?;
-                if let Some(code) = code {
-                    repo.invitation_codes()
-                        .record_use(&code.id, user.id, InvitationUse::Registration)?;
-                }
+                admission.settle(repo, user.id, &policy)?;
                 Ok(issue_session_response(repo, &user)?)
             })
         })

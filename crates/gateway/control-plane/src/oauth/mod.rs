@@ -10,8 +10,7 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::accounts::{OAuthIdentityInput, OAuthState};
-use floway_gateway_repo::invitation_codes::InvitationUse;
-use floway_gateway_repo::users::{NewUser, User};
+use floway_gateway_repo::users::{Group, NewUser, User};
 use floway_json::date::iso_string;
 use floway_json::encode_base64url;
 use floway_json::string::trim;
@@ -29,7 +28,7 @@ use crate::http::{
     refused,
 };
 use crate::invitation_codes::{
-    CODE_REQUIRED, CODE_REQUIRED_TEXT, account_disabled, code_to_register, needs_code, sign_in_expired,
+    Admission, CODE_REQUIRED, CODE_REQUIRED_TEXT, account_disabled, admit, needs_code, sign_in_expired,
 };
 use crate::schemas;
 use providers::{OAUTH_STATE_TTL_MS, OAuthProfile, OAuthProvider, site_origin, with_params};
@@ -130,10 +129,11 @@ impl SignupPolicy {
         }
     }
 
-    pub fn assign_default_group(&self, repo: Ctx<'_>, user_id: i64) -> anyhow::Result<()> {
+    /// The group for whom nothing else says which to join.
+    pub fn default_group(&self, repo: Ctx<'_>) -> anyhow::Result<Option<Group>> {
         let configured = &self.default_group;
         if configured.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let is_id = configured.bytes().all(|byte| byte.is_ascii_digit()) && configured.bytes().any(|byte| byte != b'0');
         let group = if is_id {
@@ -144,10 +144,7 @@ impl SignupPolicy {
         } else {
             repo.groups().find_by_name(configured)?
         };
-        if let Some(group) = group.filter(|group| group.deleted_at.is_none()) {
-            repo.groups().replace_user_groups(user_id, &[group.id])?;
-        }
-        Ok(())
+        Ok(group.filter(|group| group.deleted_at.is_none()))
     }
 }
 
@@ -182,7 +179,13 @@ fn code_required(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile) -> anyho
     ))
 }
 
-fn create_user(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile, policy: &SignupPolicy) -> anyhow::Result<User> {
+fn create_user(
+    repo: Ctx<'_>,
+    provider: &str,
+    profile: &OAuthProfile,
+    admission: &Admission,
+    policy: &SignupPolicy,
+) -> anyhow::Result<User> {
     let created_at = iso_string(repo.now_ms());
     let user = repo.users().create_new_user(&NewUser {
         username: allocate_username(repo, provider, profile)?,
@@ -199,7 +202,7 @@ fn create_user(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile, policy: &S
         provider_user_id: profile.provider_user_id.clone(),
         created_at,
     })?;
-    policy.assign_default_group(repo, user.id)?;
+    admission.settle(repo, user.id, policy)?;
     Ok(user)
 }
 
@@ -302,7 +305,7 @@ pub async fn callback(
                 if needs_code(repo)? {
                     return Err(code_required(repo, id, &profile)?);
                 }
-                create_user(repo, id, &profile, &policy)?
+                create_user(repo, id, &profile, &admit(repo, None)?, &policy)?
             }
         };
         Ok(complete_login_response(repo, &user, false)?)
@@ -325,12 +328,8 @@ pub async fn register(State(control_plane): Service, Body(body): Body<Register>)
                 return Ok(complete_login_response(repo, &user, false)?);
             }
             policy.check()?;
-            let code = code_to_register(repo, Some(&body.invitation_code))?;
-            let user = create_user(repo, &provider, &profile, &policy)?;
-            if let Some(code) = code {
-                repo.invitation_codes()
-                    .record_use(&code.id, user.id, InvitationUse::Registration)?;
-            }
+            let admission = admit(repo, Some(&body.invitation_code))?;
+            let user = create_user(repo, &provider, &profile, &admission, &policy)?;
             Ok(complete_login_response(repo, &user, false)?)
         })
     });

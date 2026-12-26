@@ -34,3 +34,4 @@ be ported before it moves on.
 | `201b4706175b834a9bae1ce149afa21bef0ec49b` | 2026-12-25 | nothing (web) | The charts answer the pointer without drawing themselves again, and their callout lists every model. |
 | `a12b772d8cb75648e457d99054a89fb63f643b69` | 2026-12-26 | `upstreams/kimi-code`: each pool of an account's usage may be missing, and the old counters may stand next to any of them. | |
 | `a1eb0b873d3395b2028bba5409069efac095907c` | 2026-12-26 | `gateway/repo/migrations/0130_invitation_codes.sql` | The tables of invitation codes and of who may register, which only this server reads and writes. |
+| `593cc291b9f8f0fe713b07ade2948e668ae59e35` | 2026-12-26 | `gateway/repo/migrations/0131_registration_access.sql` | What a code is for, its note, and what the accounts made with it, or without one, start with. Only this server reads and writes it. |

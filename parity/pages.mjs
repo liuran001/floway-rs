@@ -155,9 +155,16 @@ const openBrowser = async () => {
 };
 
 const IDLE_MS = 900;
-// What only the Rust server answers; the TypeScript one says 404.
-const isOwn = url => /\/api\/(registration|invitation-codes)$/.test(url);
-const openTab = async (browser, baseUrl, token) => {
+// What only the Rust server answers, as it does when nothing was set. For the
+// TypeScript one, which says 404, the browser gives these answers: a page of
+// which something failed is loaded again and again, with all it asks for.
+const OWN = {
+  '/api/registration': { enabled: true, invitationRequired: true },
+  '/api/registration/access': { access: null, defaultGroupId: null },
+  '/api/invitation-codes': [],
+};
+const isOwn = url => new URL(url).pathname in OWN;
+const openTab = async (browser, { name, target: { baseUrl } }, token) => {
   const { browserContextId } = await browser.send('Target.createBrowserContext');
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId, width: 1440, height: 1000 });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
@@ -165,7 +172,10 @@ const openTab = async (browser, baseUrl, token) => {
   let page;
   browser.listeners.set(sessionId, (method, params) => {
     page.at = Date.now();
-    if (method === 'Network.requestWillBeSent') {
+    if (method === 'Fetch.requestPaused') {
+      const answer = OWN[new URL(params.request.url).pathname];
+      void send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify(answer)).toString('base64') });
+    } else if (method === 'Network.requestWillBeSent') {
       const url = params.request.url;
       if (url.startsWith(baseUrl) && !url.includes('/assets/') && !isOwn(url)) page.asked.set(params.requestId, `${params.request.method} ${url.slice(baseUrl.length)}`);
       // A worker's own script never reports that it is loaded.
@@ -190,6 +200,7 @@ const openTab = async (browser, baseUrl, token) => {
   const fresh = () => { page = { at: Date.now(), asked: new Map(), answers: [], errors: [], open: new Map() }; };
   fresh();
   for (const domain of ['Page', 'Network', 'Runtime', 'Log']) await send(`${domain}.enable`);
+  if (name === 'node') await send('Fetch.enable', { patterns: Object.keys(OWN).map(path => ({ urlPattern: `${baseUrl}${path}` })) });
   // Fonts from elsewhere say nothing about the servers.
   await send('Network.setBlockedURLs', { urls: ['*docs.azure.cn*', '*learn.microsoft.com*'] });
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
@@ -370,9 +381,9 @@ try {
 
   browser = await openBrowser();
   for (const side of sides) {
-    side.administrator = await openTab(browser, side.target.baseUrl, side.token);
-    side.alice = await openTab(browser, side.target.baseUrl, await signIn(side, 'alice', 'pw'));
-    side.nobody = await openTab(browser, side.target.baseUrl, null);
+    side.administrator = await openTab(browser, side, side.token);
+    side.alice = await openTab(browser, side, await signIn(side, 'alice', 'pw'));
+    side.nobody = await openTab(browser, side, null);
   }
   const visits = [
     ...pages.map(path => ['administrator', path]),

@@ -78,7 +78,7 @@ fn admin_wire(repo: Ctx<'_>, user: User) -> anyhow::Result<AdminWire> {
     })
 }
 
-fn check_groups(repo: Ctx<'_>, ids: Option<&[i64]>) -> Result<(), Fault> {
+pub fn check_groups(repo: Ctx<'_>, ids: Option<&[i64]>) -> Result<(), Fault> {
     let Some(ids) = ids else { return Ok(()) };
     let known = repo.groups().list()?;
     let missing: Vec<String> = ids

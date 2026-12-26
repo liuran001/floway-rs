@@ -125,6 +125,10 @@ fn admin_routes() -> Router<ControlPlane> {
         )
         .route("/api/registration", put(invitation_codes::put_registration))
         .route(
+            "/api/registration/access",
+            get(invitation_codes::get_open_access).put(invitation_codes::put_open_access),
+        )
+        .route(
             "/api/invitation-codes",
             get(invitation_codes::list).post(invitation_codes::create),
         )
@@ -132,6 +136,7 @@ fn admin_routes() -> Router<ControlPlane> {
             "/api/invitation-codes/{id}",
             patch(invitation_codes::update).delete(invitation_codes::delete),
         )
+        .route("/api/invitation-codes/{id}/uses", get(invitation_codes::list_uses))
         .route("/api/access-records", post(access_control::create))
         .route("/api/access-records/reorder", post(access_control::reorder))
         .route(

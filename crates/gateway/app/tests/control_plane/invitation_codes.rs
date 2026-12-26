@@ -127,6 +127,29 @@ impl Site {
             .await
     }
 
+    async fn group(&self, name: &str) -> Value {
+        let group = self
+            .admin("POST", "/api/groups", json!({ "name": name, "hue": 10 }))
+            .await;
+        group["id"].clone()
+    }
+
+    /// The groups of an account, and the scopes and values of its own rules in
+    /// their order.
+    async fn access_of(&self, username: &str) -> (Value, Value) {
+        let users = self.admin("GET", "/api/users", Value::Null).await;
+        let mut users = users.as_array().unwrap().iter();
+        let user = users.find(|user| user["username"] == username).unwrap();
+        assert_eq!(user["isAdmin"], false, "{user}");
+        let records = self.admin("GET", "/api/access-records", Value::Null).await;
+        let records = records.as_array().unwrap().iter();
+        let own = json!({ "kind": "user", "id": user["id"] });
+        let mut own: Vec<&Value> = records.filter(|record| record["principal"] == own).collect();
+        own.sort_by_key(|record| record["sortOrder"].as_i64());
+        let rule = |record: &&Value| json!({ "scope": record["scope"], "values": record["values"] });
+        (user["groupIds"].clone(), own.iter().map(rule).collect())
+    }
+
     /// The uses and the users of the code, as administrators see them.
     async fn used(&self, code: &Value) -> (i64, i64) {
         let codes = self.admin("GET", "/api/invitation-codes", Value::Null).await;
@@ -453,10 +476,12 @@ async fn administrators_say_who_may_register() {
     let user = ("x-floway-session", session["token"].as_str().unwrap());
     assert_eq!(site.send("PUT", path, user, settings(true, true)).await.0, 403);
     assert_refused(&without("Alice").await, 400, "username_taken");
-    // A code that nobody asks for is not used up.
-    let code = site.code(json!(1), Value::Null, true).await;
+    // A code that nobody asks for still has to be good, and is used.
+    let code = site.code(json!(2), Value::Null, true).await;
+    let unknown = json!({ "code": "NOPE-NOPE" });
+    assert_refused(&site.register("bob", &unknown).await, 400, "invitation_code_invalid");
     assert_eq!(site.register("bob", &code).await.0, 201);
-    assert_eq!(site.used(&code).await, (0, 0));
+    assert_eq!(site.used(&code).await, (1, 1));
 
     site.admin("PUT", path, settings(false, true)).await;
     let known = site.send("GET", path, anyone, Value::Null).await;
@@ -469,4 +494,275 @@ async fn administrators_say_who_may_register() {
     assert_eq!(site.reactivate(&offer.1, &code).await.0, 200);
     site.admin("PUT", path, settings(true, true)).await;
     assert_refused(&site.register("carol", &code).await, 400, "invitation_code_used_up");
+}
+
+fn uses_models(pattern: &str, is_allowed: bool) -> Value {
+    json!({
+        "scope": {
+            "kind": "upstreamModel",
+            "upstreamId": "up_1",
+            "model": { "kind": "regex", "value": pattern },
+        },
+        "values": { "Model.Use": is_allowed },
+    })
+}
+
+#[tokio::test]
+async fn an_account_starts_with_what_its_code_says() {
+    let site = Site::new().await;
+    let newcomers = site.group("Newcomers").await;
+    let testers = site.group("Testers").await;
+    let nobody = site.group("Nobody").await;
+    let sees = json!({ "scope": { "kind": "upstreams" }, "values": { "Upstream.View": true } });
+    let rules = json!([uses_models("^gpt-", true), sees, uses_models(".*", false)]);
+    let make = async |access: Value| {
+        let body = json!({
+            "maxUses": null, "validForSeconds": null, "allowsReactivation": true, "access": access,
+        });
+        site.admin("POST", "/api/invitation-codes", body).await
+    };
+    let code = make(json!({ "groupIds": [testers, nobody], "rules": rules })).await;
+    assert_eq!(code["access"]["rules"], rules);
+
+    // By password and by OAuth alike, and as often as it is used.
+    let (_, session) = site.register("alice", &code).await;
+    let offer = site.sign_in_with_github(7).await;
+    let body = json!({ "challengeToken": offer.1["challengeToken"], "invitationCode": code["code"] });
+    assert_eq!(site.visitor("/auth/register/oauth", body).await.0, 201);
+    for name in ["alice", "octo"] {
+        assert_eq!(
+            site.access_of(name).await,
+            (json!([testers, nobody]), rules.clone()),
+            "{name}"
+        );
+    }
+
+    // Whoever is re-enabled keeps what they had, and what the code says later
+    // is for those who come later.
+    let path = format!("/api/invitation-codes/{}", code["id"].as_str().unwrap());
+    let less = json!({ "access": { "groupIds": [nobody], "rules": [] } });
+    site.admin("PATCH", &path, less).await;
+    site.disable(&session["user"]["id"]).await;
+    let offer = site.log_in("alice").await;
+    assert_eq!(site.reactivate(&offer.1, &code).await.0, 200);
+    assert_eq!(site.access_of("alice").await, (json!([testers, nobody]), rules));
+    site.register("bob", &code).await;
+    assert_eq!(site.access_of("bob").await, (json!([nobody]), json!([])));
+
+    // Of a group that is gone nothing is left, not the group of others either.
+    site.admin("DELETE", &format!("/api/groups/{nobody}"), Value::Null)
+        .await;
+    site.register("carol", &code).await;
+    assert_eq!(site.access_of("carol").await, (json!([]), json!([])));
+
+    // Where the code says nothing the server does.
+    site.admin("PATCH", &path, json!({ "access": null })).await;
+    site.register("dave", &code).await;
+    assert_eq!(site.access_of("dave").await, (json!([newcomers]), json!([])));
+}
+
+#[tokio::test]
+async fn who_registers_without_a_code_starts_with_what_the_settings_say() {
+    let site = Site::new().await;
+    let newcomers = site.group("Newcomers").await;
+    let guests = site.group("Guests").await;
+    let testers = site.group("Testers").await;
+    let path = "/api/registration/access";
+    let known = site.admin("GET", path, Value::Null).await;
+    assert_eq!(known, json!({ "access": null, "defaultGroupId": newcomers }));
+    site.settle(true, false).await;
+    let without = async |username: &str| {
+        let body = json!({ "username": username, "password": "pass" });
+        assert_eq!(site.visitor("/auth/register", body).await.0, 201);
+        site.access_of(username).await
+    };
+    assert_eq!(without("alice").await, (json!([newcomers]), json!([])));
+
+    let rules = json!([uses_models("^gpt-", true)]);
+    let access = json!({ "groupIds": [guests], "rules": rules });
+    let saved = site.admin("PUT", path, json!({ "access": access })).await;
+    assert_eq!(saved, json!({ "access": access, "defaultGroupId": newcomers }));
+    // Neither setting forgets the other, and visitors learn nothing of it.
+    site.settle(true, false).await;
+    let anyone = ("accept", "application/json");
+    let public = site.send("GET", "/api/registration", anyone, Value::Null).await;
+    assert_eq!(public, (200, json!({ "enabled": true, "invitationRequired": false })));
+    assert_eq!(site.admin("GET", path, Value::Null).await["access"], access);
+
+    assert_eq!(without("bob").await, (json!([guests]), rules.clone()));
+    assert_eq!(site.sign_in_with_github(7).await.0, 200);
+    assert_eq!(site.access_of("octo").await, (json!([guests]), rules));
+
+    // Who has a code all the same gets what that says.
+    let body = json!({
+        "maxUses": null, "validForSeconds": null, "allowsReactivation": false,
+        "access": { "groupIds": [testers], "rules": [] },
+    });
+    let code = site.admin("POST", "/api/invitation-codes", body).await;
+    site.register("carol", &code).await;
+    assert_eq!(site.access_of("carol").await, (json!([testers]), json!([])));
+
+    // Nothing at all is something that can be said.
+    let none = json!({ "access": { "groupIds": [], "rules": [] } });
+    site.admin("PUT", path, none.clone()).await;
+    assert_eq!(without("dave").await, (json!([]), json!([])));
+
+    let (_, session) = site.log_in("alice").await;
+    let alice = ("x-floway-session", session["token"].as_str().unwrap());
+    assert_eq!(site.send("GET", path, alice, Value::Null).await.0, 403);
+    assert_eq!(site.send("PUT", path, alice, none.clone()).await.0, 403);
+    assert_eq!(site.send("PUT", path, anyone, none).await.0, 401);
+}
+
+#[tokio::test]
+async fn what_an_account_starts_with_is_checked_as_its_rules_are() {
+    let site = Site::new().await;
+    let key = ("x-floway-admin-key", "secret");
+    let rule = uses_models("^gpt-", true);
+    for access in [
+        json!({ "groupIds": [99], "rules": [] }),
+        json!({ "groupIds": [] }),
+        json!({ "groupIds": [], "rules": [rule, rule] }),
+        json!({ "groupIds": [], "rules": [{ "scope": { "kind": "self" }, "values": { "Model.Use": true } }] }),
+        json!({ "groupIds": [], "rules": [{ "scope": { "kind": "upstreams" }, "values": {} }] }),
+        json!({ "groupIds": [], "rules": [], "isAdmin": true }),
+    ] {
+        let body = json!({ "access": access });
+        let answer = site.send("PUT", "/api/registration/access", key, body.clone()).await;
+        assert_eq!(answer.0, 400, "{access}: {}", answer.1);
+        let mut code = json!({ "maxUses": 1, "validForSeconds": null, "allowsReactivation": false });
+        code["access"] = body["access"].clone();
+        let answer = site.send("POST", "/api/invitation-codes", key, code).await;
+        assert_eq!(answer.0, 400, "{access}: {}", answer.1);
+    }
+}
+
+#[tokio::test]
+async fn a_code_can_be_for_re_enabling_only() {
+    let site = Site::new().await;
+    let group = site.group("Testers").await;
+    let key = ("x-floway-admin-key", "secret");
+    let mut body = json!({
+        "maxUses": null, "validForSeconds": null, "allowsRegistration": false, "allowsReactivation": false,
+        "access": { "groupIds": [group], "rules": [] },
+    });
+    // For nothing is not a purpose.
+    let path = "/api/invitation-codes";
+    assert_eq!(site.send("POST", path, key, body.clone()).await.0, 400);
+    body["allowsReactivation"] = json!(true);
+    let code = site.admin("POST", path, body).await;
+    assert_eq!(
+        (&code["allowsRegistration"], &code["access"]),
+        (&json!(false), &Value::Null)
+    );
+
+    let refusal = "invitation_code_not_for_registration";
+    assert_refused(&site.register("alice", &code).await, 400, refusal);
+    let offer = site.sign_in_with_github(7).await;
+    let typed = json!({ "challengeToken": offer.1["challengeToken"], "invitationCode": code["code"] });
+    assert_refused(&site.visitor("/auth/register/oauth", typed).await, 400, refusal);
+    site.settle(true, false).await;
+    assert_refused(&site.register("alice", &code).await, 400, refusal);
+    assert_eq!(site.used(&code).await, (0, 0));
+
+    let plain = site.code(Value::Null, Value::Null, false).await;
+    assert_eq!(plain["allowsRegistration"], true);
+    let (_, session) = site.register("alice", &plain).await;
+    site.disable(&session["user"]["id"]).await;
+    let offer = site.log_in("alice").await;
+    assert_refused(&offer, 403, "account_disabled");
+    assert_eq!(site.reactivate(&offer.1, &code).await.0, 200);
+    assert_eq!(site.used(&code).await, (1, 1));
+
+    let path = format!("{path}/{}", code["id"].as_str().unwrap());
+    let nothing = json!({ "allowsReactivation": false });
+    assert_eq!(site.send("PATCH", &path, key, nothing).await.0, 400);
+    let both = site.admin("PATCH", &path, json!({ "allowsRegistration": true })).await;
+    assert_eq!(
+        (&both["allowsRegistration"], &both["allowsReactivation"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(site.register("bob", &code).await.0, 201);
+}
+
+#[tokio::test]
+async fn a_note_is_for_administrators() {
+    let site = Site::new().await;
+    let body = json!({
+        "maxUses": 1, "validForSeconds": null, "allowsReactivation": true, "note": " for the testers ",
+    });
+    let code = site.admin("POST", "/api/invitation-codes", body).await;
+    assert_eq!(code["note"], "for the testers");
+    let answers = [site.register("alice", &code).await, site.register("bob", &code).await];
+    assert_eq!((answers[0].0, answers[1].0), (201, 400));
+    assert!(
+        answers
+            .iter()
+            .all(|(_, answer)| !answer.to_string().contains("testers"))
+    );
+
+    let path = format!("/api/invitation-codes/{}", code["id"].as_str().unwrap());
+    let kept = site.admin("PATCH", &path, json!({ "maxUses": 2 })).await;
+    assert_eq!(kept["note"], "for the testers");
+    let changed = site.admin("PATCH", &path, json!({ "note": "" })).await;
+    assert_eq!(changed["note"], "");
+    let key = ("x-floway-admin-key", "secret");
+    let long = json!({ "note": "x".repeat(201) });
+    assert_eq!(site.send("PATCH", &path, key, long).await.0, 400);
+    assert_eq!(site.code(json!(1), Value::Null, false).await["note"], "");
+}
+
+#[tokio::test]
+async fn administrators_see_who_used_a_code() {
+    let site = Site::new().await;
+    let code = site.code(json!(9), Value::Null, true).await;
+    let path = format!("/api/invitation-codes/{}/uses", code["id"].as_str().unwrap());
+    assert_eq!(site.admin("GET", &path, Value::Null).await, json!([]));
+
+    let (_, alice) = site.register("alice", &code).await;
+    let alice = &alice["user"]["id"];
+    site.later(60);
+    let (_, bob) = site.register("bob", &code).await;
+    let bob = &bob["user"]["id"];
+    site.later(60);
+    site.disable(alice).await;
+    let offer = site.log_in("alice").await;
+    assert_eq!(site.reactivate(&offer.1, &code).await.0, 200);
+    site.disable(alice).await;
+    site.admin("DELETE", &format!("/api/users/{bob}"), Value::Null).await;
+
+    // The newest first; who is gone still has their name.
+    let used = |id: &Value, name: &str, status: &str, kind: &str, minute: &str| {
+        json!({
+            "userId": id, "username": name, "userStatus": status, "kind": kind,
+            "usedAt": format!("2027-01-15T08:{minute}:00.000Z"),
+        })
+    };
+    let expected = json!([
+        used(alice, "alice", "disabled", "reactivation", "02"),
+        used(bob, "bob", "deleted", "registration", "01"),
+        used(alice, "alice", "disabled", "registration", "00"),
+    ]);
+    assert_eq!(site.admin("GET", &path, Value::Null).await, expected);
+    assert_eq!(site.used(&code).await, (3, 2));
+
+    // Of an account that left nothing at all, the use is still there.
+    site.server.sql(format!("DELETE FROM users WHERE id = {bob}")).await;
+    let uses = site.admin("GET", &path, Value::Null).await;
+    assert_eq!(
+        (&uses[1]["username"], &uses[1]["userStatus"]),
+        (&Value::Null, &json!("deleted"))
+    );
+
+    let another = site.code(json!(1), Value::Null, false).await;
+    let (_, carol) = site.register("carol", &another).await;
+    let carol = ("x-floway-session", carol["token"].as_str().unwrap());
+    assert_eq!(site.send("GET", &path, carol, Value::Null).await.0, 403);
+    let key = ("x-floway-admin-key", "secret");
+    assert_eq!(
+        site.send("GET", "/api/invitation-codes/none/uses", key, Value::Null)
+            .await
+            .0,
+        404
+    );
 }

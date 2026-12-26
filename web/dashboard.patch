@@ -1,11 +1,26 @@
 diff --git a/web/app/src/api/invitation-codes.ts b/web/app/src/api/invitation-codes.ts
 new file mode 100644
-index 0000000..6574246
+index 000000000..8b787456d
 --- /dev/null
 +++ b/web/app/src/api/invitation-codes.ts
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,144 @@
 +import type { LoginResponse, LoginStartResponse } from './auth';
 +import { abortOptions, authFetch, callApi, type ApiResult, type GlobalError } from './client';
++import type { AccessRecord } from './types';
++
++/** What an account that registers starts with. */
++export interface NewAccountAccess {
++  groupIds: number[];
++  /** Those for models in the order they are tried. */
++  rules: Pick<AccessRecord, 'scope' | 'values'>[];
++}
++
++export interface OpenAccess {
++  /** Of who registers without a code. `null` leaves it to the server. */
++  access: NewAccountAccess | null;
++  /** The group the server puts new accounts in where nothing else is said. */
++  defaultGroupId: number | null;
++}
 +
 +export interface InvitationCode {
 +  id: string;
@@ -14,17 +29,33 @@ index 0000000..6574246
 +  maxUses: number | null;
 +  /** `null` is never. */
 +  expiresAt: string | null;
++  allowsRegistration: boolean;
 +  allowsReactivation: boolean;
++  /** `null` leaves it to the server. */
++  access: NewAccountAccess | null;
++  note: string;
 +  createdAt: string;
 +  useCount: number;
 +  userCount: number;
++}
++
++export interface InvitationCodeUse {
++  userId: number;
++  /** `null` when nothing is left of the account. */
++  username: string | null;
++  userStatus: 'enabled' | 'disabled' | 'deleted';
++  kind: 'registration' | 'reactivation';
++  usedAt: string;
 +}
 +
 +export interface InvitationCodeSettings {
 +  maxUses: number | null;
 +  /** Counted from when the code was created. */
 +  validForSeconds: number | null;
++  allowsRegistration: boolean;
 +  allowsReactivation: boolean;
++  access: NewAccountAccess | null;
++  note: string;
 +}
 +
 +export interface RegistrationSettings {
@@ -54,6 +85,15 @@ index 0000000..6574246
 +
 +export const deleteInvitationCode = (id: string): Promise<ApiResult<{ ok: true }>> =>
 +  request(`${LIST_PATH}/${encodeURIComponent(id)}`, 'DELETE');
++
++export const listInvitationCodeUses = (id: string, signal?: AbortSignal): Promise<ApiResult<InvitationCodeUse[]>> =>
++  request(`${LIST_PATH}/${encodeURIComponent(id)}/uses`, 'GET', undefined, signal);
++
++export const getOpenAccess = (signal?: AbortSignal): Promise<ApiResult<OpenAccess>> =>
++  request('/api/registration/access', 'GET', undefined, signal);
++
++export const updateOpenAccess = (access: NewAccountAccess | null): Promise<ApiResult<OpenAccess>> =>
++  request('/api/registration/access', 'PUT', { access });
 +
 +export const getRegistrationSettings = (signal?: AbortSignal): Promise<ApiResult<RegistrationSettings>> =>
 +  request('/api/registration', 'GET', undefined, signal);
@@ -93,6 +133,7 @@ index 0000000..6574246
 +  invitation_code_invalid: 'auth.invitation.errors.invalid',
 +  invitation_code_expired: 'auth.invitation.errors.expired',
 +  invitation_code_used_up: 'auth.invitation.errors.usedUp',
++  invitation_code_not_for_registration: 'auth.invitation.errors.notForRegistration',
 +  invitation_code_not_for_reactivation: 'auth.invitation.errors.notForReactivation',
 +  invitation_code_already_used: 'auth.invitation.errors.alreadyUsed',
 +  invitation_code_taken: 'directory.invitationCodes.errors.taken',
@@ -107,8 +148,102 @@ index 0000000..6574246
 +  if (code === 'username_taken') return { field: 'username', message };
 +  return { field: code.startsWith('invitation_code_') ? 'invitationCode' : null, message };
 +};
+diff --git a/web/app/src/components/access-control/record-dialog.tsx b/web/app/src/components/access-control/record-dialog.tsx
+index d03e8df21..755451245 100644
+--- a/web/app/src/components/access-control/record-dialog.tsx
++++ b/web/app/src/components/access-control/record-dialog.tsx
+@@ -14,7 +14,7 @@ import { parsePrincipal, principalKey } from './principals';
+ import { resolveAccess } from './resolution';
+ import { ScopeEditor, type ScopeExpressionData } from './scope-expression';
+ import { filterScopeValues, scopePermissions } from './values';
+-import { accessScopeSchema, type AccessPrincipal, type AccessScope, type AccessValues } from '@floway-dev/gateway-access-control';
++import { accessScopeKey, accessScopeSchema, type AccessPrincipal, type AccessScope, type AccessValues } from '@floway-dev/gateway-access-control';
+ import { DialogShell, OutcomeMessageBar, useOutcomeToasts, useDiscardGuard } from '@floway-dev/web-ui';
+ import { Button, DialogActions, DialogTitle, Field, type Label, Spinner, Tab, TabList } from '@floway-dev/web-winui';
+ 
+@@ -22,14 +22,21 @@ const JsonEditor = lazy(() => import('@floway-dev/web-ui/json-editor'));
+ 
+ interface FormValues { principal: string }
+ 
+-export function AccessRecordDialog({ data, principalData, records, initialPrincipal, initialScope, onOpenChange, onSaved, open, record, suggestedSortOrder = 0 }: {
++export type AccessRule = Pick<AccessRecord, 'scope' | 'values'>;
++
++export function AccessRecordDialog({ data, principalData, records, initialPrincipal, initialScope, onOpenChange, onRule, onSaved, open, record, suggestedSortOrder = 0 }: {
+   data: ScopeExpressionData;
+   principalData: ScopeExpressionData;
+   records: readonly AccessRecord[];
+   initialPrincipal?: AccessPrincipal | undefined;
+   initialScope?: AccessScope | undefined;
+   onOpenChange: (open: boolean) => void;
+-  onSaved: () => Promise<void>;
++  /**
++   * Takes the rule instead of the server: `records` are then the rules of
++   * someone who has no account yet, so there is nobody to choose.
++   */
++  onRule?: ((rule: AccessRule) => void) | undefined;
++  onSaved?: (() => Promise<void>) | undefined;
+   open: boolean;
+   record?: AccessRecord | undefined;
+   suggestedSortOrder?: number | undefined;
+@@ -47,7 +54,7 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+   const defaultUser = principalData.users.find(user => !user.isAdmin) ?? principalData.users[0];
+   const defaultPrincipal = record?.principal ?? initialPrincipal ?? (defaultUser ? { kind: 'user' as const, id: defaultUser.id } : principalData.groups[0] ? { kind: 'group' as const, id: principalData.groups[0].id } : null);
+   const { control, handleSubmit } = useForm<FormValues>({
+-    resolver: zodResolver(z.object({ principal: z.string().min(1) })),
++    resolver: zodResolver(z.object({ principal: onRule ? z.string() : z.string().min(1) })),
+     defaultValues: {
+       principal: defaultPrincipal === null ? '' : principalKey(defaultPrincipal),
+     },
+@@ -55,7 +62,8 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+ 
+   const formValues = useWatch({ control }) as FormValues;
+   const selectedPrincipal = formValues.principal;
+-  const principal = useMemo(() => parsePrincipal(selectedPrincipal), [selectedPrincipal]);
++  const forNewAccount = onRule !== undefined;
++  const principal = useMemo(() => forNewAccount ? null : parsePrincipal(selectedPrincipal), [forNewAccount, selectedPrincipal]);
+   const inherited = useMemo(
+     () => resolveAccess({ data, excludeRecordId: record?.id, principal, records, scope })?.values,
+     [data, principal, record?.id, records, scope],
+@@ -122,6 +130,16 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+       setError(t('permissions.validation.emptyRecord'));
+       return;
+     }
++    if (onRule) {
++      const key = accessScopeKey(finalScope);
++      if (records.some(other => other.id !== record?.id && accessScopeKey(other.scope) === key)) {
++        setScopeError(t('permissions.validation.scopeTaken'));
++        return;
++      }
++      onRule({ scope: finalScope, values: finalValues });
++      onOpenChange(false);
++      return;
++    }
+     const finalPrincipal = parsePrincipal(form.principal);
+     if (finalPrincipal === null) return;
+     setSaving(true);
+@@ -142,7 +160,7 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+     }
+     handle.succeed(t(`permissions.toast.${record ? 'edit' : 'create'}.success`));
+     onOpenChange(false);
+-    await onSaved();
++    await onSaved?.();
+   };
+ 
+   const renderScopeHeader: SlotRenderFunction<ComponentProps<typeof Label>> = (Component, labelProps) => <div className="floway-scope-editor-header" data-scope-editor-header="">
+@@ -164,9 +182,9 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+     title={<DialogTitle>{t(record ? 'permissions.dialog.editTitle' : 'permissions.dialog.createTitle')}</DialogTitle>}
+     width="editor"
+   >
+-    <Controller control={control} name="principal" render={({ field }) => <Field className="min-w-0" label={t('permissions.fields.principal')}>
++    {!forNewAccount && <Controller control={control} name="principal" render={({ field }) => <Field className="min-w-0" label={t('permissions.fields.principal')}>
+       <PrincipalPicker data={principalData} disabled={saving} label={t('permissions.fields.principal')} onChange={principal => { if (principal !== null) field.onChange(principalKey(principal)); }} value={parsePrincipal(field.value)} />
+-    </Field>} />
++    </Field>} />}
+     {administratorBypass && <OutcomeMessageBar intent="info">{t('permissions.administratorBypass')}</OutcomeMessageBar>}
+ 
+     <Field className="min-w-0" label={{ children: renderScopeHeader }} validationMessage={scopeError ?? undefined} validationState={scopeError ? 'error' : 'none'}>
 diff --git a/web/app/src/components/document-title-sync.tsx b/web/app/src/components/document-title-sync.tsx
-index c19afd3..c1e317a 100644
+index c19afd321..c1e317a17 100644
 --- a/web/app/src/components/document-title-sync.tsx
 +++ b/web/app/src/components/document-title-sync.tsx
 @@ -8,6 +8,7 @@ import { withoutUiTextEditorMarkers } from '@floway-dev/web-ui-text-editor';
@@ -119,20 +254,231 @@ index c19afd3..c1e317a 100644
    if (/^\/oauth\/[^/]+$/.test(pathname)) return 'auth.oauth.callbackTitle';
    if (pathname === '/dashboard' || pathname === '/dashboard/') return 'overview.title';
    if (/^\/dashboard\/providers\/upstreams\/new\/[^/]+$/.test(pathname)) {
+diff --git a/web/app/src/components/invitation-codes/access-fields.tsx b/web/app/src/components/invitation-codes/access-fields.tsx
+new file mode 100644
+index 000000000..38181082d
+--- /dev/null
++++ b/web/app/src/components/invitation-codes/access-fields.tsx
+@@ -0,0 +1,170 @@
++import { AddRegular, DeleteRegular, EditRegular } from '@fluentui/react-icons';
++import { useId, useMemo, useState } from 'react';
++
++import type { NewAccountAccess } from '../../api/invitation-codes';
++import type { AccessRecord } from '../../api/types';
++import { useTranslation } from '../../i18n/translation';
++import { orderedRecords, recordSegments, type RecordSegment } from '../access-control/order';
++import { RulePermissions } from '../access-control/permission-list';
++import { AccessRecordDialog, type AccessRule } from '../access-control/record-dialog';
++import { ScopeExpression, type ScopeExpressionData } from '../access-control/scope-expression';
++import { UserGroupsField } from '../groups/field';
++import { accessScopeKey } from '@floway-dev/gateway-access-control';
++import {
++  ChoiceGroup,
++  moveItem,
++  OutcomeMessageBar,
++  ReorderHandle,
++  SECTION_STACK_CLASS,
++  TIGHT_STACK_CLASS,
++  TableActions,
++  TooltipIconButton,
++  useDialogInvocation,
++  useReorderList,
++} from '@floway-dev/web-ui';
++import { Button, Field, Label, Text } from '@floway-dev/web-winui';
++
++export interface AccessOptions extends ScopeExpressionData {
++  defaultGroupId: number | null;
++}
++
++// The rules of someone who has no account yet, in the shape and the order that
++// the permissions page has them in.
++const asRecords = (rules: readonly AccessRule[]): AccessRecord[] => orderedRecords(rules.map((rule, index) => ({
++  ...rule,
++  id: index + 1,
++  principal: { kind: 'user', id: 0 },
++  sortOrder: index,
++  createdAt: '',
++  updatedAt: '',
++})));
++
++const asRules = (records: readonly AccessRecord[]): AccessRule[] => records.map(({ scope, values }) => ({ scope, values }));
++
++function RuleSegment({ data, disabled, onEdit, onMove, onRemove, segment }: {
++  data: ScopeExpressionData;
++  disabled: boolean;
++  onEdit: (record: AccessRecord) => void;
++  onMove: (records: AccessRecord[]) => void;
++  onRemove: (record: AccessRecord) => void;
++  segment: RecordSegment;
++}) {
++  const { t } = useTranslation();
++  const reorder = useReorderList({
++    disabled: disabled || !segment.movable,
++    length: segment.records.length,
++    onReorder: (from, to) => onMove(moveItem(segment.records, from, to)),
++  });
++  return <ul {...reorder.listProps('m-0 grid list-none gap-3 py-0 pl-0 pr-3')}>
++    {segment.records.map((record, index) => (
++      <li {...reorder.itemProps(index, 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2')} data-new-account-rule="" key={accessScopeKey(record.scope)}>
++        <div className="flex h-[30px] items-center"><ReorderHandle {...reorder.handleProps(segment.movable ? index : -1)} label={t('permissions.actions.reorder')} /></div>
++        <div className={SECTION_STACK_CLASS}>
++          <ScopeExpression data={data} readOnly value={record.scope} />
++          <RulePermissions values={record.values} />
++        </div>
++        <TableActions>
++          <TooltipIconButton disabled={disabled} icon={<EditRegular />} label={t('permissions.actions.edit')} onClick={() => onEdit(record)} />
++          <TooltipIconButton danger disabled={disabled} icon={<DeleteRegular />} label={t('permissions.actions.delete')} onClick={() => onRemove(record)} />
++        </TableActions>
++      </li>
++    ))}
++  </ul>;
++}
++
++/**
++ * The fields for what new accounts start with. The dialog for a rule comes
++ * apart from them: inside the form of another dialog, submitting it would
++ * submit that form, too.
++ */
++export function useAccessFields({ disabled, onChange, options, value }: {
++  disabled: boolean;
++  onChange: (value: NewAccountAccess | null) => void;
++  options: AccessOptions;
++  value: NewAccountAccess | null;
++}) {
++  const { t } = useTranslation();
++  const rulesLabelId = useId();
++  const editor = useDialogInvocation<{ record?: AccessRecord }>();
++  const defaultGroup = options.groups.find(group => group.id === options.defaultGroupId);
++  // What was put together stays at hand while the default is looked at.
++  const [custom, setCustom] = useState<NewAccountAccess>(value ?? { groupIds: defaultGroup ? [defaultGroup.id] : [], rules: [] });
++  const records = useMemo(() => asRecords(custom.rules), [custom.rules]);
++  const groups = useMemo(() => options.groups.map(group => ({
++    ...group,
++    memberCount: options.users.filter(user => user.groupIds.includes(group.id)).length,
++  })), [options.groups, options.users]);
++
++  const change = (next: Partial<NewAccountAccess>) => {
++    const changed = { ...custom, ...next };
++    setCustom(changed);
++    onChange(changed);
++  };
++  const changeRules = (next: readonly AccessRule[]) => change({ rules: asRules(asRecords(next)) });
++  const saveRule = (rule: AccessRule) => {
++    const edited = editor.invocation?.value.record;
++    changeRules(edited === undefined ? [...asRules(records), rule] : records.map(record => record.id === edited.id ? rule : record));
++  };
++  const move = (moved: AccessRecord[]) => {
++    const ids = new Set(moved.map(record => record.id));
++    let next = 0;
++    changeRules(records.map(record => ids.has(record.id) ? moved[next++]! : record));
++  };
++
++  const fields = <>
++    <Field
++      hint={value !== null
++        ? t('directory.registration.access.customHint')
++        : defaultGroup ? t('directory.registration.access.defaultGroupHint', { name: defaultGroup.name }) : t('directory.registration.access.defaultNothingHint')}
++      label={t('directory.registration.access.title')}
++    >
++      <ChoiceGroup
++        ariaLabel={t('directory.registration.access.title')}
++        disabled={disabled}
++        items={(['default', 'custom'] as const).map(choice => ({ value: choice, label: t(`directory.registration.access.${choice}`) }))}
++        onChange={choice => onChange(choice === 'custom' ? custom : null)}
++        value={value === null ? 'default' : 'custom'}
++      />
++    </Field>
++    {value !== null && <>
++      <UserGroupsField
++        disabled={disabled}
++        groups={groups}
++        onChange={ids => change({ groupIds: ids.map(Number) })}
++        value={custom.groupIds.map(String)}
++      />
++      {/* Not a Field: that one dims its label for the grips which are disabled. */}
++      <div className={TIGHT_STACK_CLASS}>
++        <Label id={rulesLabelId}>{t('directory.registration.access.rules')}</Label>
++        <div aria-labelledby={rulesLabelId} className="grid gap-3" role="group">
++          {records.length === 0
++            ? <Text className="text-fui-fg2">{t('directory.registration.access.noRules')}</Text>
++            : recordSegments(records).map(segment => <RuleSegment
++                data={options}
++                disabled={disabled}
++                key={segment.key}
++                onEdit={record => editor.open({ record })}
++                onMove={move}
++                onRemove={removed => changeRules(records.filter(record => record.id !== removed.id))}
++                segment={segment}
++              />)}
++          <Button className="justify-self-start" disabled={disabled} icon={<AddRegular />} onClick={() => editor.open({})}>{t('permissions.actions.add')}</Button>
++        </div>
++      </div>
++      {custom.groupIds.length === 0 && records.length === 0 && <OutcomeMessageBar intent="warning">{t('directory.registration.access.empty')}</OutcomeMessageBar>}
++    </>}
++  </>;
++
++  const ruleDialog = editor.invocation && <AccessRecordDialog
++    data={options}
++    key={editor.invocation.key}
++    onOpenChange={open => { if (!open) editor.close(); }}
++    onRule={saveRule}
++    open={editor.isOpen}
++    principalData={options}
++    record={editor.invocation.value.record}
++    records={records}
++  />;
++
++  return { fields, ruleDialog };
++}
+diff --git a/web/app/src/components/invitation-codes/access-summary.tsx b/web/app/src/components/invitation-codes/access-summary.tsx
+new file mode 100644
+index 000000000..206ff9aec
+--- /dev/null
++++ b/web/app/src/components/invitation-codes/access-summary.tsx
+@@ -0,0 +1,22 @@
++import type { NewAccountAccess } from '../../api/invitation-codes';
++import type { PermissionsGroup } from '../../api/types';
++import { useTranslation } from '../../i18n/translation';
++import { GroupMemberships } from '../groups/memberships';
++
++export function AccessSummary({ access, groups, plain = false }: {
++  access: NewAccountAccess | null;
++  groups: readonly PermissionsGroup[];
++  /** As one line of text, where there is no column to fill. */
++  plain?: boolean | undefined;
++}) {
++  const { t } = useTranslation();
++  if (access === null) return <span className="floway-control-label">{t('directory.registration.access.default')}</span>;
++  const joined = groups.filter(group => access.groupIds.includes(group.id));
++  if (joined.length === 0 && access.rules.length === 0) return <span className="floway-control-label">{t('directory.registration.access.nothing')}</span>;
++  const ruleCount = access.rules.length > 0 ? t('directory.registration.access.ruleCount', { count: access.rules.length }) : null;
++  if (plain) return <span className="floway-control-label block max-w-[280px] truncate">{[...joined.map(group => group.name), ruleCount].filter(part => part !== null).join(' \u00b7 ')}</span>;
++  return <span className="flex w-full min-w-0 items-center gap-2">
++    {joined.length > 0 && <span className="min-w-[60px] flex-1"><GroupMemberships groups={joined} /></span>}
++    {ruleCount !== null && <span className="floway-control-label flex-none whitespace-nowrap">{ruleCount}</span>}
++  </span>;
++}
 diff --git a/web/app/src/components/invitation-codes/dialog.tsx b/web/app/src/components/invitation-codes/dialog.tsx
 new file mode 100644
-index 0000000..5b5af47
+index 000000000..10ddb78c9
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/dialog.tsx
-@@ -0,0 +1,206 @@
-+import { CalendarClock24Regular, PersonAvailable24Regular } from '@fluentui/react-icons';
+@@ -0,0 +1,237 @@
++import { CalendarClock24Regular } from '@fluentui/react-icons';
 +import { zodResolver } from '@hookform/resolvers/zod';
 +import { useCallback, useId, useMemo, useState } from 'react';
 +import { Controller, useForm, useWatch } from 'react-hook-form';
 +import { z } from 'zod';
 +
-+import { createInvitationCode, invitationRefusal, updateInvitationCode, type InvitationCode } from '../../api/invitation-codes';
++import {
++  createInvitationCode,
++  invitationRefusal,
++  updateInvitationCode,
++  type InvitationCode,
++  type NewAccountAccess,
++} from '../../api/invitation-codes';
 +import { useTranslation } from '../../i18n/translation';
++import { useAccessFields, type AccessOptions } from './access-fields';
 +import { useLocale } from '@floway-dev/web-i18n';
 +import { dateTime } from '@floway-dev/web-lib';
 +import {
@@ -142,7 +488,6 @@ index 0000000..5b5af47
 +  OutcomeMessageBar,
 +  RetentionDurationControl,
 +  SettingsCard,
-+  SettingsSwitch,
 +  parsedRetention,
 +  useDangerTextClass,
 +  useDiscardGuard,
@@ -155,13 +500,17 @@ index 0000000..5b5af47
 +const MAX_VALIDITY = 3650 * DAY;
 +const VALIDITY_PRESETS = [{ seconds: DAY }, { seconds: 7 * DAY }, { seconds: 30 * DAY }] as const;
 +const MAX_USES = 1_000_000;
++const MAX_NOTE_LENGTH = 200;
++const PURPOSES = ['registration', 'reactivation', 'both'] as const;
 +
 +interface InvitationCodeFormValues {
 +  code: string;
 +  usage: 'single' | 'limited' | 'unlimited';
 +  limit: string;
 +  validity: RetentionValue;
-+  allowsReactivation: boolean;
++  purpose: (typeof PURPOSES)[number];
++  note: string;
++  access: NewAccountAccess | null;
 +}
 +
 +const formSchema = z.object({
@@ -169,7 +518,9 @@ index 0000000..5b5af47
 +  usage: z.enum(['single', 'limited', 'unlimited']),
 +  limit: z.string(),
 +  validity: z.union([z.number(), z.null(), z.literal('invalid')]),
-+  allowsReactivation: z.boolean(),
++  purpose: z.enum(PURPOSES),
++  note: z.string(),
++  access: z.custom<NewAccountAccess | null>(),
 +}).superRefine((value, ctx) => {
 +  // All in one place: a field that fails a check of its own keeps this from running.
 +  if (!/^(?:[a-zA-Z0-9_-]{6,64})?$/.test(value.code.trim())) {
@@ -191,11 +542,14 @@ index 0000000..5b5af47
 +  validity: record === null
 +    ? 7 * DAY
 +    : record.expiresAt === null ? null : (Date.parse(record.expiresAt) - Date.parse(record.createdAt)) / 1000,
-+  allowsReactivation: record?.allowsReactivation ?? false,
++  purpose: !record?.allowsReactivation ? 'registration' : record.allowsRegistration ? 'both' : 'reactivation',
++  note: record?.note ?? '',
++  access: record?.access ?? null,
 +});
 +
 +/** Creates an invitation code, or edits `record`. */
-+export function InvitationCodeDialog({ onOpenChange, onSaved, open, record }: {
++export function InvitationCodeDialog({ accessOptions, onOpenChange, onSaved, open, record }: {
++  accessOptions: AccessOptions;
 +  onOpenChange: (open: boolean) => void;
 +  onSaved: () => Promise<void>;
 +  open: boolean;
@@ -215,6 +569,12 @@ index 0000000..5b5af47
 +  const values = useWatch({ control }) as InvitationCodeFormValues;
 +  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 +  const { discardConfirmation, requestClose } = useDiscardGuard({ onClose: close, values });
++  const { fields: accessFields, ruleDialog } = useAccessFields({
++    disabled: saving,
++    onChange: access => setValue('access', access),
++    options: accessOptions,
++    value: values.access,
++  });
 +  const mode = record === null ? 'create' : 'edit';
 +
 +  const save = async (form: InvitationCodeFormValues) => {
@@ -226,7 +586,10 @@ index 0000000..5b5af47
 +      const settings = {
 +        maxUses: form.usage === 'unlimited' ? null : form.usage === 'single' ? 1 : Number(form.limit),
 +        validForSeconds: parsedRetention<number | null>(form.validity),
-+        allowsReactivation: form.allowsReactivation,
++        allowsRegistration: form.purpose !== 'reactivation',
++        allowsReactivation: form.purpose !== 'registration',
++        access: form.purpose === 'reactivation' ? null : form.access,
++        note: form.note.trim(),
 +      };
 +      const handle = toasts.start(t(`directory.invitationCodes.toast.${mode}.pending`));
 +      const code = form.code.trim();
@@ -249,7 +612,7 @@ index 0000000..5b5af47
 +  };
 +
 +  return (
-+    <>{discardConfirmation}<DialogShell
++    <>{discardConfirmation}{ruleDialog}<DialogShell
 +      width="editor"
 +      open={open}
 +      actions={<DialogActions>
@@ -274,6 +637,23 @@ index 0000000..5b5af47
 +          <Input {...field} autoComplete="off" disabled={saving} placeholder={t('directory.invitationCodes.form.codePlaceholder')} spellCheck={false} />
 +        </Field>
 +      )} />}
++      <Controller control={control} name="note" render={({ field }) => (
++        <Field label={t('directory.invitationCodes.form.note')}>
++          <Input {...field} autoComplete="off" disabled={saving} maxLength={MAX_NOTE_LENGTH} placeholder={t('directory.invitationCodes.form.notePlaceholder')} />
++        </Field>
++      )} />
++      <Field
++        hint={values.purpose === 'registration' ? undefined : t('directory.invitationCodes.form.reactivationHint')}
++        label={t('directory.invitationCodes.form.purpose')}
++      >
++        <ChoiceGroup
++          ariaLabel={t('directory.invitationCodes.form.purpose')}
++          disabled={saving}
++          items={PURPOSES.map(value => ({ value, label: t(`directory.invitationCodes.purpose.${value}`) }))}
++          onChange={value => setValue('purpose', value as InvitationCodeFormValues['purpose'])}
++          value={values.purpose}
++        />
++      </Field>
 +      <Field label={t('directory.invitationCodes.form.usage')}>
 +        <ChoiceGroup
 +          ariaLabel={t('directory.invitationCodes.form.usage')}
@@ -316,31 +696,86 @@ index 0000000..5b5af47
 +          {errors.validity?.message && <Text className={dangerText} id={validityErrorId} role="alert" size={200}>{t(errors.validity.message)}</Text>}
 +        </>
 +      )} />
-+      <SettingsCard
-+        action={<SettingsSwitch
-+          checked={values.allowsReactivation}
-+          disabled={saving}
-+          label={t('directory.invitationCodes.form.reactivation')}
-+          onChange={checked => setValue('allowsReactivation', checked)}
-+        />}
-+        description={t('directory.invitationCodes.form.reactivationHint')}
-+        header={t('directory.invitationCodes.form.reactivation')}
-+        icon={<PersonAvailable24Regular />}
-+      />
++      {values.purpose !== 'reactivation' && accessFields}
 +      {error && <OutcomeMessageBar onDismiss={() => setError(null)}>{error}</OutcomeMessageBar>}
 +    </DialogShell></>
 +  );
 +}
+diff --git a/web/app/src/components/invitation-codes/open-access-dialog.tsx b/web/app/src/components/invitation-codes/open-access-dialog.tsx
+new file mode 100644
+index 000000000..13abede22
+--- /dev/null
++++ b/web/app/src/components/invitation-codes/open-access-dialog.tsx
+@@ -0,0 +1,57 @@
++import { useCallback, useState } from 'react';
++
++import { updateOpenAccess, type NewAccountAccess, type OpenAccess } from '../../api/invitation-codes';
++import { useTranslation } from '../../i18n/translation';
++import { useAccessFields, type AccessOptions } from './access-fields';
++import { DialogShell, OutcomeMessageBar, useDiscardGuard, useOutcomeToasts } from '@floway-dev/web-ui';
++import { Button, DialogActions, DialogTitle } from '@floway-dev/web-winui';
++
++/** What those start with who register without an invitation code. */
++export function OpenAccessDialog({ access, onOpenChange, onSaved, open, options }: {
++  access: NewAccountAccess | null;
++  onOpenChange: (open: boolean) => void;
++  onSaved: (saved: OpenAccess) => void;
++  open: boolean;
++  options: AccessOptions;
++}) {
++  const { t } = useTranslation();
++  const toasts = useOutcomeToasts();
++  const [value, setValue] = useState(access);
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
++  const { discardConfirmation, requestClose } = useDiscardGuard({ onClose: close, values: value });
++  const { fields, ruleDialog } = useAccessFields({ disabled: saving, onChange: setValue, options, value });
++
++  const save = async () => {
++    if (saving) return;
++    setSaving(true);
++    setError(null);
++    const handle = toasts.start(t('directory.registration.toast.pending'));
++    const result = await updateOpenAccess(value);
++    setSaving(false);
++    if (result.error) {
++      handle.settle();
++      setError(result.error.message);
++      return;
++    }
++    onOpenChange(false);
++    handle.succeed(t('directory.registration.toast.success'));
++    onSaved(result.data);
++  };
++
++  return <>{discardConfirmation}{ruleDialog}<DialogShell
++    actions={<DialogActions>
++      <Button disabled={saving} onClick={requestClose}>{t('ui.cancel')}</Button>
++      <Button appearance="primary" disabledFocusable={saving} type="submit">{t('directory.registration.openAccess.save')}</Button>
++    </DialogActions>}
++    onOpenChange={(_, data) => { if (!data.open && !saving) requestClose(); }}
++    onSubmit={() => void save()}
++    open={open}
++    title={<DialogTitle>{t('directory.registration.openAccess.dialogTitle')}</DialogTitle>}
++    width="editor"
++  >
++    {fields}
++    {error && <OutcomeMessageBar onDismiss={() => setError(null)}>{error}</OutcomeMessageBar>}
++  </DialogShell></>;
++}
 diff --git a/web/app/src/components/invitation-codes/table.tsx b/web/app/src/components/invitation-codes/table.tsx
 new file mode 100644
-index 0000000..26c7062
+index 000000000..67d475c2e
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/table.tsx
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,151 @@
 +import { DeleteRegular, EditRegular } from '@fluentui/react-icons';
 +
 +import type { InvitationCode } from '../../api/invitation-codes';
++import type { PermissionsGroup } from '../../api/types';
 +import { useTranslation } from '../../i18n/translation';
++import { AccessSummary } from './access-summary';
 +import { useLocale } from '@floway-dev/web-i18n';
 +import { dateTime, shortDate, useNow } from '@floway-dev/web-lib';
 +import {
@@ -354,12 +789,14 @@ index 0000000..26c7062
 +  TableCentredHeader,
 +  TableColumns,
 +  TooltipIconButton,
++  TruncationTooltip,
 +  useCopyLabel,
 +  useCopyToClipboard,
 +  type BadgeTone,
 +} from '@floway-dev/web-ui';
 +import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
 +import {
++  Link,
 +  Table,
 +  TableBody,
 +  TableCell,
@@ -379,11 +816,16 @@ index 0000000..26c7062
 +  return code.maxUses !== null && code.useCount >= code.maxUses ? 'usedUp' : 'active';
 +};
 +
-+export function InvitationCodesTable({ codes, disabled, onDelete, onEdit }: {
++const purposeOf = (code: InvitationCode): 'registration' | 'reactivation' | 'both' =>
++  !code.allowsReactivation ? 'registration' : code.allowsRegistration ? 'both' : 'reactivation';
++
++export function InvitationCodesTable({ codes, disabled, groups, onDelete, onEdit, onShowUses }: {
 +  codes: readonly InvitationCode[];
 +  disabled: boolean;
++  groups: readonly PermissionsGroup[];
 +  onDelete: (code: InvitationCode) => void;
 +  onEdit: (code: InvitationCode) => void;
++  onShowUses: (code: InvitationCode) => void;
 +}) {
 +  const { t } = useTranslation();
 +  const locale = useLocale();
@@ -402,16 +844,15 @@ index 0000000..26c7062
 +  return (
 +    <ScrollArea axes="horizontal" className="min-w-0">
 +      <Table aria-label={t('directory.invitationCodes.title')} className="min-w-[968px]">
-+        <TableColumns widths={[null, '88px', '112px', '96px', '136px', '112px', '112px', TABLE_ACTIONS_WIDTH]} />
++        <TableColumns widths={[null, '80px', '124px', '168px', '198px', '132px', TABLE_ACTIONS_WIDTH]} />
 +        <TableHeader>
 +          <TableRow>
 +            <TableHeaderCell>{t('directory.invitationCodes.columns.code')}</TableHeaderCell>
 +            <TableCentredHeader>{t('directory.invitationCodes.columns.status')}</TableCentredHeader>
++            <TableCentredHeader>{t('directory.invitationCodes.columns.purpose')}</TableCentredHeader>
 +            <TableCentredHeader>{t('directory.invitationCodes.columns.uses')}</TableCentredHeader>
-+            <TableCentredHeader>{t('directory.invitationCodes.columns.users')}</TableCentredHeader>
-+            <TableCentredHeader>{t('directory.invitationCodes.columns.reactivation')}</TableCentredHeader>
++            <TableHeaderCell>{t('directory.invitationCodes.columns.access')}</TableHeaderCell>
 +            <TableCentredHeader>{t('directory.invitationCodes.columns.expires')}</TableCentredHeader>
-+            <TableCentredHeader>{t('directory.invitationCodes.columns.created')}</TableCentredHeader>
 +            <TableActionsHeader />
 +          </TableRow>
 +        </TableHeader>
@@ -430,17 +871,31 @@ index 0000000..26c7062
 +                      onClick={() => copy(code.code, code.id)}
 +                    />
 +                  </div>
++                  {code.note !== '' && <TruncationTooltip content={code.note} relationship="description">{ref => (
++                    <Text block className="text-fui-fg2" ref={ref} size={200} truncate wrap={false}>{code.note}</Text>
++                  )}</TruncationTooltip>}
 +                </TableCell>
 +                <TableCentredCell><StatusBadge tone={STATUS_TONES[status]}>{t(`directory.invitationCodes.status.${status}`)}</StatusBadge></TableCentredCell>
-+                <TableCentredCell className="tabular-nums">
-+                  {code.maxUses === null
-+                    ? t('directory.invitationCodes.usesUnlimited', { count: code.useCount })
-+                    : t('directory.invitationCodes.usesOf', { count: code.useCount, max: code.maxUses })}
++                <TableCentredCell>{t(`directory.invitationCodes.purpose.${purposeOf(code)}`)}</TableCentredCell>
++                <TableCentredCell>
++                  <Link
++                    aria-label={t('directory.invitationCodes.uses.open', { code: code.code })}
++                    onClick={() => onShowUses(code)}
++                  >
++                    <span className="whitespace-nowrap tabular-nums">
++                      {code.maxUses === null
++                        ? t('directory.invitationCodes.usesUnlimited', { count: code.useCount })
++                        : t('directory.invitationCodes.usesOf', { count: code.useCount, max: code.maxUses })}
++                      {' \u00b7 '}
++                      {t('directory.invitationCodes.usersCount', { count: code.userCount })}
++                    </span>
++                  </Link>
 +                </TableCentredCell>
-+                <TableCentredCell className="tabular-nums">{t('directory.invitationCodes.userCount', { count: code.userCount })}</TableCentredCell>
-+                <TableCentredCell>{t(code.allowsReactivation ? 'directory.invitationCodes.reactivation.allowed' : 'directory.invitationCodes.reactivation.notAllowed')}</TableCentredCell>
-+                <TableCentredCell>{code.expiresAt === null ? t('directory.invitationCodes.never') : day(code.expiresAt)}</TableCentredCell>
-+                <TableCentredCell>{day(code.createdAt)}</TableCentredCell>
++                <TableCell>{code.allowsRegistration ? <AccessSummary access={code.access} groups={groups} /> : <span className="text-fui-fg3">{'\u2014'}</span>}</TableCell>
++                <TableCentredCell>
++                  {code.expiresAt === null ? t('directory.invitationCodes.never') : day(code.expiresAt)}
++                  <Text block className="text-fui-fg2" size={200} wrap={false}>{t('directory.invitationCodes.createdOn', { date: shortDate(code.createdAt, locale) })}</Text>
++                </TableCentredCell>
 +                <TableCell>
 +                  <TableActions>
 +                    <TooltipIconButton
@@ -466,9 +921,103 @@ index 0000000..26c7062
 +    </ScrollArea>
 +  );
 +}
+diff --git a/web/app/src/components/invitation-codes/uses-dialog.tsx b/web/app/src/components/invitation-codes/uses-dialog.tsx
+new file mode 100644
+index 000000000..313d8b569
+--- /dev/null
++++ b/web/app/src/components/invitation-codes/uses-dialog.tsx
+@@ -0,0 +1,88 @@
++import { useEffect, useState } from 'react';
++import { Link } from 'react-router';
++
++import { listInvitationCodeUses, type InvitationCode, type InvitationCodeUse } from '../../api/invitation-codes';
++import { useTranslation } from '../../i18n/translation';
++import { principalKey } from '../access-control/principals';
++import { UserIdentity } from '../users/identity';
++import { useLocale } from '@floway-dev/web-i18n';
++import { dateTime } from '@floway-dev/web-lib';
++import { DialogShell, EmptyStateLine, OutcomeMessageBar, StatusBadge, TableColumns } from '@floway-dev/web-ui';
++import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
++import {
++  Button,
++  DialogActions,
++  DialogTitle,
++  Spinner,
++  Table,
++  TableBody,
++  TableCell,
++  TableHeader,
++  TableHeaderCell,
++  TableRow,
++  Text,
++} from '@floway-dev/web-winui';
++
++function UseUser({ use }: { use: InvitationCodeUse }) {
++  const { t } = useTranslation();
++  const identity = use.username === null
++    ? <Text className="text-fui-fg2">{t('directory.invitationCodes.uses.unknownUser', { id: String(use.userId) })}</Text>
++    : <UserIdentity isAdmin={false} username={use.username} />;
++  if (use.userStatus === 'deleted') return identity;
++  const principal = principalKey({ kind: 'user', id: use.userId });
++  return <Link className="winui-focus-rect floway-identity-action" to={`/dashboard/admin/permissions?principal=${principal}`}>{identity}</Link>;
++}
++
++/** Who used `code`, for what and when. */
++export function InvitationCodeUsesDialog({ code, onOpenChange, open }: {
++  code: InvitationCode;
++  onOpenChange: (open: boolean) => void;
++  open: boolean;
++}) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const [uses, setUses] = useState<InvitationCodeUse[] | null>(null);
++  const [error, setError] = useState<string | null>(null);
++
++  useEffect(() => {
++    const controller = new AbortController();
++    void listInvitationCodeUses(code.id, controller.signal).then(result => {
++      if (controller.signal.aborted) return;
++      if (result.error) setError(result.error.message);
++      else setUses(result.data);
++    });
++    return () => controller.abort();
++  }, [code.id]);
++
++  return <DialogShell
++    actions={<DialogActions><Button onClick={() => onOpenChange(false)}>{t('directory.invitationCodes.uses.close')}</Button></DialogActions>}
++    onOpenChange={(_, data) => { if (!data.open) onOpenChange(false); }}
++    open={open}
++    title={<DialogTitle>{t('directory.invitationCodes.uses.title', { code: code.code })}</DialogTitle>}
++    width="editor"
++  >
++    {error !== null && <OutcomeMessageBar>{error}</OutcomeMessageBar>}
++    {uses === null && error === null && <Spinner className="justify-self-center" label={t('common.loading')} />}
++    {uses?.length === 0 && <EmptyStateLine>{t('directory.invitationCodes.uses.empty')}</EmptyStateLine>}
++    {uses !== null && uses.length > 0 && <ScrollArea axes="horizontal" className="min-w-0">
++      <Table aria-label={t('directory.invitationCodes.uses.title', { code: code.code })} className="min-w-[460px]">
++        <TableColumns widths={[null, '112px', '176px']} />
++        <TableHeader><TableRow>
++          <TableHeaderCell>{t('directory.invitationCodes.uses.columns.user')}</TableHeaderCell>
++          <TableHeaderCell>{t('directory.invitationCodes.uses.columns.kind')}</TableHeaderCell>
++          <TableHeaderCell>{t('directory.invitationCodes.uses.columns.usedAt')}</TableHeaderCell>
++        </TableRow></TableHeader>
++        <TableBody>
++          {uses.map((use, index) => <TableRow key={index}>
++            <TableCell><div className="flex min-w-0 items-center gap-2">
++              <UseUser use={use} />
++              {use.userStatus !== 'enabled' && <span className="flex-none"><StatusBadge tone="neutral">{t(`directory.invitationCodes.uses.${use.userStatus}`)}</StatusBadge></span>}
++            </div></TableCell>
++            <TableCell>{t(`directory.invitationCodes.uses.kinds.${use.kind}`)}</TableCell>
++            <TableCell><time className="whitespace-nowrap tabular-nums" dateTime={use.usedAt}>{dateTime(use.usedAt, locale)}</time></TableCell>
++          </TableRow>)}
++        </TableBody>
++      </Table>
++    </ScrollArea>}
++  </DialogShell>;
++}
 diff --git a/web/app/src/components/invitation-form.tsx b/web/app/src/components/invitation-form.tsx
 new file mode 100644
-index 0000000..b070801
+index 000000000..b0708011d
 --- /dev/null
 +++ b/web/app/src/components/invitation-form.tsx
 @@ -0,0 +1,88 @@
@@ -561,7 +1110,7 @@ index 0000000..b070801
 +  );
 +}
 diff --git a/web/app/src/components/login-form.tsx b/web/app/src/components/login-form.tsx
-index 3100942..d0d8bfb 100644
+index 3100942c6..d0d8bfb02 100644
 --- a/web/app/src/components/login-form.tsx
 +++ b/web/app/src/components/login-form.tsx
 @@ -2,11 +2,13 @@ import { startAuthentication } from '@simplewebauthn/browser';
@@ -688,7 +1237,7 @@ index 3100942..d0d8bfb 100644
        {serverError && (
          <OutcomeMessageBar className="mt-[18px]" onDismiss={() => setServerError(null)}>
 diff --git a/web/app/src/components/overview/system-status-card.tsx b/web/app/src/components/overview/system-status-card.tsx
-index 64e6438..8de31fb 100644
+index 64e643835..8de31fbbd 100644
 --- a/web/app/src/components/overview/system-status-card.tsx
 +++ b/web/app/src/components/overview/system-status-card.tsx
 @@ -34,9 +34,7 @@ export function OverviewSystemStatusCard({ status }: { status: SystemStatus | nu
@@ -702,103 +1251,9 @@ index 64e6438..8de31fb 100644
  
    const logsSummary = !status.requestLogs.enabled
      ? t('overview.system.logsDisabled')
-diff --git a/web/app/src/components/reactivation-form.tsx b/web/app/src/components/reactivation-form.tsx
-new file mode 100644
-index 0000000..0d67b39
---- /dev/null
-+++ b/web/app/src/components/reactivation-form.tsx
-@@ -0,0 +1,88 @@
-+import { useState, type FormEvent } from 'react';
-+
-+import type { LoginResponse, LoginStartResponse } from '../api/auth';
-+import { invitationRefusal, reactivateAccount } from '../api/invitation-codes';
-+import { useTranslation } from '../i18n/translation';
-+import { CONTROL_ROW_CLASS, Input, OutcomeMessageBar } from '@floway-dev/web-ui';
-+import { Button, Field } from '@floway-dev/web-winui';
-+
-+/** Lets the owner of a disabled account, who has just signed in, re-enable it with an invitation code. */
-+export function ReactivationForm({ backLabel, challengeToken, onBack, onReactivated }: {
-+  backLabel: string;
-+  challengeToken: string;
-+  onBack: () => void;
-+  onReactivated: (login: LoginResponse | LoginStartResponse) => void;
-+}) {
-+  const { t } = useTranslation();
-+  const [code, setCode] = useState('');
-+  const [codeError, setCodeError] = useState<string | null>(null);
-+  const [error, setError] = useState<string | null>(null);
-+  const [submitting, setSubmitting] = useState(false);
-+
-+  const submit = async () => {
-+    if (submitting) return;
-+    setError(null);
-+    if (code.trim() === '') {
-+      setCodeError('auth.invitation.required');
-+      return;
-+    }
-+    setCodeError(null);
-+    setSubmitting(true);
-+    const result = await reactivateAccount({ challengeToken, invitationCode: code.trim() });
-+    setSubmitting(false);
-+    if (!result.error) {
-+      onReactivated(result.data);
-+      return;
-+    }
-+    const refusal = invitationRefusal(result.error);
-+    if (refusal.field === null) setError(refusal.message); else setCodeError(refusal.message);
-+  };
-+
-+  return (
-+    <form
-+      className="mx-auto grid w-full max-w-full gap-5"
-+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
-+        event.preventDefault();
-+        void submit();
-+      }}
-+    >
-+      <p className="m-0 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
-+        {t('auth.reactivate.hint')}
-+      </p>
-+      <Field
-+        label={t('auth.invitation.code')}
-+        validationMessage={codeError === null ? undefined : t(codeError)}
-+        validationState={codeError === null ? 'none' : 'error'}
-+      >
-+        <Input
-+          autoComplete="off"
-+          autoFocus
-+          disabled={submitting}
-+          maxLength={64}
-+          name="invitationCode"
-+          onChange={(_, data) => setCode(data.value)}
-+          spellCheck={false}
-+          value={code}
-+        />
-+      </Field>
-+      <Button
-+        appearance="primary"
-+        className={`mt-3.5 w-full ${CONTROL_ROW_CLASS}`}
-+        disabledFocusable={submitting}
-+        type="submit"
-+      >
-+        {t('auth.reactivate.submit')}
-+      </Button>
-+      <Button
-+        appearance="secondary"
-+        className={`w-full ${CONTROL_ROW_CLASS}`}
-+        disabled={submitting}
-+        onClick={onBack}
-+        type="button"
-+      >
-+        {backLabel}
-+      </Button>
-+      {error !== null && <OutcomeMessageBar onDismiss={() => setError(null)}>{t(error)}</OutcomeMessageBar>}
-+    </form>
-+  );
-+}
 diff --git a/web/app/src/components/register-form.tsx b/web/app/src/components/register-form.tsx
 new file mode 100644
-index 0000000..80009b3
+index 000000000..728e44a88
 --- /dev/null
 +++ b/web/app/src/components/register-form.tsx
 @@ -0,0 +1,141 @@
@@ -882,7 +1337,7 @@ index 0000000..80009b3
 +    const result = await register({
 +      username: values.username.trim(),
 +      password: values.password,
-+      ...(invitationRequired ? { invitationCode: values.invitationCode.trim() } : {}),
++      ...(values.invitationCode.trim() === '' ? {} : { invitationCode: values.invitationCode.trim() }),
 +    });
 +    if (!result.error) {
 +      useAuthStore.getState().primeFromLogin(result.data);
@@ -904,12 +1359,12 @@ index 0000000..80009b3
 +          void submit();
 +        }}
 +      >
-+        {FIELDS.filter(field => invitationRequired || field.name !== 'invitationCode').map(field => {
++        {FIELDS.map(field => {
 +          const error = errors[field.name];
 +          return (
 +            <Field
 +              key={field.name}
-+              label={t(field.label)}
++              label={t(field.name === 'invitationCode' && !invitationRequired ? 'auth.invitation.optionalCode' : field.label)}
 +              validationMessage={error === undefined ? undefined : t(error)}
 +              validationState={error === undefined ? 'none' : 'error'}
 +            >
@@ -944,7 +1399,7 @@ index 0000000..80009b3
 +  );
 +}
 diff --git a/web/app/src/components/sidebar/page-labels.ts b/web/app/src/components/sidebar/page-labels.ts
-index 4c53dde..44c806c 100644
+index 4c53dde82..44c806c85 100644
 --- a/web/app/src/components/sidebar/page-labels.ts
 +++ b/web/app/src/components/sidebar/page-labels.ts
 @@ -11,6 +11,7 @@ export const pageLabelKeys: ReadonlyMap<string, string> = new Map([
@@ -956,7 +1411,7 @@ index 4c53dde..44c806c 100644
    ['/dashboard/admin/plugins', 'plugins.title'],
    ['/dashboard/admin/backup-restore', 'backupRestore.title'],
 diff --git a/web/app/src/components/sidebar/pages.ts b/web/app/src/components/sidebar/pages.ts
-index 1c557a7..06f298c 100644
+index 1c557a798..06f298c1c 100644
 --- a/web/app/src/components/sidebar/pages.ts
 +++ b/web/app/src/components/sidebar/pages.ts
 @@ -1,5 +1,4 @@
@@ -984,10 +1439,10 @@ index 1c557a7..06f298c 100644
        { to: '/dashboard/admin/site-settings', labelKey: 'settings.site.title', icon: Settings20Color, adminOnly: true },
      ],
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index 7c628be..b560381 100644
+index 7c628bec7..7b4ab2287 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
-@@ -51,6 +51,34 @@ const en = {
+@@ -51,6 +51,36 @@ const en = {
      upstreamWeb: upstreamWebEn,
      upstreamVendors: upstreamVendorsEn,
      auth: {
@@ -1005,6 +1460,7 @@ index 7c628be..b560381 100644
 +      },
 +      invitation: {
 +        code: 'Invitation code',
++        optionalCode: 'Invitation code (optional)',
 +        required: 'Enter an invitation code.',
 +        registerHint: 'This site needs an invitation code to register. No account is created without one.',
 +        registerSubmit: 'Register and sign in',
@@ -1015,6 +1471,7 @@ index 7c628be..b560381 100644
 +          invalid: 'This invitation code does not exist.',
 +          expired: 'This invitation code has expired.',
 +          usedUp: 'This invitation code has been used up.',
++          notForRegistration: 'This invitation code only re-enables a disabled account; it cannot be used to register.',
 +          notForReactivation: 'This invitation code can only be used to register, not to re-enable an account.',
 +          alreadyUsed: 'This invitation code has already re-enabled your account once. Use another one.',
 +        },
@@ -1022,7 +1479,7 @@ index 7c628be..b560381 100644
        adminKeyHint: 'Sign in as the default administrator with a blank username and <adminKey>ADMIN_KEY</adminKey> as the password.',
        login: {
          title: 'Sign in',
-@@ -1852,6 +1880,101 @@ const en = {
+@@ -1852,6 +1882,143 @@ const en = {
            },
          },
        },
@@ -1033,6 +1490,26 @@ index 7c628be..b560381 100644
 +        invitationRequired: 'Require an invitation code',
 +        invitationRequiredHint: 'Only visitors with a valid invitation code can register',
 +        openHint: 'Anyone who can open this site can register',
++        openAccess: {
++          title: 'Initial access without a code',
++          hint: 'The groups and permissions of users who register without an invitation code. Applies only while no code is required.',
++          dialogTitle: 'Initial access without a code',
++          save: 'Save changes',
++        },
++        access: {
++          title: 'Initial access of new users',
++          default: 'Default',
++          custom: 'Custom',
++          defaultGroupHint: 'New users join the default group of this server, {{name}}.',
++          defaultNothingHint: 'This server has no default group. New users have no permissions until an administrator grants some.',
++          customHint: 'Applied once, at registration. Later changes do not affect users who have already registered.',
++          rules: 'Permission rules',
++          noRules: 'No rules',
++          empty: 'No groups and no rules: new users will have no permissions.',
++          nothing: 'No permissions',
++          ruleCount_one: '{{count, number}} rule',
++          ruleCount_other: '{{count, number}} rules',
++        },
 +        toast: {
 +          pending: 'Saving registration settings',
 +          success: 'Saved registration settings',
@@ -1041,18 +1518,19 @@ index 7c628be..b560381 100644
 +      invitationCodes: {
 +        title: 'Invitation Codes',
 +        empty: 'No invitation codes',
++        createdOn: 'Created {{date}}',
 +        never: 'Never',
 +        usesOf: '{{count, number}} / {{max, number}}',
 +        usesUnlimited: '{{count, number}} / Unlimited',
-+        userCount: '{{count, number}}',
++        usersCount_one: '{{count, number}} person',
++        usersCount_other: '{{count, number}} people',
 +        columns: {
 +          code: 'Invitation code',
 +          status: 'Status',
-+          uses: 'Uses',
-+          users: 'People',
-+          reactivation: 'Can re-enable',
++          purpose: 'Purpose',
++          uses: 'Usage',
++          access: 'Initial access',
 +          expires: 'Expires',
-+          created: 'Created',
 +        },
 +        status: {
 +          active: 'Active',
@@ -1064,9 +1542,28 @@ index 7c628be..b560381 100644
 +          limited: 'Several times',
 +          unlimited: 'Unlimited',
 +        },
-+        reactivation: {
-+          allowed: 'Yes',
-+          notAllowed: 'No',
++        purpose: {
++          registration: 'Registration',
++          reactivation: 'Re-enabling',
++          both: 'Both',
++        },
++        uses: {
++          title: 'Uses of {{code}}',
++          open: 'Show who used {{code}}',
++          empty: 'No one has used this invitation code',
++          close: 'Close',
++          columns: {
++            user: 'User',
++            kind: 'Purpose',
++            usedAt: 'Used',
++          },
++          kinds: {
++            registration: 'Registration',
++            reactivation: 'Re-enabling',
++          },
++          disabled: 'Disabled',
++          deleted: 'Deleted',
++          unknownUser: 'User {{id}}',
 +        },
 +        actions: {
 +          create: 'New invitation code',
@@ -1091,8 +1588,10 @@ index 7c628be..b560381 100644
 +          validityHint: 'Counted from when the code is created',
 +          validityEditHint: 'Counted from when the code was created, {{date}}',
 +          neverExpires: 'Never expires',
-+          reactivation: 'Can re-enable a disabled account',
++          purpose: 'Purpose',
 +          reactivationHint: 'A disabled user can enter this code when signing in to re-enable their account, once per user. Administrators are excluded.',
++          note: 'Note (optional)',
++          notePlaceholder: 'Only visible to administrators',
 +        },
 +        validation: {
 +          code: 'Enter 6-64 letters, numbers, hyphens, or underscores.',
@@ -1124,7 +1623,15 @@ index 7c628be..b560381 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -2159,12 +2282,12 @@ const en = {
+@@ -1971,6 +2138,7 @@ const en = {
+         emptyRecord: 'Set at least one permission explicitly (including Off).',
+         invalidJson: 'Enter valid JSON for the scope.',
+         invalidScope: 'Enter a valid scope object.',
++        scopeTaken: 'There is already a rule for this scope.',
+         invalidModelRegex: 'Invalid model regular expression: {{error}}',
+       },
+       delete: {
+@@ -2159,12 +2327,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -1142,10 +1649,10 @@ index 7c628be..b560381 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index 3eabffe..178ef46 100644
+index 3eabffe98..7c32a5941 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
-@@ -50,6 +50,34 @@ const zhHansCN = {
+@@ -50,6 +50,36 @@ const zhHansCN = {
      upstreamWeb: upstreamWebZhHans,
      upstreamVendors: upstreamVendorsZhHans,
      auth: {
@@ -1163,6 +1670,7 @@ index 3eabffe..178ef46 100644
 +      },
 +      invitation: {
 +        code: '邀请码',
++        optionalCode: '邀请码（可选）',
 +        required: '请输入邀请码。',
 +        registerHint: '本站需要邀请码才能注册，不填写则不会创建账号。',
 +        registerSubmit: '注册并登录',
@@ -1173,6 +1681,7 @@ index 3eabffe..178ef46 100644
 +          invalid: '该邀请码不存在。',
 +          expired: '该邀请码已过期。',
 +          usedUp: '该邀请码的使用次数已用完。',
++          notForRegistration: '该邀请码只能用于重新启用被禁用的账号，不能注册。',
 +          notForReactivation: '该邀请码只能用于注册，不能重新启用账号。',
 +          alreadyUsed: '该邀请码已为你的账号重新启用过一次，请换用其他邀请码。',
 +        },
@@ -1180,7 +1689,7 @@ index 3eabffe..178ef46 100644
        adminKeyHint: '使用空用户名和 <adminKey>ADMIN_KEY</adminKey> 作为密码来登录默认管理员。',
        login: {
          title: '登录',
-@@ -1839,6 +1867,101 @@ const zhHansCN = {
+@@ -1839,6 +1869,141 @@ const zhHansCN = {
            },
          },
        },
@@ -1191,6 +1700,25 @@ index 3eabffe..178ef46 100644
 +        invitationRequired: '必须使用邀请码',
 +        invitationRequiredHint: '只有持有有效邀请码的访客才能注册',
 +        openHint: '任何能打开本站的人都可以注册',
++        openAccess: {
++          title: '无邀请码注册的初始权限',
++          hint: '不填写邀请码注册的用户加入哪些用户组、拥有哪些权限；仅在不强制使用邀请码时生效',
++          dialogTitle: '无邀请码注册的初始权限',
++          save: '保存更改',
++        },
++        access: {
++          title: '新用户的初始权限',
++          default: '默认',
++          custom: '自定义',
++          defaultGroupHint: '新用户加入服务器设定的默认用户组“{{name}}”。',
++          defaultNothingHint: '服务器没有设定默认用户组，新用户没有任何权限，需由管理员另行分配。',
++          customHint: '只在注册时应用一次，之后的修改不影响已注册的用户。',
++          rules: '权限规则',
++          noRules: '没有规则',
++          empty: '没有选择用户组，也没有规则：新用户注册后没有任何权限。',
++          nothing: '无权限',
++          ruleCount_other: '{{count, number}} 条规则',
++        },
 +        toast: {
 +          pending: '正在保存注册设置',
 +          success: '已保存注册设置',
@@ -1199,18 +1727,18 @@ index 3eabffe..178ef46 100644
 +      invitationCodes: {
 +        title: '邀请码',
 +        empty: '没有邀请码',
++        createdOn: '创建于 {{date}}',
 +        never: '永久有效',
 +        usesOf: '{{count, number}} / {{max, number}}',
 +        usesUnlimited: '{{count, number}} / 不限',
-+        userCount: '{{count, number}}',
++        usersCount_other: '{{count, number}} 人',
 +        columns: {
 +          code: '邀请码',
 +          status: '状态',
-+          uses: '使用次数',
-+          users: '使用人数',
-+          reactivation: '可重新启用账号',
++          purpose: '用途',
++          uses: '使用情况',
++          access: '初始权限',
 +          expires: '过期时间',
-+          created: '创建时间',
 +        },
 +        status: {
 +          active: '有效',
@@ -1222,9 +1750,28 @@ index 3eabffe..178ef46 100644
 +          limited: '多次',
 +          unlimited: '不限次数',
 +        },
-+        reactivation: {
-+          allowed: '是',
-+          notAllowed: '否',
++        purpose: {
++          registration: '仅注册',
++          reactivation: '仅重新启用',
++          both: '注册和重新启用',
++        },
++        uses: {
++          title: '{{code}} 的使用记录',
++          open: '查看 {{code}} 的使用记录',
++          empty: '还没有人使用过该邀请码',
++          close: '关闭',
++          columns: {
++            user: '用户',
++            kind: '用途',
++            usedAt: '使用时间',
++          },
++          kinds: {
++            registration: '注册',
++            reactivation: '重新启用',
++          },
++          disabled: '已禁用',
++          deleted: '已删除',
++          unknownUser: '用户 {{id}}',
 +        },
 +        actions: {
 +          create: '新建邀请码',
@@ -1249,8 +1796,10 @@ index 3eabffe..178ef46 100644
 +          validityHint: '从创建时开始计算',
 +          validityEditHint: '从创建时（{{date}}）开始计算',
 +          neverExpires: '永久有效',
-+          reactivation: '可用于重新启用被禁用的账号',
++          purpose: '用途',
 +          reactivationHint: '被禁用的用户登录时输入该邀请码即可重新启用账号，每个用户限用一次，管理员账号除外',
++          note: '备注（可选）',
++          notePlaceholder: '仅管理员可见',
 +        },
 +        validation: {
 +          code: '请输入 6-64 位字母、数字、连字符或下划线。',
@@ -1282,7 +1831,15 @@ index 3eabffe..178ef46 100644
      },
      permissions: {
        title: '权限',
-@@ -2132,12 +2255,12 @@ const zhHansCN = {
+@@ -1958,6 +2123,7 @@ const zhHansCN = {
+         emptyRecord: '至少显式设置一项权限（包括“关”）。',
+         invalidJson: '请输入有效的范围 JSON。',
+         invalidScope: '请输入有效的范围对象。',
++        scopeTaken: '已有适用于该范围的规则。',
+         invalidModelRegex: '模型正则表达式无效：{{error}}',
+       },
+       delete: {
+@@ -2132,12 +2298,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -1300,7 +1857,7 @@ index 3eabffe..178ef46 100644
          uiUnavailableBannerDescription: '请求流量仍正常运行，但连接配置在更新该插件前仅支持只读查看。',
          configPreview: '已保存配置',
 diff --git a/web/app/src/page-files.ts b/web/app/src/page-files.ts
-index ed9ae5d..c08432d 100644
+index ed9ae5de6..c08432d90 100644
 --- a/web/app/src/page-files.ts
 +++ b/web/app/src/page-files.ts
 @@ -62,7 +62,7 @@ export function startPage(table: PageFiles): void {
@@ -1313,7 +1870,7 @@ index ed9ae5d..c08432d 100644
      const match = new RegExp(pattern).exec(path);
      if (match) early.push(...addresses.map(address => address.replace('$1', () => match[1]!)));
 diff --git a/web/app/src/page-prefetch.ts b/web/app/src/page-prefetch.ts
-index 75f3166..6e7bcc4 100644
+index 75f316601..6e7bcc428 100644
 --- a/web/app/src/page-prefetch.ts
 +++ b/web/app/src/page-prefetch.ts
 @@ -30,6 +30,7 @@ const prefetches: readonly (readonly [pattern: RegExp, prefetch: Prefetch])[] =
@@ -1325,7 +1882,7 @@ index 75f3166..6e7bcc4 100644
    [/^\/dashboard\/admin\/site-settings$/, loaderOf(() => import('./routes/dashboard-admin-site-settings'))],
    [/^\/dashboard\/settings$/, loaderOf(() => import('./routes/dashboard-settings'))],
 diff --git a/web/app/src/plugins/loader.ts b/web/app/src/plugins/loader.ts
-index 24d1984..1ddd8d7 100644
+index 24d1984c4..1ddd8d755 100644
 --- a/web/app/src/plugins/loader.ts
 +++ b/web/app/src/plugins/loader.ts
 @@ -1,4 +1,4 @@
@@ -1359,7 +1916,7 @@ index 24d1984..1ddd8d7 100644
    const previousClientPlugins = getWebPluginClientState().plugins;
    const nextIds = new Set(payload.plugins.map(entry => entry.id));
 diff --git a/web/app/src/routes.ts b/web/app/src/routes.ts
-index 4a45156..e266339 100644
+index 4a4515635..e26633914 100644
 --- a/web/app/src/routes.ts
 +++ b/web/app/src/routes.ts
 @@ -23,6 +23,7 @@ const developmentRoutes =
@@ -1385,24 +1942,31 @@ index 4a45156..e266339 100644
      route('settings', 'routes/dashboard-settings.tsx'),
 diff --git a/web/app/src/routes/dashboard-admin-invitation-codes.tsx b/web/app/src/routes/dashboard-admin-invitation-codes.tsx
 new file mode 100644
-index 0000000..b3ff766
+index 000000000..ba3754c03
 --- /dev/null
 +++ b/web/app/src/routes/dashboard-admin-invitation-codes.tsx
-@@ -0,0 +1,185 @@
-+import { PersonAdd24Regular, TicketDiagonal24Regular } from '@fluentui/react-icons';
-+import { useCallback, useState } from 'react';
+@@ -0,0 +1,232 @@
++import { PersonAdd24Regular, LockShield24Regular, TicketDiagonal24Regular } from '@fluentui/react-icons';
++import { useCallback, useMemo, useState } from 'react';
 +
 +import {
 +  deleteInvitationCode,
++  getOpenAccess,
 +  getRegistrationSettings,
 +  listInvitationCodes,
 +  updateRegistrationSettings,
 +  type InvitationCode,
++  type OpenAccess,
 +  type RegistrationSettings,
 +} from '../api/invitation-codes';
 +import { mergeResults } from '../api/partial-results';
++import { loadPermissionsData, unloadedPermissionsData, type PermissionsData } from '../components/access-control/data';
++import type { AccessOptions } from '../components/invitation-codes/access-fields';
++import { AccessSummary } from '../components/invitation-codes/access-summary';
 +import { InvitationCodeDialog } from '../components/invitation-codes/dialog';
++import { OpenAccessDialog } from '../components/invitation-codes/open-access-dialog';
 +import { InvitationCodesTable } from '../components/invitation-codes/table';
++import { InvitationCodeUsesDialog } from '../components/invitation-codes/uses-dialog';
 +import { useTranslation } from '../i18n/translation';
 +import { loadPage } from '../page-data';
 +import { usePageData, useSeededState } from '../use-page-data';
@@ -1428,6 +1992,8 @@ index 0000000..b3ff766
 +type PageValues = {
 +  codes: InvitationCode[] | null;
 +  registration: RegistrationSettings | null;
++  openAccess: OpenAccess | null;
++  permissions: Omit<PermissionsData, 'error'>;
 +};
 +
 +interface LoaderData {
@@ -1436,13 +2002,20 @@ index 0000000..b3ff766
 +}
 +
 +const loadPageData = async (current: PageValues, signal?: AbortSignal): Promise<LoaderData> => {
-+  const [codes, registration] = await Promise.all([listInvitationCodes(signal), getRegistrationSettings(signal)]);
-+  return mergeResults(current, { codes, registration });
++  const { permissions: known, ...settings } = current;
++  const [codes, registration, openAccess, { error, ...permissions }] = await Promise.all([
++    listInvitationCodes(signal),
++    getRegistrationSettings(signal),
++    getOpenAccess(signal),
++    loadPermissionsData(known, signal),
++  ]);
++  const merged = mergeResults(settings, { codes, registration, openAccess });
++  return { values: { ...merged.values, permissions }, error: merged.error ?? error };
 +};
 +
 +export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
 +  await requireDashboardAdmin();
-+  return await loadPage(request, () => loadPageData({ codes: null, registration: null }), { stored: true });
++  return await loadPage(request, () => loadPageData({ codes: null, registration: null, openAccess: null, permissions: unloadedPermissionsData }), { stored: true });
 +}
 +
 +export default function DashboardAdminInvitationCodes({ loaderData }: Route.ComponentProps) {
@@ -1450,9 +2023,16 @@ index 0000000..b3ff766
 +  const { t } = useTranslation();
 +  const toasts = useOutcomeToasts();
 +  const [values, setValues] = useSeededState(pageData.values);
-+  const { codes, registration } = values;
++  const { codes, registration, openAccess, permissions } = values;
++  const accessOptions = useMemo<AccessOptions | null>(() => {
++    const { directory, models, upstreams } = permissions;
++    if (openAccess === null || directory === null || models === null || upstreams === null) return null;
++    return { defaultGroupId: openAccess.defaultGroupId, groups: directory.groups, models, upstreams, users: directory.users };
++  }, [openAccess, permissions]);
 +  const [error, setError] = useSeededState(pageData.error);
 +  const editorDialog = useDialogInvocation<{ record: InvitationCode | null }>();
++  const openAccessDialog = useDialogInvocation<Record<never, never>>();
++  const usesDialog = useDialogInvocation<InvitationCode>();
 +  const deleteDialog = useDialogInvocation<InvitationCode>();
 +  const [saving, setSaving] = useState(false);
 +  const [deleting, setDeleting] = useState(false);
@@ -1507,7 +2087,7 @@ index 0000000..b3ff766
 +    <section className="dashboard-page">
 +      <PageHeader
 +        actions={<ResourceListActions
-+          createDisabled={codes === null}
++          createDisabled={codes === null || accessOptions === null}
 +          createLabel={t('directory.invitationCodes.actions.create')}
 +          disabled={deleting || saving}
 +          onCreate={() => editorDialog.open({ record: null })}
@@ -1541,18 +2121,42 @@ index 0000000..b3ff766
 +          header={t('directory.registration.invitationRequired')}
 +          icon={<TicketDiagonal24Regular />}
 +        />
++        {openAccess !== null && accessOptions !== null && <SettingsCard
++          action={<AccessSummary access={openAccess.access} groups={accessOptions.groups} plain />}
++          description={t('directory.registration.openAccess.hint')}
++          header={t('directory.registration.openAccess.title')}
++          icon={<LockShield24Regular />}
++          onClick={() => openAccessDialog.open({})}
++        />}
 +      </div>}
 +      {codes === null
 +        ? <Panel><EmptyStateLine>{t('common.errors.viewUnavailable')}</EmptyStateLine></Panel>
 +        : <ResourceListPanel>
 +            <InvitationCodesTable
 +              codes={codes}
-+              disabled={refreshing || deleting}
++              disabled={refreshing || deleting || accessOptions === null}
++              groups={accessOptions?.groups ?? []}
 +              onDelete={openDeleteDialog}
 +              onEdit={record => editorDialog.open({ record })}
++              onShowUses={usesDialog.open}
 +            />
 +          </ResourceListPanel>}
-+      {editorDialog.invocation && <InvitationCodeDialog
++      {openAccess !== null && accessOptions !== null && openAccessDialog.invocation && <OpenAccessDialog
++        access={openAccess.access}
++        key={openAccessDialog.invocation.key}
++        onOpenChange={open => { if (!open) openAccessDialog.close(); }}
++        onSaved={saved => setValues({ ...values, openAccess: saved })}
++        open={openAccessDialog.isOpen}
++        options={accessOptions}
++      />}
++      {usesDialog.invocation && <InvitationCodeUsesDialog
++        code={usesDialog.invocation.value}
++        key={usesDialog.invocation.key}
++        onOpenChange={open => { if (!open) usesDialog.close(); }}
++        open={usesDialog.isOpen}
++      />}
++      {accessOptions !== null && editorDialog.invocation && <InvitationCodeDialog
++        accessOptions={accessOptions}
 +        key={editorDialog.invocation.key}
 +        onOpenChange={open => { if (!open) editorDialog.close(); }}
 +        onSaved={refresh}
@@ -1575,7 +2179,7 @@ index 0000000..b3ff766
 +  );
 +}
 diff --git a/web/app/src/routes/home.tsx b/web/app/src/routes/home.tsx
-index 641fb23..7dc4980 100644
+index 641fb23b4..7dc4980fe 100644
 --- a/web/app/src/routes/home.tsx
 +++ b/web/app/src/routes/home.tsx
 @@ -2,6 +2,7 @@ import { useEffect } from 'react';
@@ -1631,7 +2235,7 @@ index 641fb23..7dc4980 100644
      </ScrollArea>
    );
 diff --git a/web/app/src/routes/oauth-callback.tsx b/web/app/src/routes/oauth-callback.tsx
-index 729a6dd..87ec56b 100644
+index 729a6dd87..87ec56ba0 100644
 --- a/web/app/src/routes/oauth-callback.tsx
 +++ b/web/app/src/routes/oauth-callback.tsx
 @@ -1,7 +1,9 @@
@@ -1795,7 +2399,7 @@ index 729a6dd..87ec56b 100644
      </ScrollArea>
 diff --git a/web/app/src/routes/register.tsx b/web/app/src/routes/register.tsx
 new file mode 100644
-index 0000000..14dfa52
+index 000000000..14dfa52a3
 --- /dev/null
 +++ b/web/app/src/routes/register.tsx
 @@ -0,0 +1,28 @@

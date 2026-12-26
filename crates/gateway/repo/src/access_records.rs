@@ -144,6 +144,16 @@ impl AccessRecords<'_> {
         )?)
     }
 
+    /// The place after every rule there is.
+    pub fn next_sort_order(&self) -> anyhow::Result<i64> {
+        let next = self.0.first(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM access_records",
+            [],
+            |row| row.get::<_, i64>("next"),
+        )?;
+        Ok(next.unwrap_or_default())
+    }
+
     pub fn save(&self, input: &AccessRecordInput) -> anyhow::Result<AccessRecord> {
         validate_access_record_input(input)?;
         let scope = canonical_access_scope(&input.scope);

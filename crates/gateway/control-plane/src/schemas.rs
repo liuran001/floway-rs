@@ -2,7 +2,14 @@
 //! strings of the control-plane routes. A vendor's configuration is checked by
 //! that vendor's validator, a proxy URL by the parser of proxy URLs.
 
-use floway_gateway_access_control::schemas::{access_principal, access_record_input, access_target_scope};
+use std::collections::HashSet;
+
+use floway_gateway_access_control::schemas::{
+    access_principal, access_record_input, access_scope, access_target_scope, access_values,
+};
+use floway_gateway_access_control::{
+    AccessPrincipal, AccessRecordInput, access_scope_key, validate_access_record_input,
+};
 use floway_gateway_contracts::api_key::{CUSTOM_API_KEY_MAX_LENGTH, KEY_SOURCES};
 use floway_gateway_contracts::client_settings::{
     ANTHROPIC_MESSAGES_CACHE_TTL_VALUES, ClientSettingsOverrides, OPENAI_RESPONSES_RETENTION_MAX_SECONDS,
@@ -15,6 +22,7 @@ use floway_gateway_contracts::request_log::{
     REQUEST_LOG_OPERATIONS, REQUEST_LOG_OUTCOMES, REQUEST_LOG_RETENTION_MAX_DAYS,
 };
 use floway_gateway_contracts::retention::RETENTION_MAX_SECONDS;
+use floway_gateway_repo::invitation_codes::AccessRule;
 use floway_json::string::trim;
 use floway_json::{js_number, to_number};
 use floway_schema::{
@@ -25,6 +33,7 @@ use floway_upstream_control_plane::schemas::{
     disabled_public_model_ids, generation, limits, model_kind, model_prefix, option_overrides, proxy_fallback_list,
     upstream_hue, upstream_model,
 };
+use serde::Deserialize;
 use serde_json::Value;
 
 // --- auth ---
@@ -84,6 +93,40 @@ pub fn registration_settings_body() -> Schema {
     object(vec![("enabled", boolean()), ("invitationRequired", boolean())])
 }
 
+/// What an account that registers starts with. The rules are those of an
+/// account, with the same checks.
+fn new_account_access() -> Schema {
+    let rule = strict_object(vec![("scope", access_scope()), ("values", access_values())]).check(|rule| {
+        let rule = AccessRule::deserialize(rule).map_err(|error| error.to_string());
+        let checked = rule.and_then(|rule| {
+            let input = AccessRecordInput {
+                principal: AccessPrincipal::User { id: 1 },
+                scope: rule.scope,
+                sort_order: 0,
+                values: rule.values,
+            };
+            validate_access_record_input(&input).map_err(|error| error.0)
+        });
+        checked.err()
+    });
+    let rules = array(rule).check(|rules| {
+        let rules = Vec::<AccessRule>::deserialize(rules).ok()?;
+        let mut scopes = HashSet::new();
+        let has_repeat = !rules.iter().all(|rule| scopes.insert(access_scope_key(&rule.scope)));
+        has_repeat.then(|| "rules contains more than one rule for a scope".to_owned())
+    });
+    let group_ids = array(positive_integer()).refine(all_different, "groupIds contains duplicates");
+    strict_object(vec![("groupIds", group_ids), ("rules", rules)]).nullable()
+}
+
+pub fn open_access_body() -> Schema {
+    object(vec![("access", new_account_access())])
+}
+
+fn invitation_code_note() -> Schema {
+    string().trim().max_length(200)
+}
+
 fn invitation_code_max_uses() -> Schema {
     positive_integer().at_most(1_000_000.0).nullable()
 }
@@ -100,7 +143,10 @@ pub fn create_invitation_code_body() -> Schema {
         ("code", code.optional()),
         ("maxUses", invitation_code_max_uses()),
         ("validForSeconds", invitation_code_validity()),
+        ("allowsRegistration", boolean().optional()),
         ("allowsReactivation", boolean()),
+        ("access", new_account_access().optional()),
+        ("note", invitation_code_note().optional()),
     ])
 }
 
@@ -108,7 +154,10 @@ pub fn update_invitation_code_body() -> Schema {
     object(vec![
         ("maxUses", invitation_code_max_uses().optional()),
         ("validForSeconds", invitation_code_validity().optional()),
+        ("allowsRegistration", boolean().optional()),
         ("allowsReactivation", boolean().optional()),
+        ("access", new_account_access().optional()),
+        ("note", invitation_code_note().optional()),
     ])
 }
 
