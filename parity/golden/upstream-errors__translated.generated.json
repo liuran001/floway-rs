@@ -1,6 +1,6 @@
 {
  "scenario": "upstream-errors/translated",
- "flowayCommit": "201b4706175b834a9bae1ce149afa21bef0ec49b",
+ "flowayCommit": "a12b772d8cb75648e457d99054a89fb63f643b69",
  "mockPort": 18799,
  "seed": {
   "rows": {
@@ -13,23 +13,23 @@
      "scope_key": "upstreams",
      "sort_order": 0,
      "values_json": "{\"Model.Use\":true}",
-     "created_at": "2026-12-25T14:50:22.933Z",
-     "updated_at": "2026-12-25T14:50:22.933Z"
+     "created_at": "2026-12-26T04:19:38.282Z",
+     "updated_at": "2026-12-26T04:19:38.282Z"
     }
    ],
    "api_keys": [
     {
-     "id": "68699c73-c482-49be-b9ec-808758b0f149",
+     "id": "ae654569-6a1f-4692-8e82-392489a35448",
      "user_id": 1,
      "name": "parity",
      "key": "sk-parity-key",
      "enabled": 1,
-     "created_at": "2026-12-25T14:50:26.263Z",
+     "created_at": "2026-12-26T04:19:40.704Z",
      "last_used_at": null,
      "upstream_ids": null,
      "deleted_at": null,
      "dump_retention_seconds": null,
-     "server_secret": "6f4d66a65eb535334095dbc1bd28801deca8f93d31a80bbae0f0ef4481488a5b"
+     "server_secret": "3c00ac9140689ffc803c52c0fe01d713d07f611fb9bd5c4349cd1f7e8339fff3"
     }
    ],
    "cleanup_backfills": [
@@ -62,7 +62,7 @@
      "backend": "disabled",
      "tavily_api_key": "",
      "microsoft_web_iq_api_key": "",
-     "updated_at": "2026-12-25T14:50:22.953Z",
+     "updated_at": "2026-12-26T04:19:38.295Z",
      "jina_api_key": "",
      "passthrough_openai_search": 0,
      "alpha_search_upstream_id": "",
@@ -73,7 +73,7 @@
     {
      "id": 1,
      "site_name": null,
-     "updated_at": "2026-12-25T14:50:23.312Z",
+     "updated_at": "2026-12-26T04:19:38.540Z",
      "request_log_enabled": 1,
      "request_log_retention_days": null,
      "request_log_record_ip": 1,
@@ -90,7 +90,7 @@
    ],
    "upstream_models": [
     {
-     "upstream_id": "up_cac005dbb1384f8cbd3d4714",
+     "upstream_id": "up_82a174b877344c6f990a2352",
      "model_id": "err-429",
      "upstream_model_id": "err-429",
      "kind": "generation",
@@ -99,7 +99,7 @@
      "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"err-429\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"err-429\",\"upstreamModelId\":\"err-429\"}"
     },
     {
-     "upstream_id": "up_cac005dbb1384f8cbd3d4714",
+     "upstream_id": "up_82a174b877344c6f990a2352",
      "model_id": "err-500-text",
      "upstream_model_id": "err-500-text",
      "kind": "generation",
@@ -108,7 +108,7 @@
      "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"err-500-text\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"err-500-text\",\"upstreamModelId\":\"err-500-text\"}"
     },
     {
-     "upstream_id": "up_cac005dbb1384f8cbd3d4714",
+     "upstream_id": "up_82a174b877344c6f990a2352",
      "model_id": "err-400-json",
      "upstream_model_id": "err-400-json",
      "kind": "generation",
@@ -117,7 +117,7 @@
      "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"err-400-json\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"err-400-json\",\"upstreamModelId\":\"err-400-json\"}"
     },
     {
-     "upstream_id": "up_cac005dbb1384f8cbd3d4714",
+     "upstream_id": "up_82a174b877344c6f990a2352",
      "model_id": "err-mid-stream",
      "upstream_model_id": "err-mid-stream",
      "kind": "generation",
@@ -128,13 +128,13 @@
    ],
    "upstreams": [
     {
-     "id": "up_cac005dbb1384f8cbd3d4714",
+     "id": "up_82a174b877344c6f990a2352",
      "kind": "custom",
      "name": "Parity mock",
      "enabled": 1,
      "sort_order": 0,
-     "created_at": "2026-12-25T14:50:26.236Z",
-     "updated_at": "2026-12-25T14:50:26.236Z",
+     "created_at": "2026-12-26T04:19:40.676Z",
+     "updated_at": "2026-12-26T04:19:40.676Z",
      "config_json": "{\"apiKey\":\"sk-upstream-secret\",\"baseUrl\":\"http://127.0.0.1:18799\",\"endpoints\":{\"openaiChatCompletions\":{}},\"ingressHeadersRules\":[],\"modelsFetch\":{\"authStyle\":\"bearer\",\"enabled\":true,\"endpoint\":\"/v1/models\"},\"openaiResponsesRetentionSeconds\":0,\"openaiResponsesWebSocket\":false}",
      "state_json": null,
      "option_overrides": "{}",
@@ -144,12 +144,12 @@
      "model_prefix_addressable": null,
      "model_prefix_listed": null,
      "models_cache_revision": 45,
-     "models_cache_fetched_at": 1798210226275,
+     "models_cache_fetched_at": 1798258780698,
      "models_cache_error_message": null,
      "models_cache_error_at": null,
      "models_cache_failure_count": 0,
      "hue": 210,
-     "version": 178878910882882,
+     "version": 158213501984422,
      "usage_refresh_interval_minutes": 0
     }
    ],
@@ -159,7 +159,7 @@
      "username": "admin",
      "password_hash": null,
      "is_admin": 1,
-     "created_at": "2026-12-25T14:50:22.933Z",
+     "created_at": "2026-12-26T04:19:38.282Z",
      "deleted_at": null,
      "password_change_required": 0,
      "enabled": 1
@@ -338,7 +338,7 @@
      "upstream_ids": null,
      "deleted_at": null,
      "dump_retention_seconds": null,
-     "server_secret": "6f4d66a65eb535334095dbc1bd28801deca8f93d31a80bbae0f0ef4481488a5b"
+     "server_secret": "3c00ac9140689ffc803c52c0fe01d713d07f611fb9bd5c4349cd1f7e8339fff3"
     }
    ],
    "cleanup_backfills": [
@@ -437,7 +437,7 @@
      "cost_usd": null,
      "usage_detail_json": null,
      "error_summary": "Upstream HTTP 429",
-     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_cac005dbb1384f8cbd3d4714\",\"status\":429,\"error\":\"Upstream HTTP 429\"}],\"requestBytes\":79,\"responseBytes\":165}",
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_82a174b877344c6f990a2352\",\"status\":429,\"error\":\"Upstream HTTP 429\"}],\"requestBytes\":79,\"responseBytes\":165}",
      "has_dump": 0
     },
     {
@@ -468,7 +468,7 @@
      "cost_usd": null,
      "usage_detail_json": null,
      "error_summary": "Upstream HTTP 500",
-     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_cac005dbb1384f8cbd3d4714\",\"status\":500,\"error\":\"Upstream HTTP 500\"}],\"requestBytes\":84,\"responseBytes\":141}",
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_82a174b877344c6f990a2352\",\"status\":500,\"error\":\"Upstream HTTP 500\"}],\"requestBytes\":84,\"responseBytes\":141}",
      "has_dump": 0
     },
     {
@@ -499,7 +499,7 @@
      "cost_usd": null,
      "usage_detail_json": null,
      "error_summary": "Upstream HTTP 400",
-     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_cac005dbb1384f8cbd3d4714\",\"status\":400,\"error\":\"Upstream HTTP 400\"}],\"requestBytes\":84,\"responseBytes\":164}",
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_82a174b877344c6f990a2352\",\"status\":400,\"error\":\"Upstream HTTP 400\"}],\"requestBytes\":84,\"responseBytes\":164}",
      "has_dump": 0
     }
    ],
@@ -600,7 +600,7 @@
      "models_cache_error_at": null,
      "models_cache_failure_count": 0,
      "hue": 210,
-     "version": 178878910882882,
+     "version": 158213501984422,
      "usage_refresh_interval_minutes": 0
     }
    ],

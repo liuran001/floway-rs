@@ -534,7 +534,11 @@ fn settled_value(value: &mut Value, varies: Varies) {
             // An error as JavaScript shows it.
             let message = text.split("\n    at ").next().unwrap_or_default();
             let message = match message.split_once(": ") {
-                Some((class, message)) if class.ends_with("Error") && !class.contains(' ') => message,
+                Some((class, message))
+                    if class.ends_with("Error") && class.bytes().all(|byte| byte.is_ascii_alphanumeric()) =>
+                {
+                    message
+                }
                 _ => message,
             };
             *text = settled(message);

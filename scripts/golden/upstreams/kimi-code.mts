@@ -13,9 +13,11 @@ const MODELS: [string, string][] = [
 const time = () => oneOf(['2026-01-02T08:00:00Z', '2026-01-09T10:11:12.123456789Z', '2026-01-02T03:04:05+08:00', '2026-01-02']);
 const ratio = () => oneOf<unknown>(['0.25', '0', ' 1.5 ', 0.42, 0, 1, '1e-3', '0x10']);
 const quota = () => ({ used_ratio: ratio(), reset_time: time() });
-const usages = () => chance(50)
-  ? { usages: { limit_5h: quota(), limit_month_total: quota(), limit_month_code: { used_ratio: ratio() } } }
-  : { usage: { limit: '100', used: '7' }, limits: [], usages: { limit_5h: quota(), limit_7d: quota() } };
+const pool = () => chance(90) ? quota() : null;
+const usages = () => ({
+  ...some({ usage: [50, () => ({ limit: '100', used: '7' })], limits: [50, () => []] }),
+  usages: some({ limit_5h: [80, pool], limit_7d: [50, pool], limit_month_total: [60, pool], limit_month_code: [60, () => chance(90) ? { used_ratio: ratio() } : null] }),
+});
 const me = () => ({
   user_id: 'u-1', ...some({
     global_id: [50, () => 'g'], nickname: [80, () => oneOf(['Ann', ''])], status: [80, () => 'active'], region: [80, () => 'cn'], user_level: [80, () => oneOf([0, 3])], user_level_name: [80, () => 'Pro'], domain: [80, () => 1], domain_name: [80, () => 'd'],
