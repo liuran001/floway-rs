@@ -125,6 +125,23 @@ async fn ask(kind: TrialKind, services: Services, request: InboundRequest) -> Re
     }
 }
 
+/// Whether an answer holds output, where the pipelines pass it on unread. Some
+/// upstreams answer an error with a status of success.
+fn has_output(kind: TrialKind, body: &[u8]) -> bool {
+    let field = match kind {
+        TrialKind::Completion => "choices",
+        TrialKind::Image | TrialKind::Embedding => "data",
+        TrialKind::Transcription => "text",
+        TrialKind::Chat | TrialKind::Rerank | TrialKind::Decision => return true,
+    };
+    let answer: Value = serde_json::from_slice(body).unwrap_or_default();
+    match &answer[field] {
+        Value::Array(output) => !output.is_empty(),
+        // The text of silence is empty.
+        output => output.is_string(),
+    }
+}
+
 /// What an error says, in any of the shapes the routes give it.
 fn error_text(body: &[u8]) -> Option<String> {
     let parsed: Option<Value> = serde_json::from_slice(body).ok();
@@ -169,17 +186,23 @@ async fn first_output(mut events: ByteStream) -> Result<(), String> {
 }
 
 /// The status and what went wrong.
-async fn judge(answer: Result<InboundResponse, Error>) -> (Option<u16>, Result<(), String>) {
+async fn judge(kind: TrialKind, answer: Result<InboundResponse, Error>) -> (Option<u16>, Result<(), String>) {
     let InboundResponse { head, body } = match answer {
         Ok(answer) => answer,
         Err(error) => return (None, Err(chain_text(&error))),
     };
     let outcome = match body {
         InboundBody::Events(events) => first_output(events).await,
-        InboundBody::Buffered(_) if head.is_success() => Ok(()),
         InboundBody::Buffered(body) => {
-            let text = error_text(&body_bytes(body));
-            Err(text.unwrap_or_else(|| format!("The upstream returned HTTP {}.", head.status)))
+            let body = body_bytes(body);
+            if !head.is_success() {
+                Err(error_text(&body).unwrap_or_else(|| format!("The upstream returned HTTP {}.", head.status)))
+            } else if has_output(kind, &body) {
+                Ok(())
+            } else {
+                let text = error_text(&body).unwrap_or_default();
+                Err(format!("The response has no output: {text}"))
+            }
         }
     };
     (Some(head.status), outcome)
@@ -239,7 +262,7 @@ pub async fn try_model(
         _ => TIME_LIMIT,
     };
     let begun = Instant::now();
-    let judged = async { judge(ask(kind, services, request).await).await };
+    let judged = async { judge(kind, ask(kind, services, request).await).await };
     let (status, outcome) = tokio::time::timeout(limit, judged)
         .await
         .unwrap_or_else(|_| (None, Err(format!("No answer within {} seconds.", limit.as_secs()))));

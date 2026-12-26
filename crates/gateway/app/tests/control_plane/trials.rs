@@ -36,6 +36,8 @@ impl Site {
         rerank["rerankTarget"] = json!({ "protocol": "cohere-v2" });
         let mut embedding = model("embedder", "openaiEmbeddings");
         embedding["kind"] = "embedding".into();
+        let mut transcription = model("listener", "openaiAudioTranscriptions");
+        transcription["kind"] = "transcription".into();
         let body = json!({
             "kind": "custom",
             "name": "Up",
@@ -57,6 +59,7 @@ impl Site {
                 model("retoucher", "openaiImagesEdits"),
                 embedding,
                 rerank,
+                transcription,
             ],
         });
         let (status, created) = site.send("POST", "/api/upstreams", body).await;
@@ -208,6 +211,47 @@ async fn models_are_asked_for_what_they_do() {
         .trial("painter", "generation", "/v1/images/generations", image)
         .await;
     assert_eq!(trial, alive);
+
+    let silence = answer(200, "application/json", r#"{"text":""}"#);
+    let trial = site
+        .trial("listener", "transcription", "/v1/audio/transcriptions", silence)
+        .await;
+    assert_eq!(trial, alive);
+}
+
+#[tokio::test]
+async fn a_status_of_success_alone_is_no_life() {
+    let site = Site::new().await;
+    for (model, kind, path, content_type, body, text) in [
+        (
+            "embedder",
+            "embedding",
+            "/v1/embeddings",
+            "application/json",
+            r#"{"error":{"message":"no quota"}}"#,
+            "no quota",
+        ),
+        (
+            "painter",
+            "generation",
+            "/v1/images/generations",
+            "application/json",
+            r#"{"data":[]}"#,
+            r#"{"data":[]}"#,
+        ),
+        (
+            "listener",
+            "transcription",
+            "/v1/audio/transcriptions",
+            "text/html",
+            "<h1>Sign in</h1>",
+            "<h1>Sign in</h1>",
+        ),
+    ] {
+        let trial = site.trial(model, kind, path, answer(200, content_type, body)).await;
+        let error = format!("The response has no output: {text}");
+        assert_eq!(trial, json!({ "ok": false, "status": 200, "error": error }));
+    }
 }
 
 #[tokio::test]
@@ -262,6 +306,7 @@ async fn lists_what_can_be_tried() {
             ("painter", Some("image"), true),
             ("retoucher", None, true),
             ("ranker", Some("rerank"), true),
+            ("listener", Some("transcription"), true),
         ]
     );
 
