@@ -33,3 +33,4 @@ be ported before it moves on.
 | `39dc6a253af2fcdb5e74035a0512ade25dbea1d5` | 2026-12-24 | nothing (web) | The dashboard opens pages from what the browser kept of them and refreshes them behind that. A service worker, `/service-worker.js`, opens it without waiting for the gateway; like every file outside `/assets/` it is served to be asked for again on every visit. |
 | `201b4706175b834a9bae1ce149afa21bef0ec49b` | 2026-12-25 | nothing (web) | The charts answer the pointer without drawing themselves again, and their callout lists every model. |
 | `a12b772d8cb75648e457d99054a89fb63f643b69` | 2026-12-26 | `upstreams/kimi-code`: each pool of an account's usage may be missing, and the old counters may stand next to any of them. | |
+| `a1eb0b873d3395b2028bba5409069efac095907c` | 2026-12-26 | `gateway/repo/migrations/0130_invitation_codes.sql` | The tables of invitation codes and of who may register, which only this server reads and writes. |

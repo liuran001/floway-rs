@@ -27,6 +27,7 @@ use super::{DISABLED, invalid_code, session_of};
 use crate::http::{
     Answer, Asked, Body, Fault, Params, Service, bad_request, checked, created, done, not_found, ok, refused,
 };
+use crate::invitation_codes::{account_disabled, can_reactivate};
 use crate::schemas;
 use crate::shared::ids::random_token;
 use crate::shared::passwords::verify_password;
@@ -241,7 +242,7 @@ fn descriptors(passkeys: &[UserPasskey], what: &str) -> anyhow::Result<Vec<Value
 }
 
 /// Stores the challenge of `options`, under the key it returns.
-fn keep_challenge(repo: Ctx<'_>, kind: &str, user_id: Option<i64>, payload: &Value) -> anyhow::Result<String> {
+pub fn keep_challenge(repo: Ctx<'_>, kind: &str, user_id: Option<i64>, payload: &Value) -> anyhow::Result<String> {
     let challenge_key = random_token(&repo);
     let now = repo.now_ms();
     repo.auth_challenges().create(&AuthChallenge {
@@ -424,7 +425,8 @@ pub async fn passkey_login_verify(
         let (passkey, expected) = given.ok_or_else(|| bad_request("Passkey is not registered."))?;
         let user = repo.users().get_by_id(passkey.user_id)?;
         let user = user.ok_or_else(|| bad_request("Account not found."))?;
-        if user.enabled == Some(false) {
+        let is_disabled = user.enabled == Some(false);
+        if is_disabled && !can_reactivate(repo, &user)? {
             return Err(refused(StatusCode::FORBIDDEN, DISABLED));
         }
         let expected = Expected {
@@ -445,6 +447,9 @@ pub async fn passkey_login_verify(
         }
         repo.user_passkeys()
             .update_counter(passkey.id, verification.new_counter.into(), &now)?;
+        if is_disabled {
+            return Err(account_disabled(repo, &user, verification.user_verified)?);
+        }
         // An authenticator that checked who holds it (by finger or PIN) is two
         // factors already; any other is one, and the code is asked for.
         Ok(complete_login_response(repo, &user, verification.user_verified)?)

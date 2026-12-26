@@ -55,6 +55,63 @@ pub fn auth_login_two_factor_body() -> Schema {
     ])
 }
 
+const INVITATION_CODE_PATTERN: &str = r"^[a-zA-Z0-9_\-]{6,64}$";
+
+/// Ten years.
+const INVITATION_CODE_MAX_SECONDS: f64 = 315_360_000.0;
+
+fn typed_invitation_code() -> Schema {
+    string().trim().min_length(1).max_length(64)
+}
+
+pub fn auth_register_body() -> Schema {
+    object(vec![
+        ("username", username()),
+        ("password", password()),
+        ("invitationCode", typed_invitation_code().optional()),
+    ])
+}
+
+/// From someone who has signed in and was asked for an invitation code.
+pub fn auth_invited_body() -> Schema {
+    object(vec![
+        ("challengeToken", string().min_length(1).max_length(512)),
+        ("invitationCode", typed_invitation_code()),
+    ])
+}
+
+pub fn registration_settings_body() -> Schema {
+    object(vec![("enabled", boolean()), ("invitationRequired", boolean())])
+}
+
+fn invitation_code_max_uses() -> Schema {
+    positive_integer().at_most(1_000_000.0).nullable()
+}
+
+fn invitation_code_validity() -> Schema {
+    positive_integer().at_most(INVITATION_CODE_MAX_SECONDS).nullable()
+}
+
+pub fn create_invitation_code_body() -> Schema {
+    let code = string()
+        .trim()
+        .regex_or(INVITATION_CODE_PATTERN, "code must be 6-64 chars of [A-Za-z0-9_-]");
+    object(vec![
+        ("code", code.optional()),
+        ("maxUses", invitation_code_max_uses()),
+        ("validForSeconds", invitation_code_validity()),
+        ("allowsReactivation", boolean()),
+    ])
+}
+
+pub fn update_invitation_code_body() -> Schema {
+    object(vec![
+        ("maxUses", invitation_code_max_uses().optional()),
+        ("validForSeconds", invitation_code_validity().optional()),
+        ("allowsReactivation", boolean().optional()),
+    ])
+}
+
 pub fn passkey_auth_options_body() -> Schema {
     object(vec![("username", string().max_length(64).optional())])
 }

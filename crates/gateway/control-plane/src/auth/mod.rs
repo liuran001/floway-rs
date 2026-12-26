@@ -15,12 +15,13 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::http::{Answer, Body, Fault, Service, bad_request, checked, done, ok, refused};
+use crate::invitation_codes::account_disabled;
 use crate::schemas;
 use crate::shared::passwords::{burn_password_check, verify_password};
 use session::{MAX_TWO_FACTOR_ATTEMPTS, complete_login_response, issue_session_response, session_wire};
 use totp::{is_totp_code, verify_recovery_code, verify_totp_code};
 
-const DISABLED: &str = "This account has been disabled.";
+pub const DISABLED: &str = "This account has been disabled.";
 
 #[derive(Deserialize)]
 pub struct Login {
@@ -60,7 +61,7 @@ pub async fn login(State(control_plane): Service, Body(login): Body<Login>) -> A
             return Err(invalid());
         }
         if user.enabled == Some(false) {
-            return Err(refused(StatusCode::FORBIDDEN, DISABLED));
+            return database.call(|repo| Err(account_disabled(repo, &user, false)?));
         }
         database.call(|repo| Ok(complete_login_response(repo, &user, false)?))
     });

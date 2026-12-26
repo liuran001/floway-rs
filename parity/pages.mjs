@@ -155,6 +155,8 @@ const openBrowser = async () => {
 };
 
 const IDLE_MS = 900;
+// What only the Rust server answers; the TypeScript one says 404.
+const isOwn = url => /\/api\/(registration|invitation-codes)$/.test(url);
 const openTab = async (browser, baseUrl, token) => {
   const { browserContextId } = await browser.send('Target.createBrowserContext');
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId, width: 1440, height: 1000 });
@@ -165,7 +167,7 @@ const openTab = async (browser, baseUrl, token) => {
     page.at = Date.now();
     if (method === 'Network.requestWillBeSent') {
       const url = params.request.url;
-      if (url.startsWith(baseUrl) && !url.includes('/assets/')) page.asked.set(params.requestId, `${params.request.method} ${url.slice(baseUrl.length)}`);
+      if (url.startsWith(baseUrl) && !url.includes('/assets/') && !isOwn(url)) page.asked.set(params.requestId, `${params.request.method} ${url.slice(baseUrl.length)}`);
       // A worker's own script never reports that it is loaded.
       if (!/\.worker-/.test(url)) page.open.set(params.requestId, { url, document: params.loaderId });
     } else if (method === 'Network.responseReceived') {
@@ -181,7 +183,7 @@ const openTab = async (browser, baseUrl, token) => {
       page.errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
     } else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
       page.errors.push(params.args.map(arg => arg.value ?? arg.description).join(' '));
-    } else if (method === 'Log.entryAdded' && params.entry.level === 'error' && params.entry.url?.startsWith(baseUrl)) {
+    } else if (method === 'Log.entryAdded' && params.entry.level === 'error' && params.entry.url?.startsWith(baseUrl) && !isOwn(params.entry.url)) {
       page.errors.push(params.entry.text);
     }
   });

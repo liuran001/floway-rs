@@ -22,6 +22,7 @@ use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
 use crate::expiration_sweeps::ExpirationSweeps;
 use crate::image_cache::ImageCache;
+use crate::invitation_codes::InvitationCodes;
 use crate::model_aliases::ModelAliases;
 use crate::openai_responses::{
     OpenAIResponsesItemStore, OpenAIResponsesItems, OpenAIResponsesSnapshots, UpstreamResponsesState,
@@ -236,6 +237,10 @@ impl<'c> Ctx<'c> {
 
     pub fn groups(self) -> Groups<'c> {
         Groups(self)
+    }
+
+    pub fn invitation_codes(self) -> InvitationCodes<'c> {
+        InvitationCodes(self)
     }
 
     pub fn proxies(self) -> Proxies<'c> {

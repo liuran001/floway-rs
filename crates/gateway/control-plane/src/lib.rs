@@ -1,5 +1,6 @@
 //! Control-plane HTTP API. Mirrors `gateway/control-plane` in the Floway
-//! TypeScript tree; the routes are those of `gateway/control-plane/src/routes.ts`.
+//! TypeScript tree; the routes are those of `gateway/control-plane/src/routes.ts`
+//! and, of this server only, those of registration and invitation codes.
 
 mod access_control;
 mod agent_setup;
@@ -10,6 +11,7 @@ mod data_transfer;
 mod dump;
 mod groups;
 mod http;
+mod invitation_codes;
 mod model_aliases;
 mod models;
 mod oauth;
@@ -41,9 +43,13 @@ fn public_routes() -> Router<ControlPlane> {
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .route("/auth/login", post(auth::login))
         .route("/auth/login/2fa", post(auth::login_two_factor))
+        .route("/auth/register", post(invitation_codes::register))
+        .route("/auth/reactivate", post(invitation_codes::reactivate))
+        .route("/auth/register/oauth", post(oauth::register))
         .route("/auth/passkey/options", post(auth::security::passkey_login_options))
         .route("/auth/passkey/verify", post(auth::security::passkey_login_verify))
         .route("/api/site-settings", get(site_settings::get))
+        .route("/api/registration", get(invitation_codes::get_registration))
         .route("/api/oauth/providers", get(oauth::list))
         .route("/api/oauth/{provider}/start", get(oauth::start))
         .route("/api/oauth/{provider}", get(oauth::callback))
@@ -116,6 +122,15 @@ fn admin_routes() -> Router<ControlPlane> {
         .route(
             "/api/groups/{id}/members/{userId}",
             put(groups::add_member).delete(groups::remove_member),
+        )
+        .route("/api/registration", put(invitation_codes::put_registration))
+        .route(
+            "/api/invitation-codes",
+            get(invitation_codes::list).post(invitation_codes::create),
+        )
+        .route(
+            "/api/invitation-codes/{id}",
+            patch(invitation_codes::update).delete(invitation_codes::delete),
         )
         .route("/api/access-records", post(access_control::create))
         .route("/api/access-records/reorder", post(access_control::reorder))

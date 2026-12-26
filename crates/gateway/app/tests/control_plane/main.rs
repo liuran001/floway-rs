@@ -2,6 +2,8 @@
 //! what the dashboard gets, what others are sent and which rows change with the
 //! TypeScript implementation.
 
+mod invitation_codes;
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -577,6 +579,10 @@ async fn replay(name: &str, text: &str) -> usize {
     for (key, body) in &vectors.files {
         server.repo.files().put_blocking(key, &unbase64(body)).unwrap();
     }
+    // As the TypeScript implementation does, which lets everyone register by OAuth.
+    server
+        .sql("INSERT INTO registration_settings (id, enabled, invitation_required) VALUES (1, 1, 0)".to_owned())
+        .await;
     let mut expected = Tables::new();
     let mut failures = 0;
     for (index, mut case) in vectors.cases.into_iter().enumerate() {

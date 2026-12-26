@@ -1,3 +1,692 @@
+diff --git a/web/app/src/api/invitation-codes.ts b/web/app/src/api/invitation-codes.ts
+new file mode 100644
+index 0000000..6574246
+--- /dev/null
++++ b/web/app/src/api/invitation-codes.ts
+@@ -0,0 +1,103 @@
++import type { LoginResponse, LoginStartResponse } from './auth';
++import { abortOptions, authFetch, callApi, type ApiResult, type GlobalError } from './client';
++
++export interface InvitationCode {
++  id: string;
++  code: string;
++  /** `null` is any number of times. */
++  maxUses: number | null;
++  /** `null` is never. */
++  expiresAt: string | null;
++  allowsReactivation: boolean;
++  createdAt: string;
++  useCount: number;
++  userCount: number;
++}
++
++export interface InvitationCodeSettings {
++  maxUses: number | null;
++  /** Counted from when the code was created. */
++  validForSeconds: number | null;
++  allowsReactivation: boolean;
++}
++
++export interface RegistrationSettings {
++  enabled: boolean;
++  invitationRequired: boolean;
++}
++
++const LIST_PATH = '/api/invitation-codes';
++
++// The routes of registration and invitation codes are this server's own, so the typed client
++// does not know them.
++const request = <T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult<T>> =>
++  callApi(() => authFetch(path, {
++    method,
++    ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
++    ...abortOptions(signal).init,
++  }) as Promise<Response & { status: 200; json(): Promise<T> }>);
++
++export const listInvitationCodes = (signal?: AbortSignal): Promise<ApiResult<InvitationCode[]>> =>
++  request(LIST_PATH, 'GET', undefined, signal);
++
++export const createInvitationCode = (body: InvitationCodeSettings & { code?: string }): Promise<ApiResult<InvitationCode>> =>
++  request(LIST_PATH, 'POST', body);
++
++export const updateInvitationCode = (id: string, body: InvitationCodeSettings): Promise<ApiResult<InvitationCode>> =>
++  request(`${LIST_PATH}/${encodeURIComponent(id)}`, 'PATCH', body);
++
++export const deleteInvitationCode = (id: string): Promise<ApiResult<{ ok: true }>> =>
++  request(`${LIST_PATH}/${encodeURIComponent(id)}`, 'DELETE');
++
++export const getRegistrationSettings = (signal?: AbortSignal): Promise<ApiResult<RegistrationSettings>> =>
++  request('/api/registration', 'GET', undefined, signal);
++
++export const updateRegistrationSettings = (body: RegistrationSettings): Promise<ApiResult<RegistrationSettings>> =>
++  request('/api/registration', 'PUT', body);
++
++export const register = (body: { username: string; password: string; invitationCode?: string }): Promise<ApiResult<LoginResponse>> =>
++  request('/auth/register', 'POST', body);
++
++/** What someone who has signed in needs an invitation code for. */
++export interface InvitationRequest {
++  kind: 'registration' | 'reactivation';
++  challengeToken: string;
++}
++
++export const redeemInvitation = ({ kind, challengeToken }: InvitationRequest, invitationCode: string): Promise<ApiResult<LoginResponse | LoginStartResponse>> =>
++  request(kind === 'registration' ? '/auth/register/oauth' : '/auth/reactivate', 'POST', { challengeToken, invitationCode });
++
++const errorDetail = (error: GlobalError, name: string): unknown =>
++  typeof error.raw === 'object' && error.raw !== null ? (error.raw as Record<string, unknown>)[name] : undefined;
++
++/** Whether a sign-in was refused for want of an invitation code, and how to go on with one. */
++export const invitationRequest = (error: GlobalError): InvitationRequest | null => {
++  const challengeToken = errorDetail(error, 'challengeToken');
++  if (typeof challengeToken !== 'string') return null;
++  switch (errorDetail(error, 'code')) {
++  case 'invitation_code_required': return { kind: 'registration', challengeToken };
++  case 'account_disabled': return { kind: 'reactivation', challengeToken };
++  default: return null;
++  }
++};
++
++const REFUSALS: Readonly<Record<string, string>> = {
++  registration_closed: 'auth.register.closed',
++  invitation_code_required: 'auth.invitation.required',
++  invitation_code_invalid: 'auth.invitation.errors.invalid',
++  invitation_code_expired: 'auth.invitation.errors.expired',
++  invitation_code_used_up: 'auth.invitation.errors.usedUp',
++  invitation_code_not_for_reactivation: 'auth.invitation.errors.notForReactivation',
++  invitation_code_already_used: 'auth.invitation.errors.alreadyUsed',
++  invitation_code_taken: 'directory.invitationCodes.errors.taken',
++  sign_in_expired: 'auth.invitation.errors.signInExpired',
++  username_taken: 'auth.register.usernameTaken',
++};
++
++/** Which field a refusal is about, and the key of what to say there. */
++export const invitationRefusal = (error: GlobalError): { field: 'invitationCode' | 'username' | null; message: string } => {
++  const code = String(errorDetail(error, 'code') ?? '');
++  const message = REFUSALS[code] ?? error.message;
++  if (code === 'username_taken') return { field: 'username', message };
++  return { field: code.startsWith('invitation_code_') ? 'invitationCode' : null, message };
++};
+diff --git a/web/app/src/components/document-title-sync.tsx b/web/app/src/components/document-title-sync.tsx
+index c19afd3..c1e317a 100644
+--- a/web/app/src/components/document-title-sync.tsx
++++ b/web/app/src/components/document-title-sync.tsx
+@@ -8,6 +8,7 @@ import { withoutUiTextEditorMarkers } from '@floway-dev/web-ui-text-editor';
+ 
+ const titleKeyForPathname = (pathname: string) => {
+   if (pathname === '/') return 'auth.login.title';
++  if (pathname === '/register') return 'auth.register.title';
+   if (/^\/oauth\/[^/]+$/.test(pathname)) return 'auth.oauth.callbackTitle';
+   if (pathname === '/dashboard' || pathname === '/dashboard/') return 'overview.title';
+   if (/^\/dashboard\/providers\/upstreams\/new\/[^/]+$/.test(pathname)) {
+diff --git a/web/app/src/components/invitation-codes/dialog.tsx b/web/app/src/components/invitation-codes/dialog.tsx
+new file mode 100644
+index 0000000..5b5af47
+--- /dev/null
++++ b/web/app/src/components/invitation-codes/dialog.tsx
+@@ -0,0 +1,206 @@
++import { CalendarClock24Regular, PersonAvailable24Regular } from '@fluentui/react-icons';
++import { zodResolver } from '@hookform/resolvers/zod';
++import { useCallback, useId, useMemo, useState } from 'react';
++import { Controller, useForm, useWatch } from 'react-hook-form';
++import { z } from 'zod';
++
++import { createInvitationCode, invitationRefusal, updateInvitationCode, type InvitationCode } from '../../api/invitation-codes';
++import { useTranslation } from '../../i18n/translation';
++import { useLocale } from '@floway-dev/web-i18n';
++import { dateTime } from '@floway-dev/web-lib';
++import {
++  ChoiceGroup,
++  DialogShell,
++  Input,
++  OutcomeMessageBar,
++  RetentionDurationControl,
++  SettingsCard,
++  SettingsSwitch,
++  parsedRetention,
++  useDangerTextClass,
++  useDiscardGuard,
++  useOutcomeToasts,
++  type RetentionValue,
++} from '@floway-dev/web-ui';
++import { Button, DialogActions, DialogTitle, Field, Text } from '@floway-dev/web-winui';
++
++const DAY = 86_400;
++const MAX_VALIDITY = 3650 * DAY;
++const VALIDITY_PRESETS = [{ seconds: DAY }, { seconds: 7 * DAY }, { seconds: 30 * DAY }] as const;
++const MAX_USES = 1_000_000;
++
++interface InvitationCodeFormValues {
++  code: string;
++  usage: 'single' | 'limited' | 'unlimited';
++  limit: string;
++  validity: RetentionValue;
++  allowsReactivation: boolean;
++}
++
++const formSchema = z.object({
++  code: z.string(),
++  usage: z.enum(['single', 'limited', 'unlimited']),
++  limit: z.string(),
++  validity: z.union([z.number(), z.null(), z.literal('invalid')]),
++  allowsReactivation: z.boolean(),
++}).superRefine((value, ctx) => {
++  // All in one place: a field that fails a check of its own keeps this from running.
++  if (!/^(?:[a-zA-Z0-9_-]{6,64})?$/.test(value.code.trim())) {
++    ctx.addIssue({ code: 'custom', message: 'directory.invitationCodes.validation.code', path: ['code'] });
++  }
++  if (value.validity === 'invalid') {
++    ctx.addIssue({ code: 'custom', message: 'directory.invitationCodes.validation.validity', path: ['validity'] });
++  }
++  const limit = Number(value.limit);
++  if (value.usage === 'limited' && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_USES)) {
++    ctx.addIssue({ code: 'custom', message: 'directory.invitationCodes.validation.limit', path: ['limit'] });
++  }
++});
++
++const formDefaults = (record: InvitationCode | null): InvitationCodeFormValues => ({
++  code: '',
++  usage: record === null || record.maxUses === 1 ? 'single' : record.maxUses === null ? 'unlimited' : 'limited',
++  limit: String(record?.maxUses == null || record.maxUses === 1 ? 10 : record.maxUses),
++  validity: record === null
++    ? 7 * DAY
++    : record.expiresAt === null ? null : (Date.parse(record.expiresAt) - Date.parse(record.createdAt)) / 1000,
++  allowsReactivation: record?.allowsReactivation ?? false,
++});
++
++/** Creates an invitation code, or edits `record`. */
++export function InvitationCodeDialog({ onOpenChange, onSaved, open, record }: {
++  onOpenChange: (open: boolean) => void;
++  onSaved: () => Promise<void>;
++  open: boolean;
++  record: InvitationCode | null;
++}) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const toasts = useOutcomeToasts();
++  const dangerText = useDangerTextClass();
++  const validityErrorId = useId();
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const defaultValues = useMemo(() => formDefaults(record), [record]);
++  const { control, handleSubmit, setError: setFieldError, setValue, formState: { errors } } =
++    useForm<InvitationCodeFormValues>({ resolver: zodResolver(formSchema), defaultValues });
++  // useWatch is typed DeepPartial, but every field has a default.
++  const values = useWatch({ control }) as InvitationCodeFormValues;
++  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
++  const { discardConfirmation, requestClose } = useDiscardGuard({ onClose: close, values });
++  const mode = record === null ? 'create' : 'edit';
++
++  const save = async (form: InvitationCodeFormValues) => {
++    // disabledFocusable leaves the submit button able to resubmit the form, so the guard is what makes a second press inert.
++    if (saving) return;
++    setSaving(true);
++    setError(null);
++    try {
++      const settings = {
++        maxUses: form.usage === 'unlimited' ? null : form.usage === 'single' ? 1 : Number(form.limit),
++        validForSeconds: parsedRetention<number | null>(form.validity),
++        allowsReactivation: form.allowsReactivation,
++      };
++      const handle = toasts.start(t(`directory.invitationCodes.toast.${mode}.pending`));
++      const code = form.code.trim();
++      const result = record === null
++        ? await createInvitationCode({ ...settings, ...(code === '' ? {} : { code }) })
++        : await updateInvitationCode(record.id, settings);
++      if (result.error) {
++        handle.settle();
++        const refusal = invitationRefusal(result.error);
++        if (refusal.field === 'invitationCode') setFieldError('code', { message: refusal.message });
++        else setError(refusal.message);
++        return;
++      }
++      onOpenChange(false);
++      handle.succeed(t(`directory.invitationCodes.toast.${mode}.success`, { code: result.data.code }));
++      await onSaved();
++    } finally {
++      setSaving(false);
++    }
++  };
++
++  return (
++    <>{discardConfirmation}<DialogShell
++      width="editor"
++      open={open}
++      actions={<DialogActions>
++        <Button disabled={saving} onClick={requestClose}>{t('ui.cancel')}</Button>
++        <Button appearance="primary" disabledFocusable={saving} type="submit">
++          {t(record === null ? 'directory.invitationCodes.actions.create' : 'directory.invitationCodes.actions.save')}
++        </Button>
++      </DialogActions>}
++      onOpenChange={(_, data) => { if (!data.open && !saving) requestClose(); }}
++      onSubmit={() => void handleSubmit(save)()}
++      title={<DialogTitle>{record === null
++        ? t('directory.invitationCodes.dialog.createTitle')
++        : t('directory.invitationCodes.dialog.editTitle', { code: record.code })}</DialogTitle>}
++    >
++      {record === null && <Controller control={control} name="code" render={({ field }) => (
++        <Field
++          hint={errors.code ? undefined : t('directory.invitationCodes.form.codeHint')}
++          label={t('directory.invitationCodes.form.code')}
++          validationMessage={errors.code?.message ? t(errors.code.message) : undefined}
++          validationState={errors.code ? 'error' : 'none'}
++        >
++          <Input {...field} autoComplete="off" disabled={saving} placeholder={t('directory.invitationCodes.form.codePlaceholder')} spellCheck={false} />
++        </Field>
++      )} />}
++      <Field label={t('directory.invitationCodes.form.usage')}>
++        <ChoiceGroup
++          ariaLabel={t('directory.invitationCodes.form.usage')}
++          disabled={saving}
++          items={(['single', 'limited', 'unlimited'] as const).map(value => ({ value, label: t(`directory.invitationCodes.usage.${value}`) }))}
++          onChange={value => setValue('usage', value as InvitationCodeFormValues['usage'])}
++          value={values.usage}
++        />
++      </Field>
++      {values.usage === 'limited' && <Controller control={control} name="limit" render={({ field }) => (
++        <Field
++          label={t('directory.invitationCodes.form.limit')}
++          validationMessage={errors.limit?.message ? t(errors.limit.message) : undefined}
++          validationState={errors.limit ? 'error' : 'none'}
++        >
++          <Input {...field} disabled={saving} inputMode="numeric" />
++        </Field>
++      )} />}
++      <Controller control={control} name="validity" render={({ field }) => (
++        <>
++          <SettingsCard
++            action={<RetentionDurationControl
++              ariaDescribedBy={errors.validity ? validityErrorId : undefined}
++              defaultUnit="d"
++              disabled={saving}
++              label={t('directory.invitationCodes.form.validity')}
++              maximumSeconds={MAX_VALIDITY}
++              offLabel={t('directory.invitationCodes.form.neverExpires')}
++              offValue={null}
++              onChange={value => field.onChange(value)}
++              presets={VALIDITY_PRESETS}
++              value={field.value}
++            />}
++            description={record === null
++              ? t('directory.invitationCodes.form.validityHint')
++              : t('directory.invitationCodes.form.validityEditHint', { date: dateTime(record.createdAt, locale) })}
++            header={t('directory.invitationCodes.form.validity')}
++            icon={<CalendarClock24Regular />}
++          />
++          {errors.validity?.message && <Text className={dangerText} id={validityErrorId} role="alert" size={200}>{t(errors.validity.message)}</Text>}
++        </>
++      )} />
++      <SettingsCard
++        action={<SettingsSwitch
++          checked={values.allowsReactivation}
++          disabled={saving}
++          label={t('directory.invitationCodes.form.reactivation')}
++          onChange={checked => setValue('allowsReactivation', checked)}
++        />}
++        description={t('directory.invitationCodes.form.reactivationHint')}
++        header={t('directory.invitationCodes.form.reactivation')}
++        icon={<PersonAvailable24Regular />}
++      />
++      {error && <OutcomeMessageBar onDismiss={() => setError(null)}>{error}</OutcomeMessageBar>}
++    </DialogShell></>
++  );
++}
+diff --git a/web/app/src/components/invitation-codes/table.tsx b/web/app/src/components/invitation-codes/table.tsx
+new file mode 100644
+index 0000000..26c7062
+--- /dev/null
++++ b/web/app/src/components/invitation-codes/table.tsx
+@@ -0,0 +1,129 @@
++import { DeleteRegular, EditRegular } from '@fluentui/react-icons';
++
++import type { InvitationCode } from '../../api/invitation-codes';
++import { useTranslation } from '../../i18n/translation';
++import { useLocale } from '@floway-dev/web-i18n';
++import { dateTime, shortDate, useNow } from '@floway-dev/web-lib';
++import {
++  copyOutcomeIcon,
++  ResourceListEmptyState,
++  StatusBadge,
++  TABLE_ACTIONS_WIDTH,
++  TableActions,
++  TableActionsHeader,
++  TableCentredCell,
++  TableCentredHeader,
++  TableColumns,
++  TooltipIconButton,
++  useCopyLabel,
++  useCopyToClipboard,
++  type BadgeTone,
++} from '@floway-dev/web-ui';
++import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
++import {
++  Table,
++  TableBody,
++  TableCell,
++  TableHeader,
++  TableHeaderCell,
++  TableRow,
++  Text,
++  Tooltip,
++} from '@floway-dev/web-winui';
++
++type CodeStatus = 'active' | 'expired' | 'usedUp';
++
++const STATUS_TONES: Readonly<Record<CodeStatus, BadgeTone>> = { active: 'success', expired: 'neutral', usedUp: 'neutral' };
++
++const statusOf = (code: InvitationCode, now: number): CodeStatus => {
++  if (code.expiresAt !== null && Date.parse(code.expiresAt) <= now) return 'expired';
++  return code.maxUses !== null && code.useCount >= code.maxUses ? 'usedUp' : 'active';
++};
++
++export function InvitationCodesTable({ codes, disabled, onDelete, onEdit }: {
++  codes: readonly InvitationCode[];
++  disabled: boolean;
++  onDelete: (code: InvitationCode) => void;
++  onEdit: (code: InvitationCode) => void;
++}) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const now = useNow(10_000);
++  const { copy, outcomeFor } = useCopyToClipboard();
++  const copyLabel = useCopyLabel();
++
++  if (codes.length === 0) return <ResourceListEmptyState>{t('directory.invitationCodes.empty')}</ResourceListEmptyState>;
++
++  const day = (value: string) => (
++    <Tooltip content={dateTime(value, locale)} relationship="description">
++      <time className="winui-focus-rect floway-control-label whitespace-nowrap" dateTime={value} tabIndex={0}>{shortDate(value, locale)}</time>
++    </Tooltip>
++  );
++
++  return (
++    <ScrollArea axes="horizontal" className="min-w-0">
++      <Table aria-label={t('directory.invitationCodes.title')} className="min-w-[968px]">
++        <TableColumns widths={[null, '88px', '112px', '96px', '136px', '112px', '112px', TABLE_ACTIONS_WIDTH]} />
++        <TableHeader>
++          <TableRow>
++            <TableHeaderCell>{t('directory.invitationCodes.columns.code')}</TableHeaderCell>
++            <TableCentredHeader>{t('directory.invitationCodes.columns.status')}</TableCentredHeader>
++            <TableCentredHeader>{t('directory.invitationCodes.columns.uses')}</TableCentredHeader>
++            <TableCentredHeader>{t('directory.invitationCodes.columns.users')}</TableCentredHeader>
++            <TableCentredHeader>{t('directory.invitationCodes.columns.reactivation')}</TableCentredHeader>
++            <TableCentredHeader>{t('directory.invitationCodes.columns.expires')}</TableCentredHeader>
++            <TableCentredHeader>{t('directory.invitationCodes.columns.created')}</TableCentredHeader>
++            <TableActionsHeader />
++          </TableRow>
++        </TableHeader>
++        <TableBody>
++          {codes.map(code => {
++            const status = statusOf(code, now);
++            const outcome = outcomeFor(code.id);
++            return (
++              <TableRow key={code.id}>
++                <TableCell>
++                  <div className="flex min-w-0 items-center gap-1">
++                    <Text className="min-w-0 font-mono" truncate wrap={false}>{code.code}</Text>
++                    <TooltipIconButton
++                      icon={copyOutcomeIcon(outcome)}
++                      label={copyLabel(outcome, t('directory.invitationCodes.actions.copyNamed', { code: code.code }))}
++                      onClick={() => copy(code.code, code.id)}
++                    />
++                  </div>
++                </TableCell>
++                <TableCentredCell><StatusBadge tone={STATUS_TONES[status]}>{t(`directory.invitationCodes.status.${status}`)}</StatusBadge></TableCentredCell>
++                <TableCentredCell className="tabular-nums">
++                  {code.maxUses === null
++                    ? t('directory.invitationCodes.usesUnlimited', { count: code.useCount })
++                    : t('directory.invitationCodes.usesOf', { count: code.useCount, max: code.maxUses })}
++                </TableCentredCell>
++                <TableCentredCell className="tabular-nums">{t('directory.invitationCodes.userCount', { count: code.userCount })}</TableCentredCell>
++                <TableCentredCell>{t(code.allowsReactivation ? 'directory.invitationCodes.reactivation.allowed' : 'directory.invitationCodes.reactivation.notAllowed')}</TableCentredCell>
++                <TableCentredCell>{code.expiresAt === null ? t('directory.invitationCodes.never') : day(code.expiresAt)}</TableCentredCell>
++                <TableCentredCell>{day(code.createdAt)}</TableCentredCell>
++                <TableCell>
++                  <TableActions>
++                    <TooltipIconButton
++                      disabled={disabled}
++                      icon={<EditRegular />}
++                      label={t('directory.invitationCodes.actions.editNamed', { code: code.code })}
++                      onClick={() => onEdit(code)}
++                    />
++                    <TooltipIconButton
++                      danger
++                      disabled={disabled}
++                      icon={<DeleteRegular />}
++                      label={t('directory.invitationCodes.actions.deleteNamed', { code: code.code })}
++                      onClick={() => onDelete(code)}
++                    />
++                  </TableActions>
++                </TableCell>
++              </TableRow>
++            );
++          })}
++        </TableBody>
++      </Table>
++    </ScrollArea>
++  );
++}
+diff --git a/web/app/src/components/invitation-form.tsx b/web/app/src/components/invitation-form.tsx
+new file mode 100644
+index 0000000..b070801
+--- /dev/null
++++ b/web/app/src/components/invitation-form.tsx
+@@ -0,0 +1,88 @@
++import { useState, type FormEvent } from 'react';
++
++import type { LoginResponse, LoginStartResponse } from '../api/auth';
++import { invitationRefusal, redeemInvitation, type InvitationRequest } from '../api/invitation-codes';
++import { useTranslation } from '../i18n/translation';
++import { CONTROL_ROW_CLASS, Input, OutcomeMessageBar } from '@floway-dev/web-ui';
++import { Button, Field } from '@floway-dev/web-winui';
++
++/** For someone who has signed in but gets no further without an invitation code. */
++export function InvitationForm({ backLabel, onBack, onSignedIn, request }: {
++  backLabel: string;
++  onBack: () => void;
++  onSignedIn: (login: LoginResponse | LoginStartResponse) => void;
++  request: InvitationRequest;
++}) {
++  const { t } = useTranslation();
++  const [code, setCode] = useState('');
++  const [codeError, setCodeError] = useState<string | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [submitting, setSubmitting] = useState(false);
++
++  const submit = async () => {
++    if (submitting) return;
++    setError(null);
++    if (code.trim() === '') {
++      setCodeError('auth.invitation.required');
++      return;
++    }
++    setCodeError(null);
++    setSubmitting(true);
++    const result = await redeemInvitation(request, code.trim());
++    setSubmitting(false);
++    if (!result.error) {
++      onSignedIn(result.data);
++      return;
++    }
++    const refusal = invitationRefusal(result.error);
++    if (refusal.field === null) setError(refusal.message); else setCodeError(refusal.message);
++  };
++
++  return (
++    <form
++      className="mx-auto grid w-full max-w-full gap-5"
++      onSubmit={(event: FormEvent<HTMLFormElement>) => {
++        event.preventDefault();
++        void submit();
++      }}
++    >
++      <p className="m-0 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
++        {t(request.kind === 'registration' ? 'auth.invitation.registerHint' : 'auth.invitation.reactivateHint')}
++      </p>
++      <Field
++        label={t('auth.invitation.code')}
++        validationMessage={codeError === null ? undefined : t(codeError)}
++        validationState={codeError === null ? 'none' : 'error'}
++      >
++        <Input
++          autoComplete="off"
++          autoFocus
++          disabled={submitting}
++          maxLength={64}
++          name="invitationCode"
++          onChange={(_, data) => setCode(data.value)}
++          spellCheck={false}
++          value={code}
++        />
++      </Field>
++      <Button
++        appearance="primary"
++        className={`mt-3.5 w-full ${CONTROL_ROW_CLASS}`}
++        disabledFocusable={submitting}
++        type="submit"
++      >
++        {t(request.kind === 'registration' ? 'auth.invitation.registerSubmit' : 'auth.invitation.reactivateSubmit')}
++      </Button>
++      <Button
++        appearance="secondary"
++        className={`w-full ${CONTROL_ROW_CLASS}`}
++        disabled={submitting}
++        onClick={onBack}
++        type="button"
++      >
++        {backLabel}
++      </Button>
++      {error !== null && <OutcomeMessageBar onDismiss={() => setError(null)}>{t(error)}</OutcomeMessageBar>}
++    </form>
++  );
++}
+diff --git a/web/app/src/components/login-form.tsx b/web/app/src/components/login-form.tsx
+index 3100942..d0d8bfb 100644
+--- a/web/app/src/components/login-form.tsx
++++ b/web/app/src/components/login-form.tsx
+@@ -2,11 +2,13 @@ import { startAuthentication } from '@simplewebauthn/browser';
+ import { useState, type FormEvent } from 'react';
+ import { useFetcher } from 'react-router';
+ 
+-import { getPasskeyLoginOptions, verifyPasskeyLogin, type OAuthProviderInfo } from '../api/auth';
++import { getPasskeyLoginOptions, verifyPasskeyLogin, type LoginResponse, type LoginStartResponse, type OAuthProviderInfo } from '../api/auth';
++import { invitationRequest, type InvitationRequest } from '../api/invitation-codes';
+ import { Trans, useTranslation } from '../i18n/translation';
+ import { useAuthStore } from '../stores/auth-store';
++import { InvitationForm } from './invitation-form';
+ import { FlowayLogo } from './logo';
+-import { Input, CONTROL_ROW_CLASS, OutcomeMessageBar, Panel } from '@floway-dev/web-ui';
++import { Input, CONTROL_ROW_CLASS, OutcomeMessageBar, Panel, RouteLink } from '@floway-dev/web-ui';
+ import { Button, Field } from '@floway-dev/web-winui';
+ 
+ const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{0,64}$/;
+@@ -42,9 +44,14 @@ export interface LoginActionData {
+   /** Whether the gateway rejected the credentials rather than failing to answer. */
+   credentials: boolean;
+   requiresTwoFactor?: { challengeToken: string };
++  /** The account is disabled, and an invitation code may re-enable it. */
++  invitation?: InvitationRequest;
+ }
+ 
+-export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: readonly OAuthProviderInfo[] }) {
++export function LoginForm({ canRegister, oauthProviders = [] }: {
++  readonly canRegister: boolean;
++  readonly oauthProviders?: readonly OAuthProviderInfo[];
++}) {
+   const { t } = useTranslation();
+   const fetcher = useFetcher<LoginActionData>();
+   const isSubmitting = fetcher.state !== 'idle';
+@@ -55,11 +62,13 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
+   const [serverError, setServerError] = useState<string | null>(null);
+   const [credentialError, setCredentialError] = useState<string | null>(null);
+   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
++  const [invitation, setInvitation] = useState<InvitationRequest | null>(null);
+   const [totpCode, setTotpCode] = useState('');
+   const [reportedResponse, setReportedResponse] = useState(fetcher.data);
+   if (reportedResponse !== fetcher.data) {
+     setReportedResponse(fetcher.data);
+     const failure = fetcher.data?.ok === false ? fetcher.data : null;
++    setInvitation(failure?.invitation ?? null);
+     if (failure?.requiresTwoFactor) {
+       const isNewChallenge = twoFactorToken !== failure.requiresTwoFactor.challengeToken;
+       setTwoFactorToken(failure.requiresTwoFactor.challengeToken);
+@@ -115,6 +124,17 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
+     );
+   };
+ 
++  const continueLogin = (login: LoginResponse | LoginStartResponse) => {
++    setInvitation(null);
++    if ('requiresTwoFactor' in login) {
++      setTwoFactorToken(login.challengeToken);
++      setTotpCode('');
++      return;
++    }
++    useAuthStore.getState().primeFromLogin(login);
++    window.location.assign('/dashboard');
++  };
++
+   const handlePasskeyLogin = async () => {
+     if (isSubmitting) return;
+     setServerError(null);
+@@ -131,16 +151,15 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
+         response,
+       });
+       if (verifyResult.error) {
++        const asked = invitationRequest(verifyResult.error);
++        if (asked !== null) {
++          setInvitation(asked);
++          return;
++        }
+         setServerError(verifyResult.error.message || 'auth.login.genericError');
+         return;
+       }
+-      if ('requiresTwoFactor' in verifyResult.data) {
+-        setTwoFactorToken(verifyResult.data.challengeToken);
+-        setTotpCode('');
+-        return;
+-      }
+-      useAuthStore.getState().primeFromLogin(verifyResult.data);
+-      window.location.assign('/dashboard');
++      continueLogin(verifyResult.data);
+     } catch (error) {
+       setServerError(error instanceof Error ? error.message : 'auth.login.genericError');
+     }
+@@ -158,7 +177,12 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
+ 
+       {/* The first Field carries 12px of its own above its label, so no gap is
+           stated from the mark to it -- stating 12 here would read as 24. */}
+-      <form
++      {invitation !== null ? <InvitationForm
++        backLabel={t('auth.login.back')}
++        onBack={() => setInvitation(null)}
++        onSignedIn={continueLogin}
++        request={invitation}
++      /> : <form
+         className="mx-auto grid w-full max-w-full gap-5"
+         onSubmit={handleSubmit}
+       >
+@@ -283,6 +307,12 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
+                   </>
+                 )}
+ 
++                {canRegister && (
++                  <p className="m-0 text-center text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
++                    <Trans i18nKey="auth.register.invite" components={{ register: <RouteLink to="/register" /> }} />
++                  </p>
++                )}
++
+                 <p className="m-0 text-center text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
+                   <Trans
+                     i18nKey="auth.adminKeyHint"
+@@ -295,7 +325,7 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
+                 </p>
+               </>
+             )}
+-      </form>
++      </form>}
+ 
+       {serverError && (
+         <OutcomeMessageBar className="mt-[18px]" onDismiss={() => setServerError(null)}>
 diff --git a/web/app/src/components/overview/system-status-card.tsx b/web/app/src/components/overview/system-status-card.tsx
 index 64e6438..8de31fb 100644
 --- a/web/app/src/components/overview/system-status-card.tsx
@@ -13,8 +702,261 @@ index 64e6438..8de31fb 100644
  
    const logsSummary = !status.requestLogs.enabled
      ? t('overview.system.logsDisabled')
+diff --git a/web/app/src/components/reactivation-form.tsx b/web/app/src/components/reactivation-form.tsx
+new file mode 100644
+index 0000000..0d67b39
+--- /dev/null
++++ b/web/app/src/components/reactivation-form.tsx
+@@ -0,0 +1,88 @@
++import { useState, type FormEvent } from 'react';
++
++import type { LoginResponse, LoginStartResponse } from '../api/auth';
++import { invitationRefusal, reactivateAccount } from '../api/invitation-codes';
++import { useTranslation } from '../i18n/translation';
++import { CONTROL_ROW_CLASS, Input, OutcomeMessageBar } from '@floway-dev/web-ui';
++import { Button, Field } from '@floway-dev/web-winui';
++
++/** Lets the owner of a disabled account, who has just signed in, re-enable it with an invitation code. */
++export function ReactivationForm({ backLabel, challengeToken, onBack, onReactivated }: {
++  backLabel: string;
++  challengeToken: string;
++  onBack: () => void;
++  onReactivated: (login: LoginResponse | LoginStartResponse) => void;
++}) {
++  const { t } = useTranslation();
++  const [code, setCode] = useState('');
++  const [codeError, setCodeError] = useState<string | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [submitting, setSubmitting] = useState(false);
++
++  const submit = async () => {
++    if (submitting) return;
++    setError(null);
++    if (code.trim() === '') {
++      setCodeError('auth.invitation.required');
++      return;
++    }
++    setCodeError(null);
++    setSubmitting(true);
++    const result = await reactivateAccount({ challengeToken, invitationCode: code.trim() });
++    setSubmitting(false);
++    if (!result.error) {
++      onReactivated(result.data);
++      return;
++    }
++    const refusal = invitationRefusal(result.error);
++    if (refusal.field === null) setError(refusal.message); else setCodeError(refusal.message);
++  };
++
++  return (
++    <form
++      className="mx-auto grid w-full max-w-full gap-5"
++      onSubmit={(event: FormEvent<HTMLFormElement>) => {
++        event.preventDefault();
++        void submit();
++      }}
++    >
++      <p className="m-0 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
++        {t('auth.reactivate.hint')}
++      </p>
++      <Field
++        label={t('auth.invitation.code')}
++        validationMessage={codeError === null ? undefined : t(codeError)}
++        validationState={codeError === null ? 'none' : 'error'}
++      >
++        <Input
++          autoComplete="off"
++          autoFocus
++          disabled={submitting}
++          maxLength={64}
++          name="invitationCode"
++          onChange={(_, data) => setCode(data.value)}
++          spellCheck={false}
++          value={code}
++        />
++      </Field>
++      <Button
++        appearance="primary"
++        className={`mt-3.5 w-full ${CONTROL_ROW_CLASS}`}
++        disabledFocusable={submitting}
++        type="submit"
++      >
++        {t('auth.reactivate.submit')}
++      </Button>
++      <Button
++        appearance="secondary"
++        className={`w-full ${CONTROL_ROW_CLASS}`}
++        disabled={submitting}
++        onClick={onBack}
++        type="button"
++      >
++        {backLabel}
++      </Button>
++      {error !== null && <OutcomeMessageBar onDismiss={() => setError(null)}>{t(error)}</OutcomeMessageBar>}
++    </form>
++  );
++}
+diff --git a/web/app/src/components/register-form.tsx b/web/app/src/components/register-form.tsx
+new file mode 100644
+index 0000000..80009b3
+--- /dev/null
++++ b/web/app/src/components/register-form.tsx
+@@ -0,0 +1,141 @@
++import { useState, type FormEvent } from 'react';
++import { useNavigate } from 'react-router';
++
++import { invitationRefusal, register, type RegistrationSettings } from '../api/invitation-codes';
++import { Trans, useTranslation } from '../i18n/translation';
++import { useAuthStore } from '../stores/auth-store';
++import { FlowayLogo } from './logo';
++import { CONTROL_ROW_CLASS, Input, OutcomeMessageBar, Panel, RouteLink } from '@floway-dev/web-ui';
++import { Button, Field } from '@floway-dev/web-winui';
++
++const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{1,64}$/;
++const MAX_PASSWORD_LENGTH = 1024;
++
++const FIELDS = [
++  { name: 'username', label: 'auth.login.username', autoComplete: 'username', type: 'text' },
++  { name: 'password', label: 'auth.login.password', autoComplete: 'new-password', type: 'password' },
++  { name: 'confirmation', label: 'auth.register.confirmPassword', autoComplete: 'new-password', type: 'password' },
++  { name: 'invitationCode', label: 'auth.invitation.code', autoComplete: 'off', type: 'text' },
++] as const;
++
++type RegisterFormValues = Record<(typeof FIELDS)[number]['name'], string>;
++type RegisterFormErrors = Partial<RegisterFormValues>;
++
++const validateRegisterForm = (values: RegisterFormValues, invitationRequired: boolean): RegisterFormErrors => {
++  const errors: RegisterFormErrors = {};
++  if (values.username.trim() === '') errors.username = 'auth.register.usernameRequired';
++  else if (!USERNAME_PATTERN.test(values.username.trim())) errors.username = 'common.validation.usernamePattern';
++  if (values.password === '') errors.password = 'common.validation.passwordRequired';
++  else if (values.password.length > MAX_PASSWORD_LENGTH) errors.password = 'common.validation.passwordMax';
++  else if (values.confirmation !== values.password) errors.confirmation = 'auth.register.passwordMismatch';
++  if (invitationRequired && values.invitationCode.trim() === '') errors.invitationCode = 'auth.invitation.required';
++  return errors;
++};
++
++/** `settings` is `null` when they could not be read, which `error` tells about. */
++export function RegisterForm({ error, settings }: { error: string | null; settings: RegistrationSettings | null }) {
++  const { t } = useTranslation();
++  return (
++    <Panel className="relative w-[min(440px,100%)]">
++      <header className="flex items-center">
++        <FlowayLogo />
++      </header>
++      {settings === null
++        ? <OutcomeMessageBar>{error}</OutcomeMessageBar>
++        : settings.enabled
++          ? <RegisterFields invitationRequired={settings.invitationRequired} />
++          : <p className="m-0">{t('auth.register.closed')}</p>}
++      <p className="m-0 mt-5 text-center text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
++        <Trans i18nKey="auth.register.haveAccount" components={{ signIn: <RouteLink to="/" /> }} />
++      </p>
++    </Panel>
++  );
++}
++
++function RegisterFields({ invitationRequired }: { invitationRequired: boolean }) {
++  const { t } = useTranslation();
++  const navigate = useNavigate();
++  const [values, setValues] = useState<RegisterFormValues>({ username: '', password: '', confirmation: '', invitationCode: '' });
++  const [errors, setErrors] = useState<RegisterFormErrors>({});
++  const [submitted, setSubmitted] = useState(false);
++  const [submitting, setSubmitting] = useState(false);
++  const [serverError, setServerError] = useState<string | null>(null);
++
++  const updateField = (field: keyof RegisterFormValues, value: string) => {
++    const next = { ...values, [field]: value };
++    setValues(next);
++    if (submitted) setErrors(validateRegisterForm(next, invitationRequired));
++  };
++
++  const submit = async () => {
++    if (submitting) return;
++    setSubmitted(true);
++    setServerError(null);
++    const nextErrors = validateRegisterForm(values, invitationRequired);
++    setErrors(nextErrors);
++    if (Object.keys(nextErrors).length > 0) return;
++    setSubmitting(true);
++    const result = await register({
++      username: values.username.trim(),
++      password: values.password,
++      ...(invitationRequired ? { invitationCode: values.invitationCode.trim() } : {}),
++    });
++    if (!result.error) {
++      useAuthStore.getState().primeFromLogin(result.data);
++      void navigate('/dashboard', { replace: true });
++      return;
++    }
++    setSubmitting(false);
++    const refusal = invitationRefusal(result.error);
++    if (refusal.field === null) setServerError(refusal.message || 'auth.register.genericError');
++    else setErrors({ [refusal.field]: refusal.message });
++  };
++
++  return (
++    <>
++      <form
++        className="mx-auto grid w-full max-w-full gap-5"
++        onSubmit={(event: FormEvent<HTMLFormElement>) => {
++          event.preventDefault();
++          void submit();
++        }}
++      >
++        {FIELDS.filter(field => invitationRequired || field.name !== 'invitationCode').map(field => {
++          const error = errors[field.name];
++          return (
++            <Field
++              key={field.name}
++              label={t(field.label)}
++              validationMessage={error === undefined ? undefined : t(error)}
++              validationState={error === undefined ? 'none' : 'error'}
++            >
++              <Input
++                autoComplete={field.autoComplete}
++                autoFocus={field.name === 'username'}
++                disabled={submitting}
++                name={field.name}
++                onChange={(_, data) => updateField(field.name, data.value)}
++                spellCheck={false}
++                type={field.type}
++                value={values[field.name]}
++              />
++            </Field>
++          );
++        })}
++        <Button
++          appearance="primary"
++          className={`mt-3.5 w-full ${CONTROL_ROW_CLASS}`}
++          disabledFocusable={submitting}
++          type="submit"
++        >
++          {t('auth.register.submit')}
++        </Button>
++      </form>
++      {serverError !== null && (
++        <OutcomeMessageBar className="mt-[18px]" onDismiss={() => setServerError(null)}>
++          {t(serverError)}
++        </OutcomeMessageBar>
++      )}
++    </>
++  );
++}
+diff --git a/web/app/src/components/sidebar/page-labels.ts b/web/app/src/components/sidebar/page-labels.ts
+index 4c53dde..44c806c 100644
+--- a/web/app/src/components/sidebar/page-labels.ts
++++ b/web/app/src/components/sidebar/page-labels.ts
+@@ -11,6 +11,7 @@ export const pageLabelKeys: ReadonlyMap<string, string> = new Map([
+   ['/dashboard/monitor/usage', 'monitoring.usage.title'],
+   ['/dashboard/monitor/performance', 'monitoring.performance.title'],
+   ['/dashboard/admin/users', 'directory.title'],
++  ['/dashboard/admin/invitation-codes', 'directory.registration.title'],
+   ['/dashboard/admin/permissions', 'permissions.title'],
+   ['/dashboard/admin/plugins', 'plugins.title'],
+   ['/dashboard/admin/backup-restore', 'backupRestore.title'],
 diff --git a/web/app/src/components/sidebar/pages.ts b/web/app/src/components/sidebar/pages.ts
-index f76cfc0..0a02a19 100644
+index 1c557a7..06f298c 100644
 --- a/web/app/src/components/sidebar/pages.ts
 +++ b/web/app/src/components/sidebar/pages.ts
 @@ -1,5 +1,4 @@
@@ -23,19 +965,166 @@ index f76cfc0..0a02a19 100644
    Chat20Color,
    Clipboard20Color,
    Cloud20Color,
-@@ -79,7 +78,6 @@ export const navGroups: NavGroup[] = [
+@@ -10,6 +9,7 @@ import {
+   Home20Color,
+   LockShield20Color,
+   People20Color,
++  PersonAdd20Color,
+   Person20Color,
+   PersonKey20Color,
+   SearchSparkle20Color,
+@@ -80,8 +80,8 @@ export const navGroups: NavGroup[] = [
+     labelKey: 'app.navigation.groups.admin',
      items: [
        { to: '/dashboard/admin/users', labelKey: 'directory.title', icon: People20Color, adminOnly: true },
++      { to: '/dashboard/admin/invitation-codes', labelKey: 'directory.registration.title', icon: PersonAdd20Color, adminOnly: true },
        { to: '/dashboard/admin/permissions', labelKey: 'permissions.title', icon: LockShield20Color, permissions: true },
 -      { to: '/dashboard/admin/plugins', labelKey: 'plugins.title', icon: Apps20Color, adminOnly: true },
        { to: '/dashboard/admin/backup-restore', labelKey: 'backupRestore.title', icon: Database20Color, adminOnly: true },
        { to: '/dashboard/admin/site-settings', labelKey: 'settings.site.title', icon: Settings20Color, adminOnly: true },
      ],
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index daba203..7fa4297 100644
+index 7c628be..b560381 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
-@@ -2167,12 +2167,12 @@ const en = {
+@@ -51,6 +51,34 @@ const en = {
+     upstreamWeb: upstreamWebEn,
+     upstreamVendors: upstreamVendorsEn,
+     auth: {
++      register: {
++        title: 'Register',
++        invite: 'No account yet? <register>Register</register>',
++        haveAccount: 'Already have an account? <signIn>Sign in</signIn>',
++        confirmPassword: 'Confirm password',
++        submit: 'Register',
++        closed: 'Registration is closed.',
++        usernameRequired: 'Enter a username.',
++        usernameTaken: 'This username is already taken.',
++        passwordMismatch: 'The passwords do not match.',
++        genericError: 'Unable to register. Check the gateway and try again.',
++      },
++      invitation: {
++        code: 'Invitation code',
++        required: 'Enter an invitation code.',
++        registerHint: 'This site needs an invitation code to register. No account is created without one.',
++        registerSubmit: 'Register and sign in',
++        reactivateHint: 'This account has been disabled. Enter an invitation code to re-enable it.',
++        reactivateSubmit: 'Re-enable and sign in',
++        errors: {
++          signInExpired: 'This took too long. Go back and sign in again.',
++          invalid: 'This invitation code does not exist.',
++          expired: 'This invitation code has expired.',
++          usedUp: 'This invitation code has been used up.',
++          notForReactivation: 'This invitation code can only be used to register, not to re-enable an account.',
++          alreadyUsed: 'This invitation code has already re-enabled your account once. Use another one.',
++        },
++      },
+       adminKeyHint: 'Sign in as the default administrator with a blank username and <adminKey>ADMIN_KEY</adminKey> as the password.',
+       login: {
+         title: 'Sign in',
+@@ -1852,6 +1880,101 @@ const en = {
+           },
+         },
+       },
++      registration: {
++        title: 'Registration',
++        enabled: 'Allow registration',
++        enabledHint: 'Visitors can create an account, with a username and password or by signing in with OAuth.',
++        invitationRequired: 'Require an invitation code',
++        invitationRequiredHint: 'Only visitors with a valid invitation code can register',
++        openHint: 'Anyone who can open this site can register',
++        toast: {
++          pending: 'Saving registration settings',
++          success: 'Saved registration settings',
++        },
++      },
++      invitationCodes: {
++        title: 'Invitation Codes',
++        empty: 'No invitation codes',
++        never: 'Never',
++        usesOf: '{{count, number}} / {{max, number}}',
++        usesUnlimited: '{{count, number}} / Unlimited',
++        userCount: '{{count, number}}',
++        columns: {
++          code: 'Invitation code',
++          status: 'Status',
++          uses: 'Uses',
++          users: 'People',
++          reactivation: 'Can re-enable',
++          expires: 'Expires',
++          created: 'Created',
++        },
++        status: {
++          active: 'Active',
++          expired: 'Expired',
++          usedUp: 'Used up',
++        },
++        usage: {
++          single: 'Once',
++          limited: 'Several times',
++          unlimited: 'Unlimited',
++        },
++        reactivation: {
++          allowed: 'Yes',
++          notAllowed: 'No',
++        },
++        actions: {
++          create: 'New invitation code',
++          save: 'Save changes',
++          delete: 'Delete invitation code',
++          refresh: 'Refresh invitation codes',
++          copyNamed: 'Copy {{code}}',
++          editNamed: 'Edit {{code}}',
++          deleteNamed: 'Delete {{code}}',
++        },
++        dialog: {
++          createTitle: 'New invitation code',
++          editTitle: 'Edit {{code}}',
++        },
++        form: {
++          code: 'Invitation code',
++          codePlaceholder: 'Generated automatically',
++          codeHint: 'Leave blank to generate one, or enter 6-64 letters, numbers, hyphens, or underscores. Not case-sensitive.',
++          usage: 'Can be used',
++          limit: 'Maximum number of uses',
++          validity: 'Valid for',
++          validityHint: 'Counted from when the code is created',
++          validityEditHint: 'Counted from when the code was created, {{date}}',
++          neverExpires: 'Never expires',
++          reactivation: 'Can re-enable a disabled account',
++          reactivationHint: 'A disabled user can enter this code when signing in to re-enable their account, once per user. Administrators are excluded.',
++        },
++        validation: {
++          code: 'Enter 6-64 letters, numbers, hyphens, or underscores.',
++          limit: 'Enter a whole number from 1 to 1,000,000.',
++          validity: 'Enter a valid duration of up to 10 years.',
++        },
++        errors: {
++          taken: 'This invitation code already exists.',
++        },
++        delete: {
++          title: 'Delete invitation code',
++          message: 'Delete {{code}}? It can no longer be used, and its usage statistics are lost. Accounts registered with it are not affected.',
++        },
++        toast: {
++          create: {
++            pending: 'Creating invitation code',
++            success: 'Created invitation code {{code}}',
++          },
++          edit: {
++            pending: 'Saving invitation code',
++            success: 'Saved invitation code {{code}}',
++          },
++          delete: {
++            pending: 'Deleting invitation code',
++            success: 'Deleted invitation code {{code}}',
++          },
++        },
++      },
+     },
+     permissions: {
+       title: 'Permissions',
+@@ -2159,12 +2282,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -53,10 +1142,147 @@ index daba203..7fa4297 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index b7ce9a8..6f8d75c 100644
+index 3eabffe..178ef46 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
-@@ -2140,12 +2140,12 @@ const zhHansCN = {
+@@ -50,6 +50,34 @@ const zhHansCN = {
+     upstreamWeb: upstreamWebZhHans,
+     upstreamVendors: upstreamVendorsZhHans,
+     auth: {
++      register: {
++        title: '注册',
++        invite: '还没有账号？<register>注册</register>',
++        haveAccount: '已有账号？<signIn>登录</signIn>',
++        confirmPassword: '确认密码',
++        submit: '注册',
++        closed: '本站未开放注册。',
++        usernameRequired: '请输入用户名。',
++        usernameTaken: '该用户名已被使用。',
++        passwordMismatch: '两次输入的密码不一致。',
++        genericError: '无法注册。请检查网关连接后重试。',
++      },
++      invitation: {
++        code: '邀请码',
++        required: '请输入邀请码。',
++        registerHint: '本站需要邀请码才能注册，不填写则不会创建账号。',
++        registerSubmit: '注册并登录',
++        reactivateHint: '该账号已被禁用。输入邀请码即可重新启用。',
++        reactivateSubmit: '重新启用并登录',
++        errors: {
++          signInExpired: '操作超时，请返回重新登录。',
++          invalid: '该邀请码不存在。',
++          expired: '该邀请码已过期。',
++          usedUp: '该邀请码的使用次数已用完。',
++          notForReactivation: '该邀请码只能用于注册，不能重新启用账号。',
++          alreadyUsed: '该邀请码已为你的账号重新启用过一次，请换用其他邀请码。',
++        },
++      },
+       adminKeyHint: '使用空用户名和 <adminKey>ADMIN_KEY</adminKey> 作为密码来登录默认管理员。',
+       login: {
+         title: '登录',
+@@ -1839,6 +1867,101 @@ const zhHansCN = {
+           },
+         },
+       },
++      registration: {
++        title: '注册与邀请码',
++        enabled: '允许注册',
++        enabledHint: '访客可以用用户名和密码，或通过 OAuth 登录，自行创建账号',
++        invitationRequired: '必须使用邀请码',
++        invitationRequiredHint: '只有持有有效邀请码的访客才能注册',
++        openHint: '任何能打开本站的人都可以注册',
++        toast: {
++          pending: '正在保存注册设置',
++          success: '已保存注册设置',
++        },
++      },
++      invitationCodes: {
++        title: '邀请码',
++        empty: '没有邀请码',
++        never: '永久有效',
++        usesOf: '{{count, number}} / {{max, number}}',
++        usesUnlimited: '{{count, number}} / 不限',
++        userCount: '{{count, number}}',
++        columns: {
++          code: '邀请码',
++          status: '状态',
++          uses: '使用次数',
++          users: '使用人数',
++          reactivation: '可重新启用账号',
++          expires: '过期时间',
++          created: '创建时间',
++        },
++        status: {
++          active: '有效',
++          expired: '已过期',
++          usedUp: '已用完',
++        },
++        usage: {
++          single: '单次',
++          limited: '多次',
++          unlimited: '不限次数',
++        },
++        reactivation: {
++          allowed: '是',
++          notAllowed: '否',
++        },
++        actions: {
++          create: '新建邀请码',
++          save: '保存更改',
++          delete: '删除邀请码',
++          refresh: '刷新邀请码',
++          copyNamed: '复制 {{code}}',
++          editNamed: '编辑 {{code}}',
++          deleteNamed: '删除 {{code}}',
++        },
++        dialog: {
++          createTitle: '新建邀请码',
++          editTitle: '编辑 {{code}}',
++        },
++        form: {
++          code: '邀请码',
++          codePlaceholder: '自动生成',
++          codeHint: '留空则自动生成，也可自行输入 6-64 位字母、数字、连字符或下划线，不区分大小写。',
++          usage: '有效次数',
++          limit: '最多使用次数',
++          validity: '有效时间',
++          validityHint: '从创建时开始计算',
++          validityEditHint: '从创建时（{{date}}）开始计算',
++          neverExpires: '永久有效',
++          reactivation: '可用于重新启用被禁用的账号',
++          reactivationHint: '被禁用的用户登录时输入该邀请码即可重新启用账号，每个用户限用一次，管理员账号除外',
++        },
++        validation: {
++          code: '请输入 6-64 位字母、数字、连字符或下划线。',
++          limit: '请输入 1 到 1,000,000 之间的整数。',
++          validity: '请输入有效的时长，最长 10 年。',
++        },
++        errors: {
++          taken: '该邀请码已存在。',
++        },
++        delete: {
++          title: '删除邀请码',
++          message: '删除 {{code}}？删除后无法再使用，使用统计也会一并清除。已用它注册的账号不受影响。',
++        },
++        toast: {
++          create: {
++            pending: '正在创建邀请码',
++            success: '已创建邀请码 {{code}}',
++          },
++          edit: {
++            pending: '正在保存邀请码',
++            success: '已保存邀请码 {{code}}',
++          },
++          delete: {
++            pending: '正在删除邀请码',
++            success: '已删除邀请码 {{code}}',
++          },
++        },
++      },
+     },
+     permissions: {
+       title: '权限',
+@@ -2132,12 +2255,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -73,6 +1299,31 @@ index b7ce9a8..6f8d75c 100644
          uiUnavailableBannerTitle: '{{name}} 的设置界面不可用',
          uiUnavailableBannerDescription: '请求流量仍正常运行，但连接配置在更新该插件前仅支持只读查看。',
          configPreview: '已保存配置',
+diff --git a/web/app/src/page-files.ts b/web/app/src/page-files.ts
+index ed9ae5d..c08432d 100644
+--- a/web/app/src/page-files.ts
++++ b/web/app/src/page-files.ts
+@@ -62,7 +62,7 @@ export function startPage(table: PageFiles): void {
+   if (path === '/' && signedIn) path = '/dashboard';
+   if (path.startsWith('/dashboard') && !signedIn) path = '/';
+ 
+-  const early = ['/api/site-settings', signedIn ? '/auth/me' : '/api/oauth/providers'];
++  const early = ['/api/site-settings', ...(signedIn ? ['/auth/me'] : ['/api/oauth/providers', '/api/registration'])];
+   for (const [pattern, addresses] of signedIn ? table.requests : []) {
+     const match = new RegExp(pattern).exec(path);
+     if (match) early.push(...addresses.map(address => address.replace('$1', () => match[1]!)));
+diff --git a/web/app/src/page-prefetch.ts b/web/app/src/page-prefetch.ts
+index 75f3166..6e7bcc4 100644
+--- a/web/app/src/page-prefetch.ts
++++ b/web/app/src/page-prefetch.ts
+@@ -30,6 +30,7 @@ const prefetches: readonly (readonly [pattern: RegExp, prefetch: Prefetch])[] =
+   [/^\/dashboard\/monitor\/usage$/, loaderOf(() => import('./routes/dashboard-monitor-usage'))],
+   [/^\/dashboard\/monitor\/performance$/, loaderOf(() => import('./routes/dashboard-monitor-performance'))],
+   [/^\/dashboard\/admin\/users$/, loaderOf(() => import('./routes/dashboard-admin-users'))],
++  [/^\/dashboard\/admin\/invitation-codes$/, loaderOf(() => import('./routes/dashboard-admin-invitation-codes'))],
+   [/^\/dashboard\/admin\/permissions$/, loaderOf(() => import('./routes/dashboard-admin-permissions'))],
+   [/^\/dashboard\/admin\/site-settings$/, loaderOf(() => import('./routes/dashboard-admin-site-settings'))],
+   [/^\/dashboard\/settings$/, loaderOf(() => import('./routes/dashboard-settings'))],
 diff --git a/web/app/src/plugins/loader.ts b/web/app/src/plugins/loader.ts
 index 24d1984..1ddd8d7 100644
 --- a/web/app/src/plugins/loader.ts
@@ -108,12 +1359,22 @@ index 24d1984..1ddd8d7 100644
    const previousClientPlugins = getWebPluginClientState().plugins;
    const nextIds = new Set(payload.plugins.map(entry => entry.id));
 diff --git a/web/app/src/routes.ts b/web/app/src/routes.ts
-index 4a45156..652548f 100644
+index 4a45156..e266339 100644
 --- a/web/app/src/routes.ts
 +++ b/web/app/src/routes.ts
-@@ -44,10 +44,6 @@ export default [
+@@ -23,6 +23,7 @@ const developmentRoutes =
+ export default [
+   index('routes/home.tsx'),
+   route('login', 'routes/legacy-redirects.tsx', { id: 'routes/legacy-redirects-login' }),
++  route('register', 'routes/register.tsx'),
+   route('oauth/:provider', 'routes/oauth-callback.tsx'),
+   route('dashboard', 'routes/dashboard.tsx', [
+     index('routes/dashboard-index.tsx'),
+@@ -43,11 +44,8 @@ export default [
+     route('monitor/usage', 'routes/dashboard-monitor-usage.tsx'),
      route('monitor/performance', 'routes/dashboard-monitor-performance.tsx'),
      route('admin/users', 'routes/dashboard-admin-users.tsx'),
++    route('admin/invitation-codes', 'routes/dashboard-admin-invitation-codes.tsx'),
      route('admin/permissions', 'routes/dashboard-admin-permissions.tsx'),
 -    route('admin/plugins', 'routes/dashboard-admin-plugins-layout.tsx', [
 -      index('routes/dashboard-admin-plugins.tsx'),
@@ -122,3 +1383,447 @@ index 4a45156..652548f 100644
      route('admin/backup-restore', 'routes/dashboard-admin-backup-restore.tsx'),
      route('admin/site-settings', 'routes/dashboard-admin-site-settings.tsx'),
      route('settings', 'routes/dashboard-settings.tsx'),
+diff --git a/web/app/src/routes/dashboard-admin-invitation-codes.tsx b/web/app/src/routes/dashboard-admin-invitation-codes.tsx
+new file mode 100644
+index 0000000..b3ff766
+--- /dev/null
++++ b/web/app/src/routes/dashboard-admin-invitation-codes.tsx
+@@ -0,0 +1,185 @@
++import { PersonAdd24Regular, TicketDiagonal24Regular } from '@fluentui/react-icons';
++import { useCallback, useState } from 'react';
++
++import {
++  deleteInvitationCode,
++  getRegistrationSettings,
++  listInvitationCodes,
++  updateRegistrationSettings,
++  type InvitationCode,
++  type RegistrationSettings,
++} from '../api/invitation-codes';
++import { mergeResults } from '../api/partial-results';
++import { InvitationCodeDialog } from '../components/invitation-codes/dialog';
++import { InvitationCodesTable } from '../components/invitation-codes/table';
++import { useTranslation } from '../i18n/translation';
++import { loadPage } from '../page-data';
++import { usePageData, useSeededState } from '../use-page-data';
++import type { Route } from './+types/dashboard-admin-invitation-codes';
++import { requireDashboardAdmin } from './guards';
++import {
++  ConfirmDialog,
++  EmptyStateLine,
++  OutcomeMessageBar,
++  PageHeader,
++  Panel,
++  ResourceListActions,
++  ResourceListPanel,
++  SettingsCard,
++  SettingsSwitch,
++  TIGHT_STACK_CLASS,
++  useDialogInvocation,
++  useOutcomeToasts,
++  useRefresh,
++} from '@floway-dev/web-ui';
++
++// `null` is a fetch that failed, distinct from a site without invitation codes.
++type PageValues = {
++  codes: InvitationCode[] | null;
++  registration: RegistrationSettings | null;
++};
++
++interface LoaderData {
++  values: PageValues;
++  error: string | null;
++}
++
++const loadPageData = async (current: PageValues, signal?: AbortSignal): Promise<LoaderData> => {
++  const [codes, registration] = await Promise.all([listInvitationCodes(signal), getRegistrationSettings(signal)]);
++  return mergeResults(current, { codes, registration });
++};
++
++export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
++  await requireDashboardAdmin();
++  return await loadPage(request, () => loadPageData({ codes: null, registration: null }), { stored: true });
++}
++
++export default function DashboardAdminInvitationCodes({ loaderData }: Route.ComponentProps) {
++  const pageData = usePageData(loaderData);
++  const { t } = useTranslation();
++  const toasts = useOutcomeToasts();
++  const [values, setValues] = useSeededState(pageData.values);
++  const { codes, registration } = values;
++  const [error, setError] = useSeededState(pageData.error);
++  const editorDialog = useDialogInvocation<{ record: InvitationCode | null }>();
++  const deleteDialog = useDialogInvocation<InvitationCode>();
++  const [saving, setSaving] = useState(false);
++  const [deleting, setDeleting] = useState(false);
++  const [deleteError, setDeleteError] = useState<string | null>(null);
++
++  const load = useCallback(async (signal: AbortSignal) => {
++    const next = await loadPageData(values, signal);
++    if (signal.aborted) return;
++    setValues(next.values);
++    setError(next.error);
++  }, [values, setValues, setError]);
++  const { refresh, refreshing } = useRefresh(load);
++
++  const saveRegistration = async (settings: RegistrationSettings) => {
++    setSaving(true);
++    setError(null);
++    const handle = toasts.start(t('directory.registration.toast.pending'));
++    const result = await updateRegistrationSettings(settings);
++    setSaving(false);
++    if (result.error) {
++      handle.settle();
++      setError(result.error.message);
++      return;
++    }
++    setValues({ ...values, registration: result.data });
++    handle.succeed(t('directory.registration.toast.success'));
++  };
++
++  // The error belongs to the attempt that produced it, not to the dialog.
++  const openDeleteDialog = (target: InvitationCode) => {
++    setDeleteError(null);
++    deleteDialog.open(target);
++  };
++
++  const deleteCode = async (target: InvitationCode) => {
++    setDeleting(true);
++    setDeleteError(null);
++    const handle = toasts.start(t('directory.invitationCodes.toast.delete.pending'));
++    const result = await deleteInvitationCode(target.id);
++    setDeleting(false);
++    if (result.error) {
++      handle.settle();
++      setDeleteError(result.error.message);
++      return;
++    }
++    deleteDialog.close();
++    handle.succeed(t('directory.invitationCodes.toast.delete.success', { code: target.code }));
++    await refresh();
++  };
++
++  return (
++    <section className="dashboard-page">
++      <PageHeader
++        actions={<ResourceListActions
++          createDisabled={codes === null}
++          createLabel={t('directory.invitationCodes.actions.create')}
++          disabled={deleting || saving}
++          onCreate={() => editorDialog.open({ record: null })}
++          onRefresh={() => void refresh()}
++          refreshLabel={t('directory.invitationCodes.actions.refresh')}
++          refreshing={refreshing}
++        />}
++        title={t('directory.registration.title')}
++      />
++      {error && <OutcomeMessageBar onDismiss={() => setError(null)}>{error}</OutcomeMessageBar>}
++      {registration !== null && <div className={TIGHT_STACK_CLASS}>
++        <SettingsCard
++          action={<SettingsSwitch
++            checked={registration.enabled}
++            disabled={saving || refreshing}
++            label={t('directory.registration.enabled')}
++            onChange={enabled => void saveRegistration({ ...registration, enabled })}
++          />}
++          description={t('directory.registration.enabledHint')}
++          header={t('directory.registration.enabled')}
++          icon={<PersonAdd24Regular />}
++        />
++        <SettingsCard
++          action={<SettingsSwitch
++            checked={registration.invitationRequired}
++            disabled={saving || refreshing || !registration.enabled}
++            label={t('directory.registration.invitationRequired')}
++            onChange={invitationRequired => void saveRegistration({ ...registration, invitationRequired })}
++          />}
++          description={t(registration.enabled && !registration.invitationRequired ? 'directory.registration.openHint' : 'directory.registration.invitationRequiredHint')}
++          header={t('directory.registration.invitationRequired')}
++          icon={<TicketDiagonal24Regular />}
++        />
++      </div>}
++      {codes === null
++        ? <Panel><EmptyStateLine>{t('common.errors.viewUnavailable')}</EmptyStateLine></Panel>
++        : <ResourceListPanel>
++            <InvitationCodesTable
++              codes={codes}
++              disabled={refreshing || deleting}
++              onDelete={openDeleteDialog}
++              onEdit={record => editorDialog.open({ record })}
++            />
++          </ResourceListPanel>}
++      {editorDialog.invocation && <InvitationCodeDialog
++        key={editorDialog.invocation.key}
++        onOpenChange={open => { if (!open) editorDialog.close(); }}
++        onSaved={refresh}
++        open={editorDialog.isOpen}
++        record={editorDialog.invocation.value.record}
++      />}
++      {deleteDialog.invocation && <ConfirmDialog
++        actionLabel={t('directory.invitationCodes.actions.delete')}
++        busy={deleting}
++        error={deleteError}
++        key={deleteDialog.invocation.key}
++        message={t('directory.invitationCodes.delete.message', { code: deleteDialog.invocation.value.code })}
++        onConfirm={() => void deleteCode(deleteDialog.invocation!.value)}
++        onDismissError={() => setDeleteError(null)}
++        onOpenChange={open => { if (!open) deleteDialog.close(); }}
++        open={deleteDialog.isOpen}
++        title={t('directory.invitationCodes.delete.title')}
++      />}
++    </section>
++  );
++}
+diff --git a/web/app/src/routes/home.tsx b/web/app/src/routes/home.tsx
+index 641fb23..7dc4980 100644
+--- a/web/app/src/routes/home.tsx
++++ b/web/app/src/routes/home.tsx
+@@ -2,6 +2,7 @@ import { useEffect } from 'react';
+ import { redirect } from 'react-router';
+ 
+ import { getOAuthProviders, login as loginWithPassword, loginTwoFactor } from '../api/auth';
++import { getRegistrationSettings, invitationRequest } from '../api/invitation-codes';
+ import { getSessionToken } from '../auth/session';
+ import { LoginForm, type LoginActionData } from '../components/login-form';
+ import { loadPage } from '../page-data';
+@@ -15,11 +16,13 @@ import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
+ export async function clientLoader({ request }: Pick<Route.ClientLoaderArgs, 'request'>) {
+   if (getSessionToken()) throw redirect('/dashboard');
+   return await loadPage(request, async () => {
+-    const providers = await getOAuthProviders();
++    const [providers, registration] = await Promise.all([getOAuthProviders(), getRegistrationSettings()]);
+     return {
+       oauthProviders: providers.error ? [] : providers.data.providers,
+-      // Only keeps the answer from being remembered; password sign-in needs no provider.
+-      error: providers.error?.message ?? null,
++      // Not known to be closed: the page that this leads to says what is wrong.
++      canRegister: registration.data?.enabled ?? true,
++      // Only keeps the answer from being remembered; password sign-in needs neither.
++      error: providers.error?.message ?? registration.error?.message ?? null,
+     };
+   }, { stored: true });
+ }
+@@ -54,6 +57,10 @@ export async function clientAction({
+ 
+   const result = await loginWithPassword({ username, password });
+   if (result.error) {
++    const invitation = invitationRequest(result.error);
++    if (invitation !== null) {
++      return { ok: false, values: { username }, error: '', credentials: false, invitation };
++    }
+     return {
+       ok: false,
+       values: { username },
+@@ -76,13 +83,13 @@ export async function clientAction({
+ }
+ 
+ export default function Home({ loaderData }: Route.ComponentProps) {
+-  const { oauthProviders } = usePageData(loaderData);
++  const { canRegister, oauthProviders } = usePageData(loaderData);
+   // Where signing in leads.
+   useEffect(() => preloadPagesWhenIdle('/dashboard'), []);
+   return (
+     <ScrollArea axes="vertical" className="h-[100dvh]" contentClassName="h-full" noTabIndex>
+       <main className={`grid ${SCROLLPORT_FILL_CLASS} place-items-center p-6 max-[520px]:p-4`}>
+-        <LoginForm oauthProviders={oauthProviders} />
++        <LoginForm canRegister={canRegister} oauthProviders={oauthProviders} />
+       </main>
+     </ScrollArea>
+   );
+diff --git a/web/app/src/routes/oauth-callback.tsx b/web/app/src/routes/oauth-callback.tsx
+index 729a6dd..87ec56b 100644
+--- a/web/app/src/routes/oauth-callback.tsx
++++ b/web/app/src/routes/oauth-callback.tsx
+@@ -1,7 +1,9 @@
+-import { useEffect, useRef, useState, type FormEvent } from 'react';
++import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+ import { useNavigate, useParams, useSearchParams } from 'react-router';
+ 
+-import { loginTwoFactor, loginWithOAuth } from '../api/auth';
++import { loginTwoFactor, loginWithOAuth, type LoginResponse, type LoginStartResponse } from '../api/auth';
++import { invitationRefusal, invitationRequest, type InvitationRequest } from '../api/invitation-codes';
++import { InvitationForm } from '../components/invitation-form';
+ import { useTranslation } from '../i18n/translation';
+ import { useAuthStore } from '../stores/auth-store';
+ import { CONTROL_ROW_CLASS, Input, OutcomeMessageBar, Panel, SCROLLPORT_FILL_CLASS } from '@floway-dev/web-ui';
+@@ -22,12 +24,23 @@ export default function OAuthCallback() {
+     : (provider === '' || code === '' || state === '') ? 'auth.oauth.missingCode' : null;
+   const [exchangeError, setExchangeError] = useState<string | null>(null);
+   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
++  const [invitation, setInvitation] = useState<InvitationRequest | null>(null);
+   const [totpCode, setTotpCode] = useState('');
+   const [totpError, setTotpError] = useState<string | null>(null);
+   const [verifying, setVerifying] = useState(false);
+   const started = useRef(false);
+   const error = syncError ?? exchangeError;
+ 
++  const continueLogin = useCallback((login: LoginResponse | LoginStartResponse) => {
++    setInvitation(null);
++    if ('requiresTwoFactor' in login) {
++      setTwoFactorToken(login.challengeToken);
++      return;
++    }
++    useAuthStore.getState().primeFromLogin(login);
++    void navigate('/dashboard', { replace: true });
++  }, [navigate]);
++
+   useEffect(() => {
+     // Strict Mode runs effects twice in development; the authorization code is
+     // single-use, so only the first run may exchange it.
+@@ -36,17 +49,14 @@ export default function OAuthCallback() {
+     void (async () => {
+       const result = await loginWithOAuth(provider, code, state);
+       if (result.error) {
+-        setExchangeError(result.error.message || 'auth.oauth.callbackError');
++        const asked = invitationRequest(result.error);
++        if (asked === null) setExchangeError(invitationRefusal(result.error).message || 'auth.oauth.callbackError');
++        else setInvitation(asked);
+         return;
+       }
+-      if ('requiresTwoFactor' in result.data) {
+-        setTwoFactorToken(result.data.challengeToken);
+-        return;
+-      }
+-      useAuthStore.getState().primeFromLogin(result.data);
+-      void navigate('/dashboard', { replace: true });
++      continueLogin(result.data);
+     })();
+-  }, [code, navigate, provider, state, syncError]);
++  }, [code, continueLogin, provider, state, syncError]);
+ 
+   const submitTwoFactor = (event: FormEvent<HTMLFormElement>) => {
+     event.preventDefault();
+@@ -85,50 +95,57 @@ export default function OAuthCallback() {
+     <ScrollArea axes="vertical" className="h-[100dvh]" contentClassName="h-full" noTabIndex>
+       <main className={`grid ${SCROLLPORT_FILL_CLASS} place-items-center p-6 max-[520px]:p-4`}>
+         <Panel className="w-[min(440px,100%)]">
+-          {twoFactorToken !== null
+-            ? (
+-                <form className="grid gap-5" onSubmit={submitTwoFactor}>
+-                  <p className="m-0 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
+-                    {t('auth.login.totpHint')}
+-                  </p>
+-                  <Field
+-                    label={t('auth.login.totpCode')}
+-                    validationMessage={totpError === null ? undefined : t(totpError)}
+-                    validationState={totpError === null ? 'none' : 'error'}
+-                  >
+-                    <Input
+-                      autoComplete="one-time-code"
+-                      autoFocus
+-                      disabled={verifying}
+-                      name="code"
+-                      onChange={(_, data) => setTotpCode(data.value)}
+-                      value={totpCode}
+-                    />
+-                  </Field>
+-                  <Button
+-                    appearance="primary"
+-                    className={`w-full ${CONTROL_ROW_CLASS}`}
+-                    disabledFocusable={verifying}
+-                    type="submit"
+-                  >
+-                    {t('auth.login.verify')}
+-                  </Button>
+-                  <a className="text-center" href="/">{t('auth.oauth.backToSignIn')}</a>
+-                </form>
+-              )
+-            : error === null
++          {invitation !== null
++            ? <InvitationForm
++                backLabel={t('auth.oauth.backToSignIn')}
++                onBack={() => void navigate('/')}
++                onSignedIn={continueLogin}
++                request={invitation}
++              />
++            : twoFactorToken !== null
+               ? (
+-                  <div className="flex items-center justify-center gap-3 text-fui-fg2">
+-                    <Spinner size="tiny" />
+-                    <span>{t('auth.oauth.completing')}</span>
+-                  </div>
+-                )
+-              : (
+-                  <div className="grid gap-4">
+-                    <OutcomeMessageBar>{t(error)}</OutcomeMessageBar>
++                  <form className="grid gap-5" onSubmit={submitTwoFactor}>
++                    <p className="m-0 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
++                      {t('auth.login.totpHint')}
++                    </p>
++                    <Field
++                      label={t('auth.login.totpCode')}
++                      validationMessage={totpError === null ? undefined : t(totpError)}
++                      validationState={totpError === null ? 'none' : 'error'}
++                    >
++                      <Input
++                        autoComplete="one-time-code"
++                        autoFocus
++                        disabled={verifying}
++                        name="code"
++                        onChange={(_, data) => setTotpCode(data.value)}
++                        value={totpCode}
++                      />
++                    </Field>
++                    <Button
++                      appearance="primary"
++                      className={`w-full ${CONTROL_ROW_CLASS}`}
++                      disabledFocusable={verifying}
++                      type="submit"
++                    >
++                      {t('auth.login.verify')}
++                    </Button>
+                     <a className="text-center" href="/">{t('auth.oauth.backToSignIn')}</a>
+-                  </div>
+-                )}
++                  </form>
++                )
++              : error === null
++                ? (
++                    <div className="flex items-center justify-center gap-3 text-fui-fg2">
++                      <Spinner size="tiny" />
++                      <span>{t('auth.oauth.completing')}</span>
++                    </div>
++                  )
++                : (
++                    <div className="grid gap-4">
++                      <OutcomeMessageBar>{t(error)}</OutcomeMessageBar>
++                      <a className="text-center" href="/">{t('auth.oauth.backToSignIn')}</a>
++                    </div>
++                  )}
+         </Panel>
+       </main>
+     </ScrollArea>
+diff --git a/web/app/src/routes/register.tsx b/web/app/src/routes/register.tsx
+new file mode 100644
+index 0000000..14dfa52
+--- /dev/null
++++ b/web/app/src/routes/register.tsx
+@@ -0,0 +1,28 @@
++import { useEffect } from 'react';
++import { redirect } from 'react-router';
++
++import { getRegistrationSettings } from '../api/invitation-codes';
++import { getSessionToken } from '../auth/session';
++import { RegisterForm } from '../components/register-form';
++import { preloadPagesWhenIdle } from '../page-files';
++import type { Route } from './+types/register';
++import { SCROLLPORT_FILL_CLASS } from '@floway-dev/web-ui';
++import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
++
++export async function clientLoader() {
++  if (getSessionToken()) throw redirect('/dashboard');
++  const { data, error } = await getRegistrationSettings();
++  return { settings: data ?? null, error: error?.message ?? null };
++}
++
++export default function Register({ loaderData }: Route.ComponentProps) {
++  // Where registering leads.
++  useEffect(() => preloadPagesWhenIdle('/dashboard'), []);
++  return (
++    <ScrollArea axes="vertical" className="h-[100dvh]" contentClassName="h-full" noTabIndex>
++      <main className={`grid ${SCROLLPORT_FILL_CLASS} place-items-center p-6 max-[520px]:p-4`}>
++        <RegisterForm error={loaderData.error} settings={loaderData.settings} />
++      </main>
++    </ScrollArea>
++  );
++}

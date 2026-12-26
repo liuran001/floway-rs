@@ -1,6 +1,6 @@
 {
  "scenario": "upstream-errors/chat",
- "flowayCommit": "a12b772d8cb75648e457d99054a89fb63f643b69",
+ "flowayCommit": "a1eb0b873d3395b2028bba5409069efac095907c",
  "mockPort": 18799,
  "seed": {
   "rows": {
@@ -13,23 +13,23 @@
      "scope_key": "upstreams",
      "sort_order": 0,
      "values_json": "{\"Model.Use\":true}",
-     "created_at": "2026-12-26T04:19:29.478Z",
-     "updated_at": "2026-12-26T04:19:29.478Z"
+     "created_at": "2026-12-26T05:52:29.092Z",
+     "updated_at": "2026-12-26T05:52:29.092Z"
     }
    ],
    "api_keys": [
     {
-     "id": "fbc95f36-655b-4745-b4ca-66c69a86f75c",
+     "id": "c0955ab9-00e8-4f9a-9257-c684bb7b5d0b",
      "user_id": 1,
      "name": "parity",
      "key": "sk-parity-key",
      "enabled": 1,
-     "created_at": "2026-12-26T04:19:31.912Z",
+     "created_at": "2026-12-26T05:52:32.715Z",
      "last_used_at": null,
      "upstream_ids": null,
      "deleted_at": null,
      "dump_retention_seconds": null,
-     "server_secret": "9324d3c45c3c4abadd3ce71f0606c3a5b22dcb22284d683f629abb1c750875f1"
+     "server_secret": "4d46048aa58f271ae76b222c475560ed20b15286b571f050befa81f6f865b54e"
     }
    ],
    "cleanup_backfills": [
@@ -62,7 +62,7 @@
      "backend": "disabled",
      "tavily_api_key": "",
      "microsoft_web_iq_api_key": "",
-     "updated_at": "2026-12-26T04:19:29.493Z",
+     "updated_at": "2026-12-26T05:52:29.115Z",
      "jina_api_key": "",
      "passthrough_openai_search": 0,
      "alpha_search_upstream_id": "",
@@ -73,7 +73,7 @@
     {
      "id": 1,
      "site_name": null,
-     "updated_at": "2026-12-26T04:19:29.742Z",
+     "updated_at": "2026-12-26T05:52:29.469Z",
      "request_log_enabled": 1,
      "request_log_retention_days": null,
      "request_log_record_ip": 1,
@@ -90,7 +90,7 @@
    ],
    "upstream_models": [
     {
-     "upstream_id": "up_4dae79bde1984b9cb57a7c96",
+     "upstream_id": "up_9a0ad9844e1c4cfdb1cf9af2",
      "model_id": "err-429",
      "upstream_model_id": "err-429",
      "kind": "generation",
@@ -99,7 +99,7 @@
      "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"err-429\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"err-429\",\"upstreamModelId\":\"err-429\"}"
     },
     {
-     "upstream_id": "up_4dae79bde1984b9cb57a7c96",
+     "upstream_id": "up_9a0ad9844e1c4cfdb1cf9af2",
      "model_id": "err-500-text",
      "upstream_model_id": "err-500-text",
      "kind": "generation",
@@ -108,7 +108,7 @@
      "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"err-500-text\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"err-500-text\",\"upstreamModelId\":\"err-500-text\"}"
     },
     {
-     "upstream_id": "up_4dae79bde1984b9cb57a7c96",
+     "upstream_id": "up_9a0ad9844e1c4cfdb1cf9af2",
      "model_id": "err-400-json",
      "upstream_model_id": "err-400-json",
      "kind": "generation",
@@ -117,7 +117,7 @@
      "model_json": "{\"created\":1700000000,\"endpoints\":{\"openaiChatCompletions\":{}},\"id\":\"err-400-json\",\"kind\":\"generation\",\"limits\":{},\"opaqueBlobCompatibilityScope\":{\"bindToUpstream\":true},\"options\":{\"anthropicMessagesStripBillingAttribution\":true,\"anthropicMessagesWebSearch\":\"shim\",\"emptyToolsToolChoiceNone\":false,\"geminiGenerateContentUrlContext\":\"shim\",\"geminiGenerateContentWebSearch\":\"shim\",\"inlineSystem\":\"keep\",\"instructionRole\":\"preserve\",\"openaiChatCompletionsCustomTools\":\"shim\",\"openaiResponsesAgentMessages\":\"native\",\"openaiResponsesCollaboration\":\"shim\",\"openaiResponsesCompaction\":\"shim\",\"openaiResponsesCustomTools\":\"shim\",\"openaiResponsesImageGeneration\":\"shim\",\"openaiResponsesNullUnresolvedFunctionCallNamespace\":true,\"openaiResponsesPersistentEffort\":{\"preset\":\"off\"},\"openaiResponsesStandaloneToolOutput\":\"native\",\"openaiResponsesStore\":\"preserve\",\"openaiResponsesWebSearch\":\"shim\",\"stripPromptCacheKey\":false,\"usageCachedTokensAccounting\":\"auto\",\"vendorDialect\":\"standard\"},\"owned_by\":\"parity\",\"upstreamData\":\"err-400-json\",\"upstreamModelId\":\"err-400-json\"}"
     },
     {
-     "upstream_id": "up_4dae79bde1984b9cb57a7c96",
+     "upstream_id": "up_9a0ad9844e1c4cfdb1cf9af2",
      "model_id": "err-mid-stream",
      "upstream_model_id": "err-mid-stream",
      "kind": "generation",
@@ -128,13 +128,13 @@
    ],
    "upstreams": [
     {
-     "id": "up_4dae79bde1984b9cb57a7c96",
+     "id": "up_9a0ad9844e1c4cfdb1cf9af2",
      "kind": "custom",
      "name": "Parity mock",
      "enabled": 1,
      "sort_order": 0,
-     "created_at": "2026-12-26T04:19:31.891Z",
-     "updated_at": "2026-12-26T04:19:31.891Z",
+     "created_at": "2026-12-26T05:52:32.670Z",
+     "updated_at": "2026-12-26T05:52:32.670Z",
      "config_json": "{\"apiKey\":\"sk-upstream-secret\",\"baseUrl\":\"http://127.0.0.1:18799\",\"endpoints\":{\"openaiChatCompletions\":{}},\"ingressHeadersRules\":[],\"modelsFetch\":{\"authStyle\":\"bearer\",\"enabled\":true,\"endpoint\":\"/v1/models\"},\"openaiResponsesRetentionSeconds\":0,\"openaiResponsesWebSocket\":false}",
      "state_json": null,
      "option_overrides": "{}",
@@ -144,12 +144,12 @@
      "model_prefix_addressable": null,
      "model_prefix_listed": null,
      "models_cache_revision": 45,
-     "models_cache_fetched_at": 1798258771921,
+     "models_cache_fetched_at": 1798264352704,
      "models_cache_error_message": null,
      "models_cache_error_at": null,
      "models_cache_failure_count": 0,
      "hue": 210,
-     "version": 68801801619233,
+     "version": 89670256814833,
      "usage_refresh_interval_minutes": 0
     }
    ],
@@ -159,7 +159,7 @@
      "username": "admin",
      "password_hash": null,
      "is_admin": 1,
-     "created_at": "2026-12-26T04:19:29.478Z",
+     "created_at": "2026-12-26T05:52:29.092Z",
      "deleted_at": null,
      "password_change_required": 0,
      "enabled": 1
@@ -430,7 +430,7 @@
      "upstream_ids": null,
      "deleted_at": null,
      "dump_retention_seconds": null,
-     "server_secret": "9324d3c45c3c4abadd3ce71f0606c3a5b22dcb22284d683f629abb1c750875f1"
+     "server_secret": "4d46048aa58f271ae76b222c475560ed20b15286b571f050befa81f6f865b54e"
     }
    ],
    "cleanup_backfills": [
@@ -545,7 +545,7 @@
      "cost_usd": null,
      "usage_detail_json": null,
      "error_summary": "Upstream HTTP 429",
-     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_4dae79bde1984b9cb57a7c96\",\"status\":429,\"error\":\"Upstream HTTP 429\"}],\"requestBytes\":78,\"responseBytes\":102}",
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_9a0ad9844e1c4cfdb1cf9af2\",\"status\":429,\"error\":\"Upstream HTTP 429\"}],\"requestBytes\":78,\"responseBytes\":102}",
      "has_dump": 0
     },
     {
@@ -576,7 +576,7 @@
      "cost_usd": null,
      "usage_detail_json": null,
      "error_summary": "Upstream HTTP 500",
-     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_4dae79bde1984b9cb57a7c96\",\"status\":500,\"error\":\"Upstream HTTP 500\"}],\"requestBytes\":83,\"responseBytes\":82}",
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_9a0ad9844e1c4cfdb1cf9af2\",\"status\":500,\"error\":\"Upstream HTTP 500\"}],\"requestBytes\":83,\"responseBytes\":82}",
      "has_dump": 0
     },
     {
@@ -607,7 +607,7 @@
      "cost_usd": null,
      "usage_detail_json": null,
      "error_summary": "Upstream HTTP 400",
-     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_4dae79bde1984b9cb57a7c96\",\"status\":400,\"error\":\"Upstream HTTP 400\"}],\"requestBytes\":83,\"responseBytes\":120}",
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_9a0ad9844e1c4cfdb1cf9af2\",\"status\":400,\"error\":\"Upstream HTTP 400\"}],\"requestBytes\":83,\"responseBytes\":120}",
      "has_dump": 0
     },
     {
@@ -638,7 +638,7 @@
      "cost_usd": null,
      "usage_detail_json": null,
      "error_summary": "Upstream HTTP 429",
-     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_4dae79bde1984b9cb57a7c96\",\"status\":429,\"error\":\"Upstream HTTP 429\"}],\"requestBytes\":77,\"responseBytes\":102}",
+     "admin_meta_json": "{\"clientIp\":\"127.0.0.1\",\"runtimeLocation\":\"LOCAL\",\"failoverAttempts\":[{\"upstreamId\":\"up_9a0ad9844e1c4cfdb1cf9af2\",\"status\":429,\"error\":\"Upstream HTTP 429\"}],\"requestBytes\":77,\"responseBytes\":102}",
      "has_dump": 0
     },
     {
@@ -770,7 +770,7 @@
      "models_cache_error_at": null,
      "models_cache_failure_count": 0,
      "hue": 210,
-     "version": 68801801619233,
+     "version": 89670256814833,
      "usage_refresh_interval_minutes": 0
     }
    ],

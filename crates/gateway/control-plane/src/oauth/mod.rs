@@ -10,6 +10,7 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::accounts::{OAuthIdentityInput, OAuthState};
+use floway_gateway_repo::invitation_codes::InvitationUse;
 use floway_gateway_repo::users::{NewUser, User};
 use floway_json::date::iso_string;
 use floway_json::encode_base64url;
@@ -17,15 +18,40 @@ use floway_json::string::trim;
 use floway_platform::Env;
 use floway_schema::{Schema, object, string};
 use regress::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use url::Url;
 
+use crate::auth::security::keep_challenge;
 use crate::auth::session::complete_login_response;
-use crate::http::{Answer, Asked, Fault, Params, Query, Service, bad_request, checked, not_found, ok, refused};
+use crate::http::{
+    Answer, Asked, Body, Fault, Params, Query, Service, atomically, bad_request, checked, created, not_found, ok,
+    refused,
+};
+use crate::invitation_codes::{
+    CODE_REQUIRED, CODE_REQUIRED_TEXT, account_disabled, code_to_register, needs_code, sign_in_expired,
+};
+use crate::schemas;
 use providers::{OAUTH_STATE_TTL_MS, OAuthProfile, OAuthProvider, site_origin, with_params};
 
 const USERNAME_LENGTH: usize = 64;
+
+/// The kind of challenge that stands for an identity without an account, whose
+/// owner needs an invitation code for one.
+const REGISTRATION: &str = "oauth_registration";
+
+#[derive(Serialize, Deserialize)]
+struct PendingAccount {
+    provider: String,
+    profile: OAuthProfile,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Register {
+    challenge_token: String,
+    invitation_code: String,
+}
 
 #[derive(Deserialize)]
 pub struct CallbackQuery {
@@ -44,7 +70,10 @@ fn callback_query() -> Schema {
     ])
 }
 
-checked! { CallbackQuery: callback_query() }
+checked! {
+    CallbackQuery: callback_query(),
+    Register: schemas::auth_invited_body(),
+}
 
 /// What is left of a name when only what a username may hold stays.
 fn normalize_username(raw: &str) -> String {
@@ -75,14 +104,15 @@ fn allocate_username(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile) -> a
     anyhow::bail!("Unable to allocate a username for this OAuth account")
 }
 
-/// What the environment says about accounts that come by OAuth.
-struct SignupPolicy {
+/// What the environment says about accounts that come by OAuth. Those that come
+/// with an invitation code join the same group.
+pub struct SignupPolicy {
     is_allowed: bool,
     default_group: String,
 }
 
 impl SignupPolicy {
-    fn read(env: &Env) -> anyhow::Result<Self> {
+    pub fn read(env: &Env) -> anyhow::Result<Self> {
         let allowed = env.optional("OAUTH_ALLOW_SIGNUP", "true")?;
         Ok(Self {
             is_allowed: !matches!(&*trim(&allowed).to_lowercase(), "false" | "0" | "no"),
@@ -90,7 +120,17 @@ impl SignupPolicy {
         })
     }
 
-    fn assign_default_group(&self, repo: Ctx<'_>, user_id: i64) -> anyhow::Result<()> {
+    fn check(&self) -> Result<(), Fault> {
+        match self.is_allowed {
+            true => Ok(()),
+            false => Err(refused(
+                StatusCode::FORBIDDEN,
+                "New account registration via OAuth is disabled.",
+            )),
+        }
+    }
+
+    pub fn assign_default_group(&self, repo: Ctx<'_>, user_id: i64) -> anyhow::Result<()> {
         let configured = &self.default_group;
         if configured.is_empty() {
             return Ok(());
@@ -111,24 +151,38 @@ impl SignupPolicy {
     }
 }
 
-/// The account that belongs to an identity, a new one for a new identity.
-fn resolve_user(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile, policy: &SignupPolicy) -> Result<User, Fault> {
-    let forbidden = |error: &str| refused(StatusCode::FORBIDDEN, error);
-    let provider_user_id = &profile.provider_user_id;
+/// The account that belongs to an identity, if it has one.
+fn find_user(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile) -> Result<Option<User>, Fault> {
     let existing = repo
         .oauth_identities()
-        .find_by_provider_user_id(provider, provider_user_id)?;
-    if let Some(identity) = existing {
-        let user = repo.users().get_by_id(identity.user_id)?;
-        let user = user.ok_or_else(|| forbidden("This account has been deleted."))?;
-        if user.enabled == Some(false) {
-            return Err(forbidden("This account has been disabled."));
-        }
-        return Ok(user);
+        .find_by_provider_user_id(provider, &profile.provider_user_id)?;
+    let Some(identity) = existing else {
+        return Ok(None);
+    };
+    let user = repo.users().get_by_id(identity.user_id)?;
+    let user = user.ok_or_else(|| refused(StatusCode::FORBIDDEN, "This account has been deleted."))?;
+    if user.enabled == Some(false) {
+        return Err(account_disabled(repo, &user, false)?);
     }
-    if !policy.is_allowed {
-        return Err(forbidden("New account registration via OAuth is disabled."));
-    }
+    Ok(Some(user))
+}
+
+/// What someone hears who has no account yet and needs a code for one, with
+/// how to go on once they have typed it.
+fn code_required(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile) -> anyhow::Result<Fault> {
+    repo.auth_challenges().delete_expired(&repo.now_iso())?;
+    let payload = serde_json::to_value(PendingAccount {
+        provider: provider.to_owned(),
+        profile: profile.clone(),
+    })?;
+    let challenge_token = keep_challenge(repo, REGISTRATION, None, &payload)?;
+    Ok(Fault::Refused(
+        StatusCode::FORBIDDEN,
+        json!({ "error": CODE_REQUIRED_TEXT, "code": CODE_REQUIRED, "challengeToken": challenge_token }),
+    ))
+}
+
+fn create_user(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile, policy: &SignupPolicy) -> anyhow::Result<User> {
     let created_at = iso_string(repo.now_ms());
     let user = repo.users().create_new_user(&NewUser {
         username: allocate_username(repo, provider, profile)?,
@@ -142,7 +196,7 @@ fn resolve_user(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile, policy: &
     repo.oauth_identities().link(&OAuthIdentityInput {
         user_id: user.id,
         provider: provider.to_owned(),
-        provider_user_id: provider_user_id.clone(),
+        provider_user_id: profile.provider_user_id.clone(),
         created_at,
     })?;
     policy.assign_default_group(repo, user.id)?;
@@ -241,8 +295,44 @@ pub async fn callback(
         .map_err(|error| refused(StatusCode::BAD_GATEWAY, error.to_string()))?;
     let policy = SignupPolicy::read(&control_plane.env)?;
     let answer = control_plane.call(move |repo| {
-        let user = resolve_user(repo, id, &profile, &policy)?;
+        let user = match find_user(repo, id, &profile)? {
+            Some(user) => user,
+            None => {
+                policy.check()?;
+                if needs_code(repo)? {
+                    return Err(code_required(repo, id, &profile)?);
+                }
+                create_user(repo, id, &profile, &policy)?
+            }
+        };
         Ok(complete_login_response(repo, &user, false)?)
     });
     ok(&answer.await?)
+}
+
+/// Goes on where `callback` asked for an invitation code.
+pub async fn register(State(control_plane): Service, Body(body): Body<Register>) -> Answer {
+    let policy = SignupPolicy::read(&control_plane.env)?;
+    let answer = control_plane.call(move |repo| {
+        atomically(repo, || {
+            let challenge = repo
+                .auth_challenges()
+                .consume(&body.challenge_token, REGISTRATION, &repo.now_iso())?;
+            let challenge = challenge.ok_or_else(sign_in_expired)?;
+            let PendingAccount { provider, profile } = serde_json::from_str(&challenge.payload)?;
+            // They may have registered in another tab by now, which costs no use.
+            if let Some(user) = find_user(repo, &provider, &profile)? {
+                return Ok(complete_login_response(repo, &user, false)?);
+            }
+            policy.check()?;
+            let code = code_to_register(repo, Some(&body.invitation_code))?;
+            let user = create_user(repo, &provider, &profile, &policy)?;
+            if let Some(code) = code {
+                repo.invitation_codes()
+                    .record_use(&code.id, user.id, InvitationUse::Registration)?;
+            }
+            Ok(complete_login_response(repo, &user, false)?)
+        })
+    });
+    created(&answer.await?)
 }

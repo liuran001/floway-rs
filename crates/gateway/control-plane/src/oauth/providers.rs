@@ -11,6 +11,7 @@ use floway_http::{FetchRequest, Fetcher, RequestBody};
 use floway_json::encode_base64;
 use floway_json::string::trim;
 use floway_platform::Env;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout_at};
 use url::Url;
@@ -19,6 +20,7 @@ pub const OAUTH_STATE_TTL_MS: i64 = 10 * 60 * 1000;
 const OAUTH_HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 const TIMED_OUT: &str = "The operation was aborted due to timeout";
 
+#[derive(Clone, Serialize, Deserialize)]
 pub struct OAuthProfile {
     pub provider_user_id: String,
     pub username: String,

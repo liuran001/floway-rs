@@ -24,7 +24,7 @@ use crate::shared::ids::{generate_api_key_token, random_uuid};
 use crate::shared::passwords::{hash_password, verify_password};
 use wire::{AdminWire, DirectoryWire};
 
-const TAKEN: &str = "That username is already taken (usernames are case-insensitive).";
+pub const TAKEN: &str = "That username is already taken (usernames are case-insensitive).";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -127,6 +127,27 @@ pub async fn directory(State(control_plane): Service) -> Answer {
     ok(&directory.await?)
 }
 
+/// Adds an account that signs in with a password, with a first API key.
+pub fn create_account(repo: Ctx<'_>, template: &NewUser) -> anyhow::Result<User> {
+    let user = repo.users().create_new_user(template)?;
+    // Access comes from the groups picked here and from rules that an
+    // operator writes, never from a grant nobody chose.
+    repo.api_keys().save(&ApiKey {
+        id: random_uuid(&repo),
+        user_id: user.id,
+        name: "Default".into(),
+        key: generate_api_key_token(&repo),
+        server_secret: generate_server_secret(&repo),
+        created_at: repo.now_iso(),
+        last_used_at: None,
+        enabled: true,
+        upstream_ids: None,
+        deleted_at: None,
+        dump_retention_seconds: None,
+    })?;
+    Ok(user)
+}
+
 pub async fn create(State(control_plane): Service, Body(body): Body<CreateUser>) -> Answer {
     let user = control_plane.blocking(move |database| {
         database.call(|repo| {
@@ -138,30 +159,18 @@ pub async fn create(State(control_plane): Service, Body(body): Body<CreateUser>)
         })?;
         let password_hash = hash_password(&body.password, database.0.random_bytes());
         database.call(|repo| {
-            let user = repo.users().create_new_user(&NewUser {
-                username: body.username.clone(),
-                password_hash: Some(password_hash),
-                is_admin: body.is_admin.unwrap_or(false),
-                enabled: Some(body.enabled.unwrap_or(true)),
-                created_at: repo.now_iso(),
-                deleted_at: None,
-                password_change_required: None,
-            })?;
-            // Access comes from the groups picked here and from rules that an
-            // operator writes, never from a grant nobody chose.
-            repo.api_keys().save(&ApiKey {
-                id: random_uuid(&repo),
-                user_id: user.id,
-                name: "Default".into(),
-                key: generate_api_key_token(&repo),
-                server_secret: generate_server_secret(&repo),
-                created_at: repo.now_iso(),
-                last_used_at: None,
-                enabled: true,
-                upstream_ids: None,
-                deleted_at: None,
-                dump_retention_seconds: None,
-            })?;
+            let user = create_account(
+                repo,
+                &NewUser {
+                    username: body.username.clone(),
+                    password_hash: Some(password_hash),
+                    is_admin: body.is_admin.unwrap_or(false),
+                    enabled: Some(body.enabled.unwrap_or(true)),
+                    created_at: repo.now_iso(),
+                    deleted_at: None,
+                    password_change_required: None,
+                },
+            )?;
             if let Some(groups) = &body.group_ids {
                 repo.groups().replace_user_groups(user.id, groups)?;
             }
