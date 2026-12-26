@@ -1,6 +1,7 @@
 //! Control-plane HTTP API. Mirrors `gateway/control-plane` in the Floway
 //! TypeScript tree; the routes are those of `gateway/control-plane/src/routes.ts`
-//! and, of this server only, those of registration and invitation codes.
+//! and, of this server only, those of registration, invitation codes and trials
+//! of models.
 
 mod access_control;
 mod agent_setup;
@@ -34,7 +35,7 @@ use floway_gateway_runtime::auth::control_plane_auth;
 use serde_json::{Value, json};
 
 pub use agent_setup::agent_setup_scripts;
-pub use http::{ControlPlane, Services, admin_only};
+pub use http::{ControlPlane, Services, TryModel, admin_only};
 
 /// Routes that need no authentication.
 fn public_routes() -> Router<ControlPlane> {
@@ -96,6 +97,8 @@ fn account_routes() -> Router<ControlPlane> {
         .route("/api/upstreams/reorder", post(upstreams::reorder))
         .route("/api/upstreams/{id}", get(upstreams::get).patch(upstreams::update))
         .route("/api/upstreams/{id}/list-models", post(upstreams::list_models))
+        .route("/api/upstreams/trial-models", get(upstreams::trial_models))
+        .route("/api/upstreams/{id}/trial", post(upstreams::try_model))
         .route("/api/upstream-options", get(upstreams::options))
         .route("/api/upstream-metrics", get(performance::upstream_metrics))
         .route("/api/request-logs", get(request_logs::list))

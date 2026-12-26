@@ -16,12 +16,13 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use floway_gateway_catalog::ModelsRefresher;
+use floway_gateway_catalog::{GatewayModelCandidate, ModelsRefresher, TrialKind};
 use floway_gateway_dial::DialEnvironment;
 use floway_gateway_dump::Dumps;
+use floway_gateway_repo::users::User;
 use floway_gateway_repo::{Ctx, Repo};
 use floway_gateway_runtime::{Auth, Caller, InternalError, header_text};
-use floway_http::Fetcher;
+use floway_http::{BoxFuture, Fetcher};
 use floway_json::string::trim;
 use floway_json::to_number;
 use floway_platform::Env;
@@ -33,6 +34,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
 
+/// Asks an upstream for a model, on behalf of a user, and says how it did.
+pub type TryModel =
+    dyn Fn(Arc<User>, TrialKind, GatewayModelCandidate) -> BoxFuture<'static, anyhow::Result<Value>> + Send + Sync;
+
 /// What the routes work with.
 pub struct Services {
     pub repo: Repo,
@@ -43,6 +48,7 @@ pub struct Services {
     pub dial: DialEnvironment,
     /// Lists the models of upstreams, with what the vendors do at runtime.
     pub models: ModelsRefresher,
+    pub try_model: Box<TryModel>,
     /// What the vendors add to the control plane.
     pub vendor_control_planes: UpstreamControlPlanes,
     /// `fetch`.

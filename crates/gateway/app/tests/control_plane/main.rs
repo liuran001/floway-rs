@@ -3,6 +3,7 @@
 //! TypeScript implementation.
 
 mod invitation_codes;
+mod trials;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};

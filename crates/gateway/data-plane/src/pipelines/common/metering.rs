@@ -110,6 +110,9 @@ struct Sample {
 
 /// `emitUsageEntries`, with the performance sample that is recorded along.
 fn record(services: &Services, entries: Vec<UsageEntry>, sample: Option<Sample>) -> Result<()> {
+    if services.trial.is_some() {
+        return Ok(());
+    }
     let mut usage = Vec::with_capacity(entries.len());
     if let (Some(dump), Some(last)) = (&services.dump, entries.last()) {
         let merged = merge_usage_quantities(entries.iter().map(|entry| &entry.quantities))?;

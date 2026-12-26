@@ -127,6 +127,16 @@ impl Site {
             .await
     }
 
+    /// Goes on where signing in by OAuth asked for a code, without one if
+    /// `code` is null.
+    async fn register_by_oauth(&self, asked: &Value, code: Value) -> (u16, Value) {
+        let mut body = json!({ "challengeToken": asked["challengeToken"] });
+        if !code.is_null() {
+            body["invitationCode"] = code;
+        }
+        self.visitor("/auth/register/oauth", body).await
+    }
+
     async fn group(&self, name: &str) -> Value {
         let group = self
             .admin("POST", "/api/groups", json!({ "name": name, "hue": 10 }))
@@ -363,8 +373,9 @@ async fn an_account_without_a_password_comes_back() {
     let site = Site::new().await;
     site.settle(true, false).await;
     let code = site.code(json!(1), Value::Null, true).await;
-    let (status, session) = site.sign_in_with_github(7).await;
-    assert_eq!(status, 200, "{session}");
+    let offer = site.sign_in_with_github(7).await;
+    let (status, session) = site.register_by_oauth(&offer.1, Value::Null).await;
+    assert_eq!(status, 201, "{session}");
     site.settle(true, true).await;
     site.disable(&session["user"]["id"]).await;
     let offer = site.sign_in_with_github(7).await;
@@ -374,15 +385,53 @@ async fn an_account_without_a_password_comes_back() {
 }
 
 #[tokio::test]
+async fn who_comes_by_oauth_may_pass_where_no_code_is_needed() {
+    let site = Site::new().await;
+    site.settle(true, false).await;
+    // Nobody could have a code yet.
+    assert_eq!(site.sign_in_with_github(7).await.0, 200);
+
+    let group = site.group("Invited").await;
+    let access = json!({ "groupIds": [group], "rules": [] });
+    let code = site.code(json!(1), Value::Null, false).await;
+    let path = format!("/api/invitation-codes/{}", code["id"].as_str().unwrap());
+    site.admin("PATCH", &path, json!({ "access": access })).await;
+
+    let first = site.sign_in_with_github(8).await;
+    assert_refused(&first, 403, "invitation_code_optional");
+    let second = site.sign_in_with_github(9).await;
+    let users = site.admin("GET", "/api/users", Value::Null).await;
+    assert_eq!(users.as_array().unwrap().len(), 2);
+
+    // A wrong code does not count as none; after it they may still pass.
+    let wrong = site.register_by_oauth(&first.1, json!("NOPE-NOPE")).await;
+    assert_refused(&wrong, 400, "invitation_code_invalid");
+    assert_eq!(site.register_by_oauth(&first.1, Value::Null).await.0, 201);
+    assert_eq!(site.access_of("octo-2").await, (json!([]), json!([])));
+    assert_eq!(site.used(&code).await, (0, 0));
+
+    assert_eq!(site.register_by_oauth(&second.1, code["code"].clone()).await.0, 201);
+    assert_eq!(site.access_of("octo-3").await, (json!([group]), json!([])));
+    assert_eq!(site.used(&code).await, (1, 1));
+    // Known by now, and the only code is used up.
+    assert_eq!(site.sign_in_with_github(8).await.0, 200);
+    assert_eq!(site.sign_in_with_github(10).await.0, 200);
+
+    // Passing is over once codes are needed.
+    site.code(json!(1), Value::Null, false).await;
+    let late = site.sign_in_with_github(11).await;
+    site.settle(true, true).await;
+    let passed = site.register_by_oauth(&late.1, Value::Null).await;
+    assert_refused(&passed, 400, "invitation_code_required");
+}
+
+#[tokio::test]
 async fn who_comes_by_oauth_registers_by_the_same_rules() {
     let site = Site::new().await;
     let group = site
         .admin("POST", "/api/groups", json!({ "name": "Newcomers", "hue": 10 }))
         .await;
-    let register = async |refusal: &Value, code: Value| {
-        let body = json!({ "challengeToken": refusal["challengeToken"], "invitationCode": code });
-        site.visitor("/auth/register/oauth", body).await
-    };
+    let register = async |asked: &Value, code: Value| site.register_by_oauth(asked, code).await;
     let users = async || site.admin("GET", "/api/users", Value::Null).await;
     let code = site.code(json!(1), Value::Null, false).await;
 
@@ -390,6 +439,7 @@ async fn who_comes_by_oauth_registers_by_the_same_rules() {
     let offer = site.sign_in_with_github(7).await;
     assert_refused(&offer, 403, "invitation_code_required");
     assert_eq!(register(&offer.1, json!("")).await.0, 400);
+    assert_refused(&register(&offer.1, Value::Null).await, 400, "invitation_code_required");
     assert_refused(
         &register(&offer.1, json!("NOPE-NOPE")).await,
         400,
@@ -434,10 +484,11 @@ async fn who_comes_by_oauth_registers_by_the_same_rules() {
     assert_eq!(site.sign_in_with_github(7).await.0, 200);
 
     site.settle(true, false).await;
-    let (status, session) = site.sign_in_with_github(9).await;
+    let offer = site.sign_in_with_github(9).await;
+    let (status, session) = register(&offer.1, Value::Null).await;
     assert_eq!(
         (status, &session["user"]["username"]),
-        (200, &json!("octo-2")),
+        (201, &json!("octo-2")),
         "{session}"
     );
     assert_eq!(site.used(&another).await, (0, 0));
@@ -527,8 +578,7 @@ async fn an_account_starts_with_what_its_code_says() {
     // By password and by OAuth alike, and as often as it is used.
     let (_, session) = site.register("alice", &code).await;
     let offer = site.sign_in_with_github(7).await;
-    let body = json!({ "challengeToken": offer.1["challengeToken"], "invitationCode": code["code"] });
-    assert_eq!(site.visitor("/auth/register/oauth", body).await.0, 201);
+    assert_eq!(site.register_by_oauth(&offer.1, code["code"].clone()).await.0, 201);
     for name in ["alice", "octo"] {
         assert_eq!(
             site.access_of(name).await,
@@ -659,9 +709,11 @@ async fn a_code_can_be_for_re_enabling_only() {
     let refusal = "invitation_code_not_for_registration";
     assert_refused(&site.register("alice", &code).await, 400, refusal);
     let offer = site.sign_in_with_github(7).await;
-    let typed = json!({ "challengeToken": offer.1["challengeToken"], "invitationCode": code["code"] });
-    assert_refused(&site.visitor("/auth/register/oauth", typed).await, 400, refusal);
+    let typed = site.register_by_oauth(&offer.1, code["code"].clone()).await;
+    assert_refused(&typed, 400, refusal);
     site.settle(true, false).await;
+    // It is no reason to ask anyone for a code who needs none.
+    assert_eq!(site.sign_in_with_github(7).await.0, 200);
     assert_refused(&site.register("alice", &code).await, 400, refusal);
     assert_eq!(site.used(&code).await, (0, 0));
 

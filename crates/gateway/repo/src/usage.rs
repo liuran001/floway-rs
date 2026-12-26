@@ -203,6 +203,17 @@ impl Usage<'_> {
         Ok(records)
     }
 
+    /// How often each model of each upstream has been asked since the hour
+    /// `start`, by the ID of the upstream and that of the model.
+    pub fn requests_by_model(&self, start: &str) -> anyhow::Result<HashMap<(String, String), i64>> {
+        let mut stmt = self.0.conn.prepare_cached(
+            "SELECT upstream, model, SUM(requests) FROM usage_requests
+             WHERE hour >= ? AND upstream IS NOT NULL GROUP BY upstream, model",
+        )?;
+        let rows = stmt.query_map([start], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// The records of `[start, end)`, only those of `key_ids` when given.
     pub fn query(&self, key_ids: Option<&[String]>, start: &str, end: &str) -> anyhow::Result<Vec<UsageRecord>> {
         let mut binds: Vec<SqlValue> = Vec::with_capacity(3);

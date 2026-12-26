@@ -81,7 +81,16 @@ pub fn auth_register_body() -> Schema {
     ])
 }
 
-/// From someone who has signed in and was asked for an invitation code.
+/// From someone who has signed in by OAuth and has no account yet. Without a
+/// code where none is needed.
+pub fn auth_register_oauth_body() -> Schema {
+    object(vec![
+        ("challengeToken", string().min_length(1).max_length(512)),
+        ("invitationCode", typed_invitation_code().optional()),
+    ])
+}
+
+/// From someone who has signed in to a disabled account.
 pub fn auth_invited_body() -> Schema {
     object(vec![
         ("challengeToken", string().min_length(1).max_length(512)),
@@ -489,6 +498,10 @@ fn dial_timeout_seconds() -> Schema {
 
 fn proxy_name() -> Schema {
     string().min_length(1).max_length(200)
+}
+
+pub fn try_model_body() -> Schema {
+    object(vec![("model", string().min_length(1)), ("kind", model_kind())])
 }
 
 pub fn create_proxy_body() -> Schema {

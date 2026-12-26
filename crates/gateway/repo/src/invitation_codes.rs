@@ -264,6 +264,13 @@ impl InvitationCodes<'_> {
         Ok(self.0.run("DELETE FROM invitation_codes WHERE id = ?", [id])? > 0)
     }
 
+    /// Whether there is any code that someone could register with.
+    pub fn can_register(&self, now: &str) -> anyhow::Result<bool> {
+        let codes = self.list()?;
+        let mut codes = codes.iter();
+        Ok(codes.any(|code| code.allows_registration && !code.is_expired(now) && !code.is_used_up()))
+    }
+
     /// Whether there is any code that `user_id` could re-enable their account with.
     pub fn can_reactivate(&self, user_id: i64, now: &str) -> anyhow::Result<bool> {
         for code in self.list()? {

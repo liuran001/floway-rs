@@ -15,7 +15,7 @@ use axum::routing::{MethodRouter, any};
 use axum::{Extension, Router};
 use floway_gateway_catalog::ModelsRefresher;
 use floway_gateway_control_plane::{ControlPlane, Services, admin_only, agent_setup_scripts, control_plane_routes};
-use floway_gateway_data_plane::{CodexCatalogs, Environment, data_plane_routes};
+use floway_gateway_data_plane::{CodexCatalogs, Environment, data_plane_routes, try_model};
 use floway_gateway_dial::DialEnvironment;
 use floway_gateway_dump::{DumpBroker, DumpStore, Dumps};
 use floway_gateway_repo::Repo;
@@ -105,6 +105,13 @@ impl Gateway {
             models: ModelsRefresher {
                 registry: environment.upstreams.clone(),
                 dial: environment.dial.clone(),
+            },
+            try_model: {
+                let environment = environment.clone();
+                Box::new(move |user, kind, candidate| {
+                    let trial = try_model(environment.clone(), user, kind, candidate);
+                    Box::pin(async move { Ok(serde_json::to_value(trial.await?)?) })
+                })
             },
             vendor_control_planes,
             external: environment.external.clone(),

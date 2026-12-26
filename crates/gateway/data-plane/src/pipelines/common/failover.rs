@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use anyhow::anyhow;
 use bytes::Bytes;
-use floway_gateway_catalog::{GatewayModelCandidate, ModelQuery, enumerate_model_candidates};
+use floway_gateway_catalog::{GatewayModelCandidate, ModelCandidates, ModelQuery, enumerate_model_candidates};
 use floway_gateway_contracts::dump::DumpTargetApi;
 use floway_gateway_dump::record::HeaderLines;
 use floway_http::HttpHeaders;
@@ -43,7 +43,15 @@ pub async fn resolve_candidates(
         dump.requested_model(&model);
     }
     let caller = services.caller.clone();
+    let trial = services.trial.clone();
     let query = move |repo: floway_gateway_repo::Ctx<'_>| {
+        if let Some(candidate) = trial {
+            let found = ModelCandidates {
+                candidates: vec![candidate],
+                saw_model: true,
+            };
+            return Ok((found, model));
+        }
         let found = enumerate_model_candidates(
             repo,
             &ModelQuery {

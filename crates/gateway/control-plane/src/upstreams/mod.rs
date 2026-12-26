@@ -3,6 +3,7 @@
 mod actions;
 mod list_models;
 mod serialize;
+mod trial;
 
 use std::collections::{HashMap, HashSet};
 
@@ -39,6 +40,7 @@ pub use actions::action_routes;
 pub use list_models::list_models;
 use serialize::Shown;
 pub use serialize::{Vendors, is_known_egress, known_proxy_ids};
+pub use trial::{trial_models, try_model};
 
 impl ControlPlane {
     pub fn vendors(&self) -> Vendors<'_> {

@@ -5,7 +5,7 @@ use std::ops::Deref;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use anyhow::Result;
-use floway_gateway_catalog::UpstreamState;
+use floway_gateway_catalog::{GatewayModelCandidate, UpstreamState};
 use floway_gateway_dial::{DialEnvironment, RequestDial, UpstreamDialTarget};
 use floway_gateway_dump::{DumpAccumulator, Dumps};
 use floway_gateway_repo::Repo;
@@ -195,6 +195,9 @@ pub struct RequestServices {
     pub dump: Option<Arc<DumpAccumulator>>,
     pub upstream: UpstreamServices,
     pub web_search: Arc<WebSearchService>,
+    /// What a request that only tries a model out asks, whatever it names.
+    /// Nothing is recorded of such a request.
+    pub trial: Option<GatewayModelCandidate>,
     dial: Arc<RequestDial>,
     hasher: Arc<LazyHasher>,
     chat: Arc<OnceLock<ChatCodecs>>,
@@ -222,6 +225,27 @@ impl Services {
         dump: Option<Arc<DumpAccumulator>>,
         connection: Option<Connection>,
     ) -> Result<Self> {
+        Self::create(environment, caller, started_at, dump, connection, None)
+    }
+
+    /// Those of a request that tries `candidate` out.
+    pub fn for_trial(
+        environment: Arc<Environment>,
+        caller: ApiKeyCaller,
+        candidate: GatewayModelCandidate,
+    ) -> Result<Self> {
+        let started_at = environment.repo.now_ms();
+        Self::create(environment, caller, started_at, None, None, Some(candidate))
+    }
+
+    fn create(
+        environment: Arc<Environment>,
+        caller: ApiKeyCaller,
+        started_at: i64,
+        dump: Option<Arc<DumpAccumulator>>,
+        connection: Option<Connection>,
+        trial: Option<GatewayModelCandidate>,
+    ) -> Result<Self> {
         let (dial, web_search) = match &connection {
             Some(connection) => (connection.shared.dial.clone(), connection.shared.web_search.clone()),
             None => {
@@ -238,7 +262,7 @@ impl Services {
             openai_responses_hasher(&secret).expect("a server secret that was parsed")
         })));
         let capture = dump.as_ref().and_then(|dump| dump.http_capture());
-        let upstream = upstream_services(
+        let mut upstream = upstream_services(
             &environment,
             &caller,
             &dial,
@@ -247,6 +271,10 @@ impl Services {
             connection,
             TaskTracker::new(),
         );
+        if trial.is_some() {
+            // Its key is made up, and nobody goes on with the conversation.
+            upstream.responses_session = None;
+        }
         Ok(Self(Arc::new(RequestServices {
             environment,
             caller,
@@ -254,6 +282,7 @@ impl Services {
             dump,
             upstream,
             web_search,
+            trial,
             dial,
             hasher,
             chat: Arc::default(),
@@ -275,6 +304,7 @@ impl Services {
             dump: None,
             upstream: upstream_services(environment, caller, &self.dial, &self.hasher, capture, None, background),
             web_search: self.web_search.clone(),
+            trial: self.trial.clone(),
             dial: self.dial.clone(),
             hasher: self.hasher.clone(),
             chat: self.chat.clone(),

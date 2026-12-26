@@ -11,6 +11,7 @@ mod redaction;
 mod refresh;
 mod resolution;
 mod runtime_repo;
+mod trial;
 
 use floway_gateway_contracts::public_models::{PublicModel, PublicModelsResponse};
 use floway_gateway_repo::Ctx;
@@ -26,6 +27,7 @@ pub use refresh::{
 };
 pub use resolution::{GatewayModelCandidate, ModelCandidates, ModelQuery, enumerate_model_candidates};
 pub use runtime_repo::UpstreamState;
+pub use trial::TrialKind;
 
 /// `toPublicModel`.
 pub fn to_public_model(model: InternalModel) -> PublicModel {

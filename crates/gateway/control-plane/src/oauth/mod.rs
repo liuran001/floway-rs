@@ -36,7 +36,7 @@ use providers::{OAUTH_STATE_TTL_MS, OAuthProfile, OAuthProvider, site_origin, wi
 const USERNAME_LENGTH: usize = 64;
 
 /// The kind of challenge that stands for an identity without an account, whose
-/// owner needs an invitation code for one.
+/// owner is asked for an invitation code first.
 const REGISTRATION: &str = "oauth_registration";
 
 #[derive(Serialize, Deserialize)]
@@ -49,7 +49,7 @@ struct PendingAccount {
 #[serde(rename_all = "camelCase")]
 pub struct Register {
     challenge_token: String,
-    invitation_code: String,
+    invitation_code: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -71,7 +71,7 @@ fn callback_query() -> Schema {
 
 checked! {
     CallbackQuery: callback_query(),
-    Register: schemas::auth_invited_body(),
+    Register: schemas::auth_register_oauth_body(),
 }
 
 /// What is left of a name when only what a username may hold stays.
@@ -164,18 +164,25 @@ fn find_user(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile) -> Result<Op
     Ok(Some(user))
 }
 
-/// What someone hears who has no account yet and needs a code for one, with
-/// how to go on once they have typed it.
-fn code_required(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile) -> anyhow::Result<Fault> {
+/// What someone hears who has no account yet and needs a code for one, or may
+/// use one, with how to go on once they have typed it or passed.
+fn ask_for_code(repo: Ctx<'_>, provider: &str, profile: &OAuthProfile, is_needed: bool) -> anyhow::Result<Fault> {
     repo.auth_challenges().delete_expired(&repo.now_iso())?;
     let payload = serde_json::to_value(PendingAccount {
         provider: provider.to_owned(),
         profile: profile.clone(),
     })?;
     let challenge_token = keep_challenge(repo, REGISTRATION, None, &payload)?;
+    let (code, text) = match is_needed {
+        true => (CODE_REQUIRED, CODE_REQUIRED_TEXT),
+        false => (
+            "invitation_code_optional",
+            "Registration can be completed with or without an invitation code.",
+        ),
+    };
     Ok(Fault::Refused(
         StatusCode::FORBIDDEN,
-        json!({ "error": CODE_REQUIRED_TEXT, "code": CODE_REQUIRED, "challengeToken": challenge_token }),
+        json!({ "error": text, "code": code, "challengeToken": challenge_token }),
     ))
 }
 
@@ -302,8 +309,10 @@ pub async fn callback(
             Some(user) => user,
             None => {
                 policy.check()?;
-                if needs_code(repo)? {
-                    return Err(code_required(repo, id, &profile)?);
+                let is_needed = needs_code(repo)?;
+                // Nobody is asked for a code that nobody can have.
+                if is_needed || repo.invitation_codes().can_register(&repo.now_iso())? {
+                    return Err(ask_for_code(repo, id, &profile, is_needed)?);
                 }
                 create_user(repo, id, &profile, &admit(repo, None)?, &policy)?
             }
@@ -328,7 +337,7 @@ pub async fn register(State(control_plane): Service, Body(body): Body<Register>)
                 return Ok(complete_login_response(repo, &user, false)?);
             }
             policy.check()?;
-            let admission = admit(repo, Some(&body.invitation_code))?;
+            let admission = admit(repo, body.invitation_code.as_deref())?;
             let user = create_user(repo, &provider, &profile, &admission, &policy)?;
             Ok(complete_login_response(repo, &user, false)?)
         })

@@ -1,9 +1,9 @@
 diff --git a/web/app/src/api/invitation-codes.ts b/web/app/src/api/invitation-codes.ts
 new file mode 100644
-index 000000000..8b787456d
+index 0000000..cfef0c2
 --- /dev/null
 +++ b/web/app/src/api/invitation-codes.ts
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,147 @@
 +import type { LoginResponse, LoginStartResponse } from './auth';
 +import { abortOptions, authFetch, callApi, type ApiResult, type GlobalError } from './client';
 +import type { AccessRecord } from './types';
@@ -108,21 +108,24 @@ index 000000000..8b787456d
 +export interface InvitationRequest {
 +  kind: 'registration' | 'reactivation';
 +  challengeToken: string;
++  /** Whether they may go on without a code. */
++  optional: boolean;
 +}
 +
-+export const redeemInvitation = ({ kind, challengeToken }: InvitationRequest, invitationCode: string): Promise<ApiResult<LoginResponse | LoginStartResponse>> =>
++export const redeemInvitation = ({ kind, challengeToken }: InvitationRequest, invitationCode?: string): Promise<ApiResult<LoginResponse | LoginStartResponse>> =>
 +  request(kind === 'registration' ? '/auth/register/oauth' : '/auth/reactivate', 'POST', { challengeToken, invitationCode });
 +
 +const errorDetail = (error: GlobalError, name: string): unknown =>
 +  typeof error.raw === 'object' && error.raw !== null ? (error.raw as Record<string, unknown>)[name] : undefined;
 +
-+/** Whether a sign-in was refused for want of an invitation code, and how to go on with one. */
++/** Whether a sign-in stopped to ask for an invitation code, and how to go on from there. */
 +export const invitationRequest = (error: GlobalError): InvitationRequest | null => {
 +  const challengeToken = errorDetail(error, 'challengeToken');
 +  if (typeof challengeToken !== 'string') return null;
 +  switch (errorDetail(error, 'code')) {
-+  case 'invitation_code_required': return { kind: 'registration', challengeToken };
-+  case 'account_disabled': return { kind: 'reactivation', challengeToken };
++  case 'invitation_code_required': return { kind: 'registration', challengeToken, optional: false };
++  case 'invitation_code_optional': return { kind: 'registration', challengeToken, optional: true };
++  case 'account_disabled': return { kind: 'reactivation', challengeToken, optional: false };
 +  default: return null;
 +  }
 +};
@@ -148,8 +151,65 @@ index 000000000..8b787456d
 +  if (code === 'username_taken') return { field: 'username', message };
 +  return { field: code.startsWith('invitation_code_') ? 'invitationCode' : null, message };
 +};
+diff --git a/web/app/src/api/upstream-trials.ts b/web/app/src/api/upstream-trials.ts
+new file mode 100644
+index 0000000..0778911
+--- /dev/null
++++ b/web/app/src/api/upstream-trials.ts
+@@ -0,0 +1,51 @@
++import { abortOptions, authFetch, callApi, type ApiResult } from './client';
++import type { UpstreamKind, UpstreamModelConfig } from '@floway-dev/upstream-shared';
++
++/** What a model is asked for when it is tried. `image` makes a real image. */
++export type TrialKind = 'chat' | 'completion' | 'image' | 'embedding' | 'rerank' | 'transcription' | 'decision';
++
++export interface TrialModel {
++  id: string;
++  kind: UpstreamModelConfig['kind'];
++  displayName: string | null;
++  enabled: boolean;
++  /** `null` where the model cannot be tried. */
++  trial: TrialKind | null;
++}
++
++export interface TrialUpstream {
++  id: string;
++  name: string;
++  kind: UpstreamKind;
++  hue: number;
++  enabled: boolean;
++  models: TrialModel[];
++  /** The index of the model that stands for the whole upstream. */
++  representative: number | null;
++}
++
++export interface Trial {
++  ok: boolean;
++  /** What the upstream answered with, `null` when it did not. */
++  status: number | null;
++  /** Until the first output of a chat, until the whole answer of anything else. */
++  durationMs: number;
++  error: string | null;
++}
++
++// The routes of trials are this server's own, so the typed client does not
++// know them.
++const request = <T>(path: string, init: RequestInit): Promise<ApiResult<T>> =>
++  callApi(() => authFetch(path, init) as Promise<Response & { status: 200; json(): Promise<T> }>);
++
++/** The upstreams the user may edit and the models each of them has. */
++export const listTrialModels = (signal?: AbortSignal): Promise<ApiResult<TrialUpstream[]>> =>
++  request('/api/upstreams/trial-models', { ...abortOptions(signal).init });
++
++export const tryModel = (upstreamId: string, model: Pick<TrialModel, 'id' | 'kind'>, signal?: AbortSignal): Promise<ApiResult<Trial>> =>
++  request(`/api/upstreams/${encodeURIComponent(upstreamId)}/trial`, {
++    method: 'POST',
++    body: JSON.stringify({ model: model.id, kind: model.kind }),
++    headers: { 'content-type': 'application/json' },
++    ...abortOptions(signal).init,
++  });
 diff --git a/web/app/src/components/access-control/record-dialog.tsx b/web/app/src/components/access-control/record-dialog.tsx
-index d03e8df21..755451245 100644
+index d03e8df..7554512 100644
 --- a/web/app/src/components/access-control/record-dialog.tsx
 +++ b/web/app/src/components/access-control/record-dialog.tsx
 @@ -14,7 +14,7 @@ import { parsePrincipal, principalKey } from './principals';
@@ -243,7 +303,7 @@ index d03e8df21..755451245 100644
  
      <Field className="min-w-0" label={{ children: renderScopeHeader }} validationMessage={scopeError ?? undefined} validationState={scopeError ? 'error' : 'none'}>
 diff --git a/web/app/src/components/document-title-sync.tsx b/web/app/src/components/document-title-sync.tsx
-index c19afd321..c1e317a17 100644
+index c19afd3..c1e317a 100644
 --- a/web/app/src/components/document-title-sync.tsx
 +++ b/web/app/src/components/document-title-sync.tsx
 @@ -8,6 +8,7 @@ import { withoutUiTextEditorMarkers } from '@floway-dev/web-ui-text-editor';
@@ -256,7 +316,7 @@ index c19afd321..c1e317a17 100644
    if (/^\/dashboard\/providers\/upstreams\/new\/[^/]+$/.test(pathname)) {
 diff --git a/web/app/src/components/invitation-codes/access-fields.tsx b/web/app/src/components/invitation-codes/access-fields.tsx
 new file mode 100644
-index 000000000..38181082d
+index 0000000..3818108
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/access-fields.tsx
 @@ -0,0 +1,170 @@
@@ -432,7 +492,7 @@ index 000000000..38181082d
 +}
 diff --git a/web/app/src/components/invitation-codes/access-summary.tsx b/web/app/src/components/invitation-codes/access-summary.tsx
 new file mode 100644
-index 000000000..206ff9aec
+index 0000000..206ff9a
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/access-summary.tsx
 @@ -0,0 +1,22 @@
@@ -460,7 +520,7 @@ index 000000000..206ff9aec
 +}
 diff --git a/web/app/src/components/invitation-codes/dialog.tsx b/web/app/src/components/invitation-codes/dialog.tsx
 new file mode 100644
-index 000000000..10ddb78c9
+index 0000000..10ddb78
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/dialog.tsx
 @@ -0,0 +1,237 @@
@@ -703,7 +763,7 @@ index 000000000..10ddb78c9
 +}
 diff --git a/web/app/src/components/invitation-codes/open-access-dialog.tsx b/web/app/src/components/invitation-codes/open-access-dialog.tsx
 new file mode 100644
-index 000000000..13abede22
+index 0000000..13abede
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/open-access-dialog.tsx
 @@ -0,0 +1,57 @@
@@ -766,7 +826,7 @@ index 000000000..13abede22
 +}
 diff --git a/web/app/src/components/invitation-codes/table.tsx b/web/app/src/components/invitation-codes/table.tsx
 new file mode 100644
-index 000000000..67d475c2e
+index 0000000..67d475c
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/table.tsx
 @@ -0,0 +1,151 @@
@@ -923,7 +983,7 @@ index 000000000..67d475c2e
 +}
 diff --git a/web/app/src/components/invitation-codes/uses-dialog.tsx b/web/app/src/components/invitation-codes/uses-dialog.tsx
 new file mode 100644
-index 000000000..313d8b569
+index 0000000..313d8b5
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/uses-dialog.tsx
 @@ -0,0 +1,88 @@
@@ -1017,10 +1077,10 @@ index 000000000..313d8b569
 +}
 diff --git a/web/app/src/components/invitation-form.tsx b/web/app/src/components/invitation-form.tsx
 new file mode 100644
-index 000000000..b0708011d
+index 0000000..0962fc4
 --- /dev/null
 +++ b/web/app/src/components/invitation-form.tsx
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,101 @@
 +import { useState, type FormEvent } from 'react';
 +
 +import type { LoginResponse, LoginStartResponse } from '../api/auth';
@@ -1029,7 +1089,7 @@ index 000000000..b0708011d
 +import { CONTROL_ROW_CLASS, Input, OutcomeMessageBar } from '@floway-dev/web-ui';
 +import { Button, Field } from '@floway-dev/web-winui';
 +
-+/** For someone who has signed in but gets no further without an invitation code. */
++/** For someone who has signed in and is asked for an invitation code before going on. */
 +export function InvitationForm({ backLabel, onBack, onSignedIn, request }: {
 +  backLabel: string;
 +  onBack: () => void;
@@ -1042,16 +1102,16 @@ index 000000000..b0708011d
 +  const [error, setError] = useState<string | null>(null);
 +  const [submitting, setSubmitting] = useState(false);
 +
-+  const submit = async () => {
++  const goOn = async (invitationCode?: string) => {
 +    if (submitting) return;
 +    setError(null);
-+    if (code.trim() === '') {
++    if (invitationCode === '') {
 +      setCodeError('auth.invitation.required');
 +      return;
 +    }
 +    setCodeError(null);
 +    setSubmitting(true);
-+    const result = await redeemInvitation(request, code.trim());
++    const result = await redeemInvitation(request, invitationCode);
 +    setSubmitting(false);
 +    if (!result.error) {
 +      onSignedIn(result.data);
@@ -1066,14 +1126,16 @@ index 000000000..b0708011d
 +      className="mx-auto grid w-full max-w-full gap-5"
 +      onSubmit={(event: FormEvent<HTMLFormElement>) => {
 +        event.preventDefault();
-+        void submit();
++        void goOn(code.trim());
 +      }}
 +    >
 +      <p className="m-0 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
-+        {t(request.kind === 'registration' ? 'auth.invitation.registerHint' : 'auth.invitation.reactivateHint')}
++        {t(request.kind === 'reactivation'
++          ? 'auth.invitation.reactivateHint'
++          : request.optional ? 'auth.invitation.optionalHint' : 'auth.invitation.registerHint')}
 +      </p>
 +      <Field
-+        label={t('auth.invitation.code')}
++        label={t(request.optional ? 'auth.invitation.optionalCode' : 'auth.invitation.code')}
 +        validationMessage={codeError === null ? undefined : t(codeError)}
 +        validationState={codeError === null ? 'none' : 'error'}
 +      >
@@ -1096,8 +1158,19 @@ index 000000000..b0708011d
 +      >
 +        {t(request.kind === 'registration' ? 'auth.invitation.registerSubmit' : 'auth.invitation.reactivateSubmit')}
 +      </Button>
++      {request.optional && (
++        <Button
++          appearance="secondary"
++          className={`w-full ${CONTROL_ROW_CLASS}`}
++          disabledFocusable={submitting}
++          onClick={() => void goOn()}
++          type="button"
++        >
++          {t('auth.invitation.skip')}
++        </Button>
++      )}
 +      <Button
-+        appearance="secondary"
++        appearance={request.optional ? 'subtle' : 'secondary'}
 +        className={`w-full ${CONTROL_ROW_CLASS}`}
 +        disabled={submitting}
 +        onClick={onBack}
@@ -1110,7 +1183,7 @@ index 000000000..b0708011d
 +  );
 +}
 diff --git a/web/app/src/components/login-form.tsx b/web/app/src/components/login-form.tsx
-index 3100942c6..d0d8bfb02 100644
+index 3100942..d0d8bfb 100644
 --- a/web/app/src/components/login-form.tsx
 +++ b/web/app/src/components/login-form.tsx
 @@ -2,11 +2,13 @@ import { startAuthentication } from '@simplewebauthn/browser';
@@ -1237,7 +1310,7 @@ index 3100942c6..d0d8bfb02 100644
        {serverError && (
          <OutcomeMessageBar className="mt-[18px]" onDismiss={() => setServerError(null)}>
 diff --git a/web/app/src/components/overview/system-status-card.tsx b/web/app/src/components/overview/system-status-card.tsx
-index 64e643835..8de31fbbd 100644
+index 64e6438..8de31fb 100644
 --- a/web/app/src/components/overview/system-status-card.tsx
 +++ b/web/app/src/components/overview/system-status-card.tsx
 @@ -34,9 +34,7 @@ export function OverviewSystemStatusCard({ status }: { status: SystemStatus | nu
@@ -1253,7 +1326,7 @@ index 64e643835..8de31fbbd 100644
      ? t('overview.system.logsDisabled')
 diff --git a/web/app/src/components/register-form.tsx b/web/app/src/components/register-form.tsx
 new file mode 100644
-index 000000000..728e44a88
+index 0000000..728e44a
 --- /dev/null
 +++ b/web/app/src/components/register-form.tsx
 @@ -0,0 +1,141 @@
@@ -1399,7 +1472,7 @@ index 000000000..728e44a88
 +  );
 +}
 diff --git a/web/app/src/components/sidebar/page-labels.ts b/web/app/src/components/sidebar/page-labels.ts
-index 4c53dde82..44c806c85 100644
+index 4c53dde..44c806c 100644
 --- a/web/app/src/components/sidebar/page-labels.ts
 +++ b/web/app/src/components/sidebar/page-labels.ts
 @@ -11,6 +11,7 @@ export const pageLabelKeys: ReadonlyMap<string, string> = new Map([
@@ -1411,7 +1484,7 @@ index 4c53dde82..44c806c85 100644
    ['/dashboard/admin/plugins', 'plugins.title'],
    ['/dashboard/admin/backup-restore', 'backupRestore.title'],
 diff --git a/web/app/src/components/sidebar/pages.ts b/web/app/src/components/sidebar/pages.ts
-index 1c557a798..06f298c1c 100644
+index 1c557a7..06f298c 100644
 --- a/web/app/src/components/sidebar/pages.ts
 +++ b/web/app/src/components/sidebar/pages.ts
 @@ -1,5 +1,4 @@
@@ -1438,11 +1511,558 @@ index 1c557a798..06f298c1c 100644
        { to: '/dashboard/admin/backup-restore', labelKey: 'backupRestore.title', icon: Database20Color, adminOnly: true },
        { to: '/dashboard/admin/site-settings', labelKey: 'settings.site.title', icon: Settings20Color, adminOnly: true },
      ],
+diff --git a/web/app/src/components/upstream-editor/workspace.tsx b/web/app/src/components/upstream-editor/workspace.tsx
+index b90e5b7..ea14116 100644
+--- a/web/app/src/components/upstream-editor/workspace.tsx
++++ b/web/app/src/components/upstream-editor/workspace.tsx
+@@ -6,6 +6,8 @@ import {
+   CodeRegular,
+   DeleteRegular,
+   EditRegular,
++  HeartPulseRegular,
++  PlayRegular,
+   WarningRegular,
+ } from '@fluentui/react-icons';
+ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+@@ -16,6 +18,8 @@ import { useSearchParams } from 'react-router';
+ import type { UpstreamRecord } from '../../api/types';
+ import { useTranslation } from '../../i18n/translation';
+ import { useRequiredUpstreamWebRegistration } from '../../upstreams';
++import { UpstreamTrialDialog } from '../upstream-trials/dialog';
++import type { TrialScope } from '../upstream-trials/targets';
+ import { MODEL_ERROR_EDITOR_LENGTH, modelErrorExcerpt } from '../upstreams/model-error';
+ import type { ModelListingFailure, ModelRow, UpstreamEditLevel, UpstreamEditorValues } from './data';
+ import { canFetchModelCatalog, hasLocalManualCatalog, isPluginConfigReadOnly, manualModelsSupported, modelsEditable, publicModelId } from './data';
+@@ -332,6 +336,7 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
+   const disabled = useWatch({ control, name: 'disabledPublicModelIds' });
+   const upstreamOptions = useWatch({ control, name: 'optionOverrides' });
+   const deleteDialog = useDialogInvocation<ModelRow>();
++  const trialDialog = useDialogInvocation<TrialScope>();
+   const [pendingManualUpstreamModelId, setPendingManualUpstreamModelId] = useState<string | null>(null);
+   const [pendingManualConfig, setPendingManualConfig] = useState<UpstreamModelConfig | null>(null);
+   const [search, setSearch] = useState('');
+@@ -425,6 +430,10 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
+   const enabledSwitch = (row: ModelRow, id: string) => <Switch aria-label={t('models.editor.enabledFor', { name: row.config.display_name ?? id })} checked={!disabled.includes(id)} readOnly={!editableModels} onChange={(_, data) => setEnabled(id, data.checked)} />;
+   const deleteButton = (row: ModelRow, id: string) => editableModels && !readOnly && row.manualIndex !== null && <TooltipIconButton danger icon={<DeleteRegular />} label={t('models.editor.deleteNamed', { name: row.config.display_name ?? id })} onClick={() => deleteDialog.open(row)} />;
+ 
++  // An upstream that has not been created yet has nothing on the server to try.
++  const canTest = record.id !== '' && editableModels && record.pluginUnavailable !== true;
++  const testButton = (row: ModelRow, id: string) => canTest && <TooltipIconButton icon={<PlayRegular />} label={t('upstreams.trial.testNamed', { name: row.config.display_name ?? id })} onClick={() => trialDialog.open({ upstreamId: record.id, model: { id, kind: row.config.kind } })} />;
++
+   const deleteTarget = deleteDialog.invocation?.value;
+   const manualDeleteTarget = deleteTarget?.manualIndex == null
+     ? null
+@@ -520,7 +529,10 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
+         </ScrollArea>}
+       </div>
+     </OutcomeMessageBar>}
+-    <Input value={search} onChange={(_, data) => setSearch(data.value)} placeholder={t('models.editor.search')} />
++    <div className="flex min-w-0 items-center gap-2">
++      <Input className="min-w-0 flex-1" value={search} onChange={(_, data) => setSearch(data.value)} placeholder={t('models.editor.search')} />
++      {canTest && <Button className="flex-none whitespace-nowrap" icon={<HeartPulseRegular />} onClick={() => trialDialog.open({ upstreamId: record.id })}>{t('upstreams.trial.testModels')}</Button>}
++    </div>
+     <ResourceListPanel rowHeight="56px">
+       {listLayout ? filtered.length === 0
+         ? <EmptyStateLine>{t('models.editor.noMatches')}</EmptyStateLine>
+@@ -544,7 +556,7 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
+                       <Text size={200}>{sourceLabel(row)}</Text>
+                     </div>
+                   </div>
+-                  <span className="flex flex-none items-center gap-1" {...stopRowSelection}>{deleteButton(row, id)}</span>
++                  <span className="flex flex-none items-center gap-1" {...stopRowSelection}>{testButton(row, id)}{deleteButton(row, id)}</span>
+                   <ChevronRightRegular aria-hidden="true" className="flex-none text-fui-fg3" fontSize={16} />
+                 </div>
+               </ListItem>;
+@@ -567,13 +579,19 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
+                   <TableCentredCell>{t(`models.editor.kindValue.${row.config.kind}`)}</TableCentredCell>
+                   <TableCell className="overflow-hidden"><span className="flex items-center gap-1 min-w-0 max-w-full"><TruncationTooltip content={id} relationship="label">{measureRef => <code className="winui-focus-rect block min-w-0 max-w-[calc(100%-36px)] truncate leading-[var(--lineHeightBase300)]" ref={measureRef} tabIndex={0}>{id}</code>}</TruncationTooltip><TooltipIconButton className="flex-none" icon={copyOutcomeIcon(outcomeFor(id))} label={copyLabel(outcomeFor(id), t('models.editor.copy'))} onClick={() => copy(id, id)} /></span></TableCell>
+                   <TableCentredCell>{sourceLabel(row)}</TableCentredCell>
+-                  <TableCell><TableActions><TooltipIconButton icon={<EditRegular />} label={t('models.editor.editNamed', { name: row.config.display_name ?? id })} onClick={() => openRow(row)} />{deleteButton(row, id)}</TableActions></TableCell>
++                  <TableCell><TableActions>{testButton(row, id)}<TooltipIconButton icon={<EditRegular />} label={t('models.editor.editNamed', { name: row.config.display_name ?? id })} onClick={() => openRow(row)} />{deleteButton(row, id)}</TableActions></TableCell>
+                 </TableRow>;
+               })}</TableBody>
+             </Table>
+           </ScrollArea>}
+     </ResourceListPanel>
+-  </div>{deleteConfirmation}</>;
++  </div>{deleteConfirmation}{trialDialog.invocation && <UpstreamTrialDialog
++    key={trialDialog.invocation.key}
++    onOpenChange={open => { if (!open) trialDialog.close(); }}
++    open={trialDialog.isOpen}
++    savedOnly
++    scope={trialDialog.invocation.value}
++  />}</>;
+ }
+ 
+ function ModelsCacheStatus({ cache }: { cache: UpstreamRecord['modelsCache'] }) {
+diff --git a/web/app/src/components/upstream-trials/dialog.tsx b/web/app/src/components/upstream-trials/dialog.tsx
+new file mode 100644
+index 0000000..114c5f3
+--- /dev/null
++++ b/web/app/src/components/upstream-trials/dialog.tsx
+@@ -0,0 +1,294 @@
++import { ChevronDownRegular, ChevronUpRegular, PlayRegular, StopRegular } from '@fluentui/react-icons';
++import { memo, useEffect, useMemo, useState } from 'react';
++
++import { listTrialModels, type TrialUpstream } from '../../api/upstream-trials';
++import { useTranslation } from '../../i18n/translation';
++import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
++import { isPending, useTrialStore, type TrialTarget } from './store';
++import { canTry, cheapKeys, matchesSearch, representative, tally, trialGroups, type TrialGroup, type TrialScope } from './targets';
++import { useLocale } from '@floway-dev/web-i18n';
++import { dateTime, formatDuration } from '@floway-dev/web-lib';
++import {
++  Checkbox,
++  DialogShell,
++  EmptyStateLine,
++  Input,
++  OutcomeMessageBar,
++  StatusBadge,
++  TooltipIconButton,
++  useDangerTextClass,
++} from '@floway-dev/web-ui';
++import { Button, DialogActions, DialogTitle, Spinner, Text, Tooltip } from '@floway-dev/web-winui';
++
++function TrialStatus({ trialKey }: { trialKey: string }) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const state = useTrialStore(store => store.states[trialKey]);
++  if (state === undefined) return null;
++  if (state.phase === 'queued') return <Text className="text-fui-fg3" size={200}>{t('upstreams.trial.queued')}</Text>;
++  if (state.phase === 'running') return <Spinner label={t('upstreams.trial.running')} size="extra-tiny" />;
++  const { durationMs, ok } = state.trial;
++  return <Tooltip content={t('upstreams.trial.testedAt', { time: dateTime(state.at, locale) })} relationship="description">
++    <span className="inline-flex items-center gap-2">
++      <Text className="tabular-nums text-fui-fg2" size={200}>{formatDuration(durationMs, locale)}</Text>
++      <StatusBadge tone={ok ? 'success' : 'danger'}>{t(ok ? 'upstreams.trial.ok' : 'upstreams.trial.failed')}</StatusBadge>
++    </span>
++  </Tooltip>;
++}
++
++const TrialRow = memo(function TrialRow({ onSelect, selected, target }: {
++  /** Leaves out the checkbox where there is nothing to choose from. */
++  onSelect: ((key: string, selected: boolean) => void) | null;
++  selected: boolean;
++  target: TrialTarget;
++}) {
++  const { t } = useTranslation();
++  const dangerText = useDangerTextClass();
++  const state = useTrialStore(store => store.states[target.key]);
++  const run = useTrialStore(store => store.run);
++  const { displayName, enabled, id, kind, trial } = target.model;
++  const name = displayName ?? id;
++  const failure = state?.phase === 'done' && !state.trial.ok ? state.trial : null;
++  const about = [
++    displayName !== null && displayName !== id ? id : null,
++    kind === 'generation' ? null : t(`models.editor.kindValue.${kind}`),
++    trial === null ? t('upstreams.trial.untestable') : trial === 'image' ? t('upstreams.trial.makesImage') : null,
++    enabled ? null : t('upstreams.trial.disabled'),
++  ].filter(part => part !== null).join(' · ');
++  return <div className="flex min-h-11 items-center gap-2 border-0 border-t border-solid border-fui-divider py-1.5 [contain-intrinsic-height:auto_44px] [content-visibility:auto]" role="listitem">
++    {onSelect !== null && <Checkbox
++      aria-label={t('upstreams.trial.select', { name })}
++      checked={selected}
++      className="flex-none"
++      disabled={trial === null}
++      onChange={(_, data) => onSelect(target.key, data.checked === true)}
++    />}
++    <div className="grid min-w-0 flex-1 gap-0.5">
++      <Text block size={300}>{name}</Text>
++      {about !== '' && <Text block className="text-fui-fg3" size={200}>{about}</Text>}
++      {failure !== null && <Text block className={`${dangerText} whitespace-pre-wrap`} size={200}>
++        {[failure.status === null ? null : `HTTP ${failure.status}`, failure.error].filter(part => part !== null).join(' · ')}
++      </Text>}
++    </div>
++    <span className="flex-none"><TrialStatus trialKey={target.key} /></span>
++    <TooltipIconButton
++      className="flex-none"
++      disabled={trial === null}
++      disabledFocusable={isPending(state)}
++      icon={<PlayRegular />}
++      label={t('upstreams.trial.testNamed', { name })}
++      onClick={() => run([target])}
++    />
++  </div>;
++});
++
++function TrialGroupSection({ expanded, filtered, group, onExpand, onSelect, selected, single }: {
++  expanded: boolean;
++  /** Whether `group` holds only what the operator searched for. */
++  filtered: boolean;
++  group: TrialGroup;
++  onExpand: (upstreamId: string, expanded: boolean) => void;
++  onSelect: (keys: readonly string[], selected: boolean) => void;
++  selected: ReadonlySet<string>;
++  single: boolean;
++}) {
++  const { t } = useTranslation();
++  const states = useTrialStore(store => store.states);
++  const { targets, upstream } = group;
++  const selectOne = useMemo(() => (key: string, isSelected: boolean) => onSelect([key], isSelected), [onSelect]);
++  // What was chosen or tried stays in view, so a batch over many upstreams
++  // reads without opening each of them.
++  const isOpen = single || filtered || expanded;
++  const visible = isOpen ? targets : targets.filter(({ key }) => selected.has(key) || states[key] !== undefined);
++  const rows = visible.map(target => <TrialRow key={target.key} onSelect={selectOne} selected={selected.has(target.key)} target={target} />);
++  if (single) return <div aria-label={upstream.name} className="grid min-w-0" role="list">{rows}</div>;
++
++  const choosable = cheapKeys(targets);
++  const chosen = targets.filter(({ key }) => selected.has(key)).length;
++  return <section aria-label={upstream.name} className="grid min-w-0">
++    <div className="flex min-h-11 min-w-0 items-center gap-2 border-0 border-t border-solid border-fui-divider py-1.5">
++      <Checkbox
++        aria-label={t('upstreams.trial.selectUpstream', { name: upstream.name })}
++        checked={chosen === 0 ? false : choosable.length > 0 && choosable.every(key => selected.has(key)) ? true : 'mixed'}
++        className="flex-none"
++        disabled={choosable.length === 0 && chosen === 0}
++        onChange={() => onSelect(chosen === 0 ? choosable : targets.map(({ key }) => key), chosen === 0)}
++      />
++      <span className="flex min-w-0 flex-1 items-center gap-2">
++        <span className="inline-flex min-w-0"><UpstreamBadge label={upstream.name} upstream={upstream} /></span>
++        {!upstream.enabled && <span className="flex-none"><StatusBadge tone="neutral">{t('upstreams.trial.disabled')}</StatusBadge></span>}
++      </span>
++      {filtered || targets.length === 0
++        ? <Text className="flex-none text-fui-fg3" size={200}>{t('upstreams.models.count', { count: targets.length })}</Text>
++        : <Button
++            appearance="subtle"
++            aria-expanded={expanded}
++            className="flex-none"
++            icon={expanded ? <ChevronUpRegular /> : <ChevronDownRegular />}
++            iconPosition="after"
++            onClick={() => onExpand(upstream.id, !expanded)}
++            size="small"
++          >
++            {t('upstreams.models.count', { count: targets.length })}
++          </Button>}
++    </div>
++    {rows.length > 0 && <div className="grid min-w-0 ps-6 max-[520px]:ps-3" role="list">{rows}</div>}
++  </section>;
++}
++
++/**
++ * Finds out whether upstreams answer. A scope of one upstream or one model is
++ * tried as the dialog opens; everything else waits for the operator's choice.
++ */
++export function UpstreamTrialDialog({ onOpenChange, open, savedOnly = false, scope }: {
++  onOpenChange: (open: boolean) => void;
++  open: boolean;
++  /** Says that what is being edited has to be saved before it is tried. */
++  savedOnly?: boolean | undefined;
++  scope: TrialScope;
++}) {
++  const { t } = useTranslation();
++  const { clear, run, states, stop } = useTrialStore();
++  const [upstreams, setUpstreams] = useState<TrialUpstream[] | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
++  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
++  const [search, setSearch] = useState('');
++  const [failedOnly, setFailedOnly] = useState(false);
++  // The dialog is mounted per invocation, so its scope does not change.
++  const [opened] = useState(scope);
++
++  // Until the dialog closes rather than until it is gone, which may be much
++  // later: nobody is there any more to stop what is still waiting.
++  useEffect(() => {
++    if (!open) return;
++    clear();
++    const controller = new AbortController();
++    void listTrialModels(controller.signal).then(result => {
++      if (controller.signal.aborted) return;
++      if (result.error) { setError(result.error.message); return; }
++      setUpstreams(result.data);
++      const groups = trialGroups(result.data, opened);
++      const first = opened.model === undefined
++        ? groups
++            .filter(({ upstream }) => upstream.enabled || opened.upstreamId !== undefined)
++            .flatMap(group => representative(group) ?? [])
++        : groups.flatMap(({ targets }) => targets.filter(canTry));
++      setSelected(new Set(first.map(({ key }) => key)));
++      if (opened.upstreamId !== undefined) run(first);
++    });
++    return () => { controller.abort(); stop(); };
++  }, [clear, open, opened, run, stop]);
++
++  const groups = useMemo(() => trialGroups(upstreams ?? [], opened), [opened, upstreams]);
++  const all = useMemo(() => groups.flatMap(({ targets }) => targets), [groups]);
++  const select = useMemo(() => (keys: readonly string[], isSelected: boolean) => setSelected(current => {
++    const next = new Set(current);
++    for (const key of keys) if (isSelected) next.add(key); else next.delete(key);
++    return next;
++  }), []);
++  const expand = useMemo(() => (upstreamId: string, isExpanded: boolean) => setExpanded(current => {
++    const next = new Set(current);
++    if (isExpanded) next.add(upstreamId); else next.delete(upstreamId);
++    return next;
++  }), []);
++
++  const count = tally(all, states);
++  const hasFailed = (target: TrialTarget) => {
++    const state = states[target.key];
++    return state?.phase === 'done' && !state.trial.ok;
++  };
++  // A filter that nothing is left for would hide the list behind a control
++  // that is no longer there.
++  const onlyFailed = failedOnly && count.failed > 0;
++  const filtered = search.trim() !== '' || onlyFailed;
++  const visible = !filtered ? groups : groups
++    .map(group => ({
++      ...group,
++      targets: group.targets.filter(target =>
++        (matchesSearch(target, search) || group.upstream.name.toLowerCase().includes(search.trim().toLowerCase()))
++        && (!onlyFailed || hasFailed(target))),
++    }))
++    .filter(({ targets }) => targets.length > 0);
++  const chosen = all.filter(({ key }) => selected.has(key));
++  const single = opened.upstreamId !== undefined;
++  const oneModel = opened.model !== undefined;
++  const name = groups[0]?.upstream.name ?? '';
++  const title = oneModel
++    ? t('upstreams.trial.titleModel', { name: opened.model!.id })
++    : single ? t('upstreams.trial.titleUpstream', { name }) : t('upstreams.trial.title');
++
++  return <DialogShell
++    actions={<DialogActions>
++      <Button onClick={() => onOpenChange(false)}>{t('upstreams.trial.close')}</Button>
++      {count.pending > 0
++        ? <Button icon={<StopRegular />} onClick={stop}>{t('upstreams.trial.stop')}</Button>
++        : <Button
++            appearance="primary"
++            disabled={chosen.length === 0}
++            icon={<PlayRegular />}
++            onClick={() => run(chosen)}
++          >
++            {oneModel ? t('upstreams.trial.again') : t('upstreams.trial.testSelected', { count: chosen.length })}
++          </Button>}
++    </DialogActions>}
++    onOpenChange={(_, data) => { if (!data.open) onOpenChange(false); }}
++    open={open}
++    title={<DialogTitle>{title}</DialogTitle>}
++    width="editor"
++  >
++    <div className="grid gap-1">
++      <Text block className="text-fui-fg2" size={200}>{t('upstreams.trial.hint')}</Text>
++      {savedOnly && <Text block className="text-fui-fg2" size={200}>{t('upstreams.trial.savedOnly')}</Text>}
++    </div>
++    {error !== null && <OutcomeMessageBar>{error}</OutcomeMessageBar>}
++    {upstreams === null && error === null && <Spinner className="justify-self-center" label={t('common.loading')} />}
++    {upstreams !== null && all.length === 0 && <EmptyStateLine>
++      {t(oneModel ? 'upstreams.trial.unknownModel' : 'upstreams.trial.empty')}
++    </EmptyStateLine>}
++    {all.length > 0 && !oneModel && <div className="grid gap-2">
++      <Input
++        aria-label={t('upstreams.trial.search')}
++        onChange={(_, data) => setSearch(data.value)}
++        placeholder={t('upstreams.trial.search')}
++        value={search}
++      />
++      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
++        <Button onClick={() => setSelected(new Set(visible.flatMap(({ targets }) => cheapKeys(targets))))} size="small">{t('upstreams.trial.pickAll')}</Button>
++        {!single && <Button
++          onClick={() => setSelected(new Set(visible.flatMap(group => representative(group)?.key ?? [])))}
++          size="small"
++        >
++          {t('upstreams.trial.pickOneEach')}
++        </Button>}
++        <Button disabled={selected.size === 0} onClick={() => setSelected(new Set())} size="small">{t('upstreams.trial.pickNone')}</Button>
++        <span aria-live="polite" className="ms-auto flex flex-wrap items-center gap-x-3 text-fui-base200 text-fui-fg2">
++          {count.pending > 0 && <span className="tabular-nums">{t('upstreams.trial.pending', { count: count.pending })}</span>}
++          {count.ok > 0 && <span className="tabular-nums">{t('upstreams.trial.okCount', { count: count.ok })}</span>}
++          {count.failed > 0 && <Checkbox
++            checked={onlyFailed}
++            label={t('upstreams.trial.onlyFailed', { count: count.failed })}
++            onChange={(_, data) => setFailedOnly(data.checked === true)}
++          />}
++        </span>
++      </div>
++    </div>}
++    {all.length > 0 && visible.length === 0 && <EmptyStateLine>{t('models.editor.noMatches')}</EmptyStateLine>}
++    {oneModel
++      ? all.length > 0 && <div className="grid min-w-0" role="list">
++        {all.map(target => <TrialRow key={target.key} onSelect={null} selected target={target} />)}
++      </div>
++      : visible.length > 0 && <div className="grid min-w-0">
++        {visible.map(group => <TrialGroupSection
++          expanded={expanded.has(group.upstream.id)}
++          filtered={filtered}
++          group={group}
++          key={group.upstream.id}
++          onExpand={expand}
++          onSelect={select}
++          selected={selected}
++          single={single}
++        />)}
++      </div>}
++  </DialogShell>;
++}
+diff --git a/web/app/src/components/upstream-trials/store.ts b/web/app/src/components/upstream-trials/store.ts
+new file mode 100644
+index 0000000..70e8088
+--- /dev/null
++++ b/web/app/src/components/upstream-trials/store.ts
+@@ -0,0 +1,99 @@
++import { create } from 'zustand';
++
++import { tryModel, type Trial, type TrialModel } from '../../api/upstream-trials';
++
++export interface TrialTarget {
++  key: string;
++  upstreamId: string;
++  model: TrialModel;
++}
++
++export type TrialState =
++  | { phase: 'queued' }
++  | { phase: 'running' }
++  | { phase: 'done'; trial: Trial; at: number };
++
++const MAX_RUNNING = 6;
++// Many upstreams limit how much one account may ask at once, and a refusal for
++// that would read as a model that does not work.
++const MAX_RUNNING_PER_UPSTREAM = 2;
++
++interface TrialStore {
++  states: Readonly<Record<string, TrialState>>;
++  run: (targets: readonly TrialTarget[]) => void;
++  /** Gives up on what has no result yet. */
++  stop: () => void;
++  /** Also forgets the results. */
++  clear: () => void;
++}
++
++export const trialKey = (upstreamId: string, model: Pick<TrialModel, 'id' | 'kind'>): string =>
++  JSON.stringify([upstreamId, model.kind, model.id]);
++
++export const isPending = (state: TrialState | undefined): boolean => state?.phase === 'queued' || state?.phase === 'running';
++
++export const useTrialStore = create<TrialStore>((set, get) => {
++  let queue: TrialTarget[] = [];
++  let running: TrialTarget[] = [];
++  let batch = new AbortController();
++
++  const settle = (target: TrialTarget, state: TrialState) =>
++    set(({ states }) => ({ states: { ...states, [target.key]: state } }));
++
++  const start = async (target: TrialTarget) => {
++    const { signal } = batch;
++    running.push(target);
++    settle(target, { phase: 'running' });
++    const startedAt = performance.now();
++    const result = await tryModel(target.upstreamId, target.model, signal);
++    if (signal.aborted) return;
++    running = running.filter(other => other !== target);
++    settle(target, {
++      phase: 'done',
++      at: Date.now(),
++      trial: result.error
++        ? { ok: false, status: null, durationMs: Math.round(performance.now() - startedAt), error: result.error.message }
++        : result.data,
++    });
++    fill();
++  };
++
++  const fill = () => {
++    while (running.length < MAX_RUNNING) {
++      const next = queue.find(({ upstreamId }) =>
++        running.filter(other => other.upstreamId === upstreamId).length < MAX_RUNNING_PER_UPSTREAM);
++      if (next === undefined) return;
++      queue = queue.filter(other => other !== next);
++      void start(next);
++    }
++  };
++
++  const abandon = () => {
++    batch.abort();
++    batch = new AbortController();
++    queue = [];
++    running = [];
++  };
++
++  return {
++    states: {},
++    run: targets => {
++      const fresh = targets.filter(({ key }) => !isPending(get().states[key]));
++      set(({ states }) => ({
++        states: { ...states, ...Object.fromEntries(fresh.map(({ key }) => [key, { phase: 'queued' } as const])) },
++      }));
++      queue.push(...fresh);
++      fill();
++    },
++    stop: () => {
++      abandon();
++      set(({ states }) => ({
++        states: Object.fromEntries(Object.entries(states).filter(([, state]) => !isPending(state))),
++      }));
++    },
++    clear: () => {
++      abandon();
++      set({ states: {} });
++    },
++  };
++});
+diff --git a/web/app/src/components/upstream-trials/targets.ts b/web/app/src/components/upstream-trials/targets.ts
+new file mode 100644
+index 0000000..7440bb3
+--- /dev/null
++++ b/web/app/src/components/upstream-trials/targets.ts
+@@ -0,0 +1,52 @@
++import type { TrialModel, TrialUpstream } from '../../api/upstream-trials';
++import { trialKey, type TrialState, type TrialTarget } from './store';
++
++/** What is tried: every upstream, one of them, or one model of it. */
++export interface TrialScope {
++  upstreamId?: string;
++  model?: Pick<TrialModel, 'id' | 'kind'>;
++}
++
++export interface TrialGroup {
++  upstream: TrialUpstream;
++  targets: TrialTarget[];
++}
++
++export const trialGroups = (upstreams: readonly TrialUpstream[], { model, upstreamId }: TrialScope): TrialGroup[] =>
++  upstreams
++    .filter(upstream => upstreamId === undefined || upstream.id === upstreamId)
++    .map(upstream => ({
++      upstream,
++      targets: upstream.models
++        .filter(({ id, kind }) => model === undefined || (id === model.id && kind === model.kind))
++        .map(entry => ({ key: trialKey(upstream.id, entry), upstreamId: upstream.id, model: entry })),
++    }));
++
++export const canTry = ({ model }: TrialTarget): boolean => model.trial !== null;
++
++/** Whether choosing everything includes it. An image costs too much for that. */
++const isCheap = ({ model }: TrialTarget): boolean => model.trial !== null && model.trial !== 'image';
++
++export const cheapKeys = (targets: readonly TrialTarget[]): string[] => targets.filter(isCheap).map(({ key }) => key);
++
++/** The model that stands for the whole upstream, or for what a search left of it. */
++export const representative = ({ targets, upstream }: TrialGroup): TrialTarget | undefined => {
++  const chosen = upstream.representative === null ? undefined : upstream.models[upstream.representative];
++  return targets.find(({ model }) => model === chosen)
++    ?? targets.find(target => isCheap(target) && target.model.enabled);
++};
++
++export const matchesSearch = ({ model }: TrialTarget, search: string): boolean =>
++  `${model.displayName ?? ''} ${model.id}`.toLowerCase().includes(search.trim().toLowerCase());
++
++export const tally = (targets: readonly TrialTarget[], states: Readonly<Record<string, TrialState>>) => {
++  const count = { ok: 0, failed: 0, pending: 0 };
++  for (const { key } of targets) {
++    const state = states[key];
++    if (state === undefined) continue;
++    if (state.phase !== 'done') count.pending++;
++    else if (state.trial.ok) count.ok++;
++    else count.failed++;
++  }
++  return count;
++};
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index 7c628bec7..7b4ab2287 100644
+index 7c628be..a5b4098 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
-@@ -51,6 +51,36 @@ const en = {
+@@ -51,6 +51,38 @@ const en = {
      upstreamWeb: upstreamWebEn,
      upstreamVendors: upstreamVendorsEn,
      auth: {
@@ -1463,7 +2083,9 @@ index 7c628bec7..7b4ab2287 100644
 +        optionalCode: 'Invitation code (optional)',
 +        required: 'Enter an invitation code.',
 +        registerHint: 'This site needs an invitation code to register. No account is created without one.',
++        optionalHint: 'You have no account yet. If you have an invitation code, enter it to give the new account what the code grants; otherwise you can skip this.',
 +        registerSubmit: 'Register and sign in',
++        skip: 'Skip and register',
 +        reactivateHint: 'This account has been disabled. Enter an invitation code to re-enable it.',
 +        reactivateSubmit: 'Re-enable and sign in',
 +        errors: {
@@ -1479,7 +2101,48 @@ index 7c628bec7..7b4ab2287 100644
        adminKeyHint: 'Sign in as the default administrator with a blank username and <adminKey>ADMIN_KEY</adminKey> as the password.',
        login: {
          title: 'Sign in',
-@@ -1852,6 +1882,143 @@ const en = {
+@@ -83,6 +115,40 @@ const en = {
+     },
+     upstreams: {
+       title: 'Upstreams',
++      trial: {
++        action: 'Test upstreams',
++        actionNamed: 'Test whether upstream {{name}} works',
++        title: 'Test upstreams',
++        titleUpstream: 'Test upstream {{name}}',
++        titleModel: 'Test model {{name}}',
++        hint: 'Sends the upstream one very short real request to see whether it answers. The upstream may charge a little for it; tests are left out of usage and request logs.',
++        savedOnly: 'Tests use the saved configuration, not changes that are still unsaved.',
++        empty: 'There are no models to test.',
++        unknownModel: 'The server does not have this model yet. Save the upstream first, then test it.',
++        search: 'Search upstreams or models',
++        pickAll: 'Select all',
++        pickOneEach: 'One per upstream',
++        pickNone: 'Clear selection',
++        select: 'Select model {{name}}',
++        selectUpstream: 'Select all models of upstream {{name}}',
++        testSelected: 'Test selected ({{count, number}})',
++        testNamed: 'Test model {{name}}',
++        testModels: 'Test models',
++        again: 'Test again',
++        stop: 'Stop',
++        close: 'Close',
++        queued: 'Waiting',
++        running: 'Testing',
++        ok: 'Works',
++        failed: 'Failed',
++        testedAt: 'Tested {{time}}',
++        disabled: 'Disabled',
++        untestable: 'Cannot be tested yet',
++        makesImage: 'Makes a real image; "Select all" leaves it out',
++        pending: '{{count, number}} left',
++        okCount: '{{count, number}} working',
++        onlyFailed: 'Failed only ({{count, number}})',
++      },
+       breadcrumbLabel: 'Upstreams navigation',
+       empty: 'No upstreams configured. Add an upstream to serve models.',
+       actions: {
+@@ -1852,6 +1918,143 @@ const en = {
            },
          },
        },
@@ -1623,7 +2286,7 @@ index 7c628bec7..7b4ab2287 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -1971,6 +2138,7 @@ const en = {
+@@ -1971,6 +2174,7 @@ const en = {
          emptyRecord: 'Set at least one permission explicitly (including Off).',
          invalidJson: 'Enter valid JSON for the scope.',
          invalidScope: 'Enter a valid scope object.',
@@ -1631,7 +2294,7 @@ index 7c628bec7..7b4ab2287 100644
          invalidModelRegex: 'Invalid model regular expression: {{error}}',
        },
        delete: {
-@@ -2159,12 +2327,12 @@ const en = {
+@@ -2159,12 +2363,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -1649,10 +2312,10 @@ index 7c628bec7..7b4ab2287 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index 3eabffe98..7c32a5941 100644
+index 3eabffe..31ab286 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
-@@ -50,6 +50,36 @@ const zhHansCN = {
+@@ -50,6 +50,38 @@ const zhHansCN = {
      upstreamWeb: upstreamWebZhHans,
      upstreamVendors: upstreamVendorsZhHans,
      auth: {
@@ -1673,7 +2336,9 @@ index 3eabffe98..7c32a5941 100644
 +        optionalCode: '邀请码（可选）',
 +        required: '请输入邀请码。',
 +        registerHint: '本站需要邀请码才能注册，不填写则不会创建账号。',
++        optionalHint: '你还没有账号。如有邀请码请填写，新账号会按邀请码获得相应的权限和用户组；没有可以跳过。',
 +        registerSubmit: '注册并登录',
++        skip: '跳过，直接注册',
 +        reactivateHint: '该账号已被禁用。输入邀请码即可重新启用。',
 +        reactivateSubmit: '重新启用并登录',
 +        errors: {
@@ -1689,7 +2354,48 @@ index 3eabffe98..7c32a5941 100644
        adminKeyHint: '使用空用户名和 <adminKey>ADMIN_KEY</adminKey> 作为密码来登录默认管理员。',
        login: {
          title: '登录',
-@@ -1839,6 +1869,141 @@ const zhHansCN = {
+@@ -82,6 +114,40 @@ const zhHansCN = {
+     },
+     upstreams: {
+       title: '上游',
++      trial: {
++        action: '测试上游',
++        actionNamed: '测试上游 {{name}} 是否可用',
++        title: '测试上游',
++        titleUpstream: '测试上游 {{name}}',
++        titleModel: '测试模型 {{name}}',
++        hint: '向上游发送一次很短的真实请求，看它能否正常应答。上游可能收取少量费用；测试不计入用量统计和请求记录。',
++        savedOnly: '测试使用已保存的配置，尚未保存的修改不会生效。',
++        empty: '没有可以测试的模型。',
++        unknownModel: '服务器上还没有这个模型。请先保存上游，再测试。',
++        search: '搜索上游或模型',
++        pickAll: '全选',
++        pickOneEach: '每个上游选一个',
++        pickNone: '清除选择',
++        select: '选择模型 {{name}}',
++        selectUpstream: '选择上游 {{name}} 的全部模型',
++        testSelected: '测试所选（{{count, number}}）',
++        testNamed: '测试模型 {{name}}',
++        testModels: '批量测试',
++        again: '重新测试',
++        stop: '停止',
++        close: '关闭',
++        queued: '等待中',
++        running: '测试中',
++        ok: '正常',
++        failed: '失败',
++        testedAt: '测试于 {{time}}',
++        disabled: '已停用',
++        untestable: '暂不支持测试',
++        makesImage: '会生成一张真实图片，“全选”不包含它',
++        pending: '剩余 {{count, number}}',
++        okCount: '正常 {{count, number}}',
++        onlyFailed: '只看失败的（{{count, number}}）',
++      },
+       breadcrumbLabel: '上游导航',
+       empty: '尚未配置上游。添加上游后即可提供模型服务。',
+       actions: {
+@@ -1839,6 +1905,141 @@ const zhHansCN = {
            },
          },
        },
@@ -1831,7 +2537,7 @@ index 3eabffe98..7c32a5941 100644
      },
      permissions: {
        title: '权限',
-@@ -1958,6 +2123,7 @@ const zhHansCN = {
+@@ -1958,6 +2159,7 @@ const zhHansCN = {
          emptyRecord: '至少显式设置一项权限（包括“关”）。',
          invalidJson: '请输入有效的范围 JSON。',
          invalidScope: '请输入有效的范围对象。',
@@ -1839,7 +2545,7 @@ index 3eabffe98..7c32a5941 100644
          invalidModelRegex: '模型正则表达式无效：{{error}}',
        },
        delete: {
-@@ -2132,12 +2298,12 @@ const zhHansCN = {
+@@ -2132,12 +2334,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -1857,7 +2563,7 @@ index 3eabffe98..7c32a5941 100644
          uiUnavailableBannerDescription: '请求流量仍正常运行，但连接配置在更新该插件前仅支持只读查看。',
          configPreview: '已保存配置',
 diff --git a/web/app/src/page-files.ts b/web/app/src/page-files.ts
-index ed9ae5de6..c08432d90 100644
+index ed9ae5d..c08432d 100644
 --- a/web/app/src/page-files.ts
 +++ b/web/app/src/page-files.ts
 @@ -62,7 +62,7 @@ export function startPage(table: PageFiles): void {
@@ -1870,7 +2576,7 @@ index ed9ae5de6..c08432d90 100644
      const match = new RegExp(pattern).exec(path);
      if (match) early.push(...addresses.map(address => address.replace('$1', () => match[1]!)));
 diff --git a/web/app/src/page-prefetch.ts b/web/app/src/page-prefetch.ts
-index 75f316601..6e7bcc428 100644
+index 75f3166..6e7bcc4 100644
 --- a/web/app/src/page-prefetch.ts
 +++ b/web/app/src/page-prefetch.ts
 @@ -30,6 +30,7 @@ const prefetches: readonly (readonly [pattern: RegExp, prefetch: Prefetch])[] =
@@ -1882,7 +2588,7 @@ index 75f316601..6e7bcc428 100644
    [/^\/dashboard\/admin\/site-settings$/, loaderOf(() => import('./routes/dashboard-admin-site-settings'))],
    [/^\/dashboard\/settings$/, loaderOf(() => import('./routes/dashboard-settings'))],
 diff --git a/web/app/src/plugins/loader.ts b/web/app/src/plugins/loader.ts
-index 24d1984c4..1ddd8d755 100644
+index 24d1984..1ddd8d7 100644
 --- a/web/app/src/plugins/loader.ts
 +++ b/web/app/src/plugins/loader.ts
 @@ -1,4 +1,4 @@
@@ -1916,7 +2622,7 @@ index 24d1984c4..1ddd8d755 100644
    const previousClientPlugins = getWebPluginClientState().plugins;
    const nextIds = new Set(payload.plugins.map(entry => entry.id));
 diff --git a/web/app/src/routes.ts b/web/app/src/routes.ts
-index 4a4515635..e26633914 100644
+index 4a45156..e266339 100644
 --- a/web/app/src/routes.ts
 +++ b/web/app/src/routes.ts
 @@ -23,6 +23,7 @@ const developmentRoutes =
@@ -1942,7 +2648,7 @@ index 4a4515635..e26633914 100644
      route('settings', 'routes/dashboard-settings.tsx'),
 diff --git a/web/app/src/routes/dashboard-admin-invitation-codes.tsx b/web/app/src/routes/dashboard-admin-invitation-codes.tsx
 new file mode 100644
-index 000000000..ba3754c03
+index 0000000..ba3754c
 --- /dev/null
 +++ b/web/app/src/routes/dashboard-admin-invitation-codes.tsx
 @@ -0,0 +1,232 @@
@@ -2178,8 +2884,229 @@ index 000000000..ba3754c03
 +    </section>
 +  );
 +}
+diff --git a/web/app/src/routes/dashboard-providers-upstreams.tsx b/web/app/src/routes/dashboard-providers-upstreams.tsx
+index 514c6eb..7e33bc0 100644
+--- a/web/app/src/routes/dashboard-providers-upstreams.tsx
++++ b/web/app/src/routes/dashboard-providers-upstreams.tsx
+@@ -6,6 +6,7 @@ import {
+   DataTrendingRegular,
+   DismissCircleRegular,
+   EditRegular,
++  HeartPulseRegular,
+   ProhibitedRegular,
+   WarningRegular,
+ } from '@fluentui/react-icons';
+@@ -15,6 +16,8 @@ import { useLocation, useNavigate } from 'react-router';
+ 
+ import { abortOptions, api, callApi } from '../api/client';
+ import type { ListedUpstreamRecord } from '../api/types';
++import { UpstreamTrialDialog } from '../components/upstream-trials/dialog';
++import type { TrialScope } from '../components/upstream-trials/targets';
+ import { UpstreamMetricsRow, loadUpstreamMetricsPanel, type UpstreamMetricsData, type UpstreamMetricsQuery } from '../components/upstreams/metrics';
+ import { MODEL_ERROR_TOOLTIP_LENGTH, modelErrorExcerpt } from '../components/upstreams/model-error';
+ import { UpstreamSignals } from '../components/upstreams/signals';
+@@ -49,13 +52,13 @@ import {
+   ResourceListEmptyState,
+   ResourceListPanel,
+   RouteMenuItem,
+-  TABLE_ACTIONS_WITH_LEADING_WIDTH,
+   TableActions,
+   TableActionsHeader,
+   TableCentredCell,
+   TableCentredHeader,
+   TableColumns,
+   TooltipIconButton,
++  tableActionsWidth,
+   TruncationTooltip,
+   useDialogInvocation,
+   useOutcomeToasts,
+@@ -65,6 +68,7 @@ import {
+ } from '@floway-dev/web-ui';
+ import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
+ import {
++  Button,
+   Menu,
+   MenuList,
+   MenuPopover,
+@@ -254,6 +258,9 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+     return () => handle.settle();
+   }, [mutationKind, t, toasts]);
+ 
++  const trialDialog = useDialogInvocation<TrialScope>();
++  const canTest = data.upstreams?.some(record => record.editLevel !== 'off') ?? false;
++
+   const editorPaths = data.upstreams?.filter(record => user.isAdmin || record.view || record.editLevel !== 'off').map(upstreamEditorPath).join('\n') ?? '';
+   useEffect(() => editorPaths === '' ? undefined : keepPagesReady(editorPaths.split('\n')), [editorPaths]);
+ 
+@@ -424,44 +431,47 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+   return (
+     <section aria-busy={surfaceBusy} className="dashboard-page">
+       <PageHeader
+-        actions={user.isAdmin ? <ResourceListActions
+-          createLabel={t('upstreams.actions.create')}
+-          createTrailingIcon={<ChevronDownRegular className="ml-1.5" />}
+-          createTrigger={button => (
+-            <Menu positioning={{ autoSize: true }}>
+-              <MenuTrigger disableButtonEnhancement>{button}</MenuTrigger>
+-              <MenuPopover>
+-                <MenuList>
+-                  {creatableProviders.map(registration => {
+-                    const description = t(`upstreamVendors.${registration.kind}.kind.description`, '');
+-                    return (
+-                      <RouteMenuItem
+-                        icon={{
+-                          children: <UpstreamKindIcon kind={registration.kind} className="h-5 w-5" />,
+-                          className: 'self-center',
+-                        }}
+-                        key={registration.kind}
+-                        subText={description || undefined}
+-                        to={`/dashboard/providers/upstreams/new/${registration.kind}`}
+-                      >
+-                        {localizedUpstreamKindLabel(registration.kind, t, registration)}
+-                      </RouteMenuItem>
+-                    );
+-                  })}
+-                </MenuList>
+-              </MenuPopover>
+-            </Menu>
+-          )}
+-          disabled={surfaceBusy}
+-          onRefresh={() => void handleRefresh()}
+-          refreshLabel={t('upstreams.actions.refresh')}
+-          refreshing={refreshing}
+-        /> : <ResourceListActions
+-          disabled={surfaceBusy}
+-          onRefresh={() => void handleRefresh()}
+-          refreshLabel={t('upstreams.actions.refresh')}
+-          refreshing={refreshing}
+-        />}
++        actions={<>
++          {canTest && <Button className="flex-none whitespace-nowrap" icon={<HeartPulseRegular />} onClick={() => trialDialog.open({})}>{t('upstreams.trial.action')}</Button>}
++          {user.isAdmin ? <ResourceListActions
++            createLabel={t('upstreams.actions.create')}
++            createTrailingIcon={<ChevronDownRegular className="ml-1.5" />}
++            createTrigger={button => (
++              <Menu positioning={{ autoSize: true }}>
++                <MenuTrigger disableButtonEnhancement>{button}</MenuTrigger>
++                <MenuPopover>
++                  <MenuList>
++                    {creatableProviders.map(registration => {
++                      const description = t(`upstreamVendors.${registration.kind}.kind.description`, '');
++                      return (
++                        <RouteMenuItem
++                          icon={{
++                            children: <UpstreamKindIcon kind={registration.kind} className="h-5 w-5" />,
++                            className: 'self-center',
++                          }}
++                          key={registration.kind}
++                          subText={description || undefined}
++                          to={`/dashboard/providers/upstreams/new/${registration.kind}`}
++                        >
++                          {localizedUpstreamKindLabel(registration.kind, t, registration)}
++                        </RouteMenuItem>
++                      );
++                    })}
++                  </MenuList>
++                </MenuPopover>
++              </Menu>
++            )}
++            disabled={surfaceBusy}
++            onRefresh={() => void handleRefresh()}
++            refreshLabel={t('upstreams.actions.refresh')}
++            refreshing={refreshing}
++          /> : <ResourceListActions
++            disabled={surfaceBusy}
++            onRefresh={() => void handleRefresh()}
++            refreshLabel={t('upstreams.actions.refresh')}
++            refreshing={refreshing}
++          />}
++        </>}
+         title={t('upstreams.title')}
+       />
+ 
+@@ -488,6 +498,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+           onMetrics={toggleMetrics}
+           onMetricsQueryChange={changeMetricsQuery}
+           onRangeEditingChange={setEditingRange}
++          onTest={record => trialDialog.open({ upstreamId: record.id })}
+           mutation={mutation}
+           onDelete={openDeleteDialog}
+           onDrop={persistDroppedMove}
+@@ -499,6 +510,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+         />
+       </ResourceListPanel>
+ 
++      {trialDialog.invocation && <UpstreamTrialDialog
++        key={trialDialog.invocation.key}
++        onOpenChange={open => { if (!open) trialDialog.close(); }}
++        open={trialDialog.isOpen}
++        scope={trialDialog.invocation.value}
++      />}
++
+       {deleteDialog.invocation && <ConfirmDialog
+         open={deleteDialog.isOpen}
+         actionLabel={t('upstreams.actions.delete')}
+@@ -557,7 +575,7 @@ function UpstreamsTable({
+   onToggle,
+   pendingEnabled,
+   reorderBusy,
+-  currentUserId, metrics, expandedId, immediateCollapse, onDragStart, onMetrics, onMetricsQueryChange, onRangeEditingChange,
++  currentUserId, metrics, expandedId, immediateCollapse, onDragStart, onMetrics, onMetricsQueryChange, onRangeEditingChange, onTest,
+ }: {
+   administrator: boolean;
+   busy: boolean;
+@@ -578,6 +596,7 @@ function UpstreamsTable({
+   onMetrics: (record: ListedUpstreamRecord) => void;
+   onMetricsQueryChange: (query: UpstreamMetricsQuery) => void;
+   onRangeEditingChange: (editing: boolean) => void;
++  onTest: (record: ListedUpstreamRecord) => void;
+ }) {
+   const { t } = useTranslation();
+   const styles = useStyles();
+@@ -592,7 +611,7 @@ function UpstreamsTable({
+   return (
+     <ScrollArea axes="horizontal" className="min-w-0">
+       <Table aria-label={t('upstreams.table.title')} className={mergeClasses('min-w-[900px]', styles.narrowTable)}>
+-        <TableColumns widths={['96px', '200px', null, '140px', '90px', TABLE_ACTIONS_WITH_LEADING_WIDTH]} />
++        <TableColumns widths={['96px', '200px', null, '140px', '90px', tableActionsWidth(5)]} />
+         <TableHeader>
+           <TableRow>
+             <TableHeaderCell>{t('upstreams.table.priority')}</TableHeaderCell>
+@@ -617,6 +636,7 @@ function UpstreamsTable({
+           onDropError={onDropError}
+           onMove={onMove}
+           onRangeEditingChange={onRangeEditingChange}
++          onTest={onTest}
+           onMetrics={onMetrics}
+           onMetricsQueryChange={onMetricsQueryChange}
+           onToggle={onToggle}
+@@ -648,7 +668,7 @@ const upstreamSegments = (upstreams: readonly ListedUpstreamRecord[]): UpstreamS
+ 
+ function UpstreamSegment({
+   administrator, busy, currentUserId, expandedId, immediateCollapse, mutation, onDelete, onDragStart, onDrop, onDropError, onMove,
+-  onRangeEditingChange, onMetrics, onMetricsQueryChange, onToggle, pendingEnabled, reorderBusy, segment, metrics,
++  onRangeEditingChange, onMetrics, onMetricsQueryChange, onTest, onToggle, pendingEnabled, reorderBusy, segment, metrics,
+ }: {
+   administrator: boolean;
+   busy: boolean;
+@@ -662,6 +682,7 @@ function UpstreamSegment({
+   onDropError: (error: unknown, from: number, to: number) => void | Promise<void>;
+   onMove: (from: number, to: number) => void;
+   onRangeEditingChange: (editing: boolean) => void;
++  onTest: (record: ListedUpstreamRecord) => void;
+   onMetrics: (record: ListedUpstreamRecord) => void;
+   onMetricsQueryChange: (query: UpstreamMetricsQuery) => void;
+   onToggle: (record: ListedUpstreamRecord, enabled: boolean) => void;
+@@ -725,6 +746,7 @@ function UpstreamSegment({
+           <TableActions leading={<TooltipIconButton aria-controls={canView ? `upstream-metrics-${encodeURIComponent(record.id)}` : undefined} aria-expanded={canView ? expandedId === record.id : undefined}
+             disabled={reorderBusy || !canView} icon={<DataTrendingRegular />} label={t('upstreams.actions.metricsNamed', { name: record.name })} onClick={() => onMetrics(record)} />}>
+             <TooltipIconButton disabled={busy} icon={<EditRegular />} label={t('upstreams.actions.editNamed', { name: record.name })} to={upstreamEditorPath(record)} />
++            {record.editLevel !== 'off' && <TooltipIconButton disabled={busy || record.pluginUnavailable === true} icon={<HeartPulseRegular />} label={t('upstreams.trial.actionNamed', { name: record.name })} onClick={() => onTest(record)} />}
+             {administrator && <TooltipIconButton disabled={busy || record.pluginUnavailable === true || !creatableKinds.has(record.kind)} icon={<CopyRegular />} label={t('upstreams.actions.copyNamed', { name: record.name })} to={upstreamCopyPath(record)} />}
+             {administrator && <TooltipIconButton danger disabled={busy && !deleting} disabledFocusable={deleting} icon={deleting ? <Spinner size="tiny" /> : <DeleteRegular />}
+               label={t('upstreams.actions.deleteNamed', { name: record.name })} onClick={() => onDelete(record)} />}
 diff --git a/web/app/src/routes/home.tsx b/web/app/src/routes/home.tsx
-index 641fb23b4..7dc4980fe 100644
+index 641fb23..7dc4980 100644
 --- a/web/app/src/routes/home.tsx
 +++ b/web/app/src/routes/home.tsx
 @@ -2,6 +2,7 @@ import { useEffect } from 'react';
@@ -2235,7 +3162,7 @@ index 641fb23b4..7dc4980fe 100644
      </ScrollArea>
    );
 diff --git a/web/app/src/routes/oauth-callback.tsx b/web/app/src/routes/oauth-callback.tsx
-index 729a6dd87..87ec56ba0 100644
+index 729a6dd..87ec56b 100644
 --- a/web/app/src/routes/oauth-callback.tsx
 +++ b/web/app/src/routes/oauth-callback.tsx
 @@ -1,7 +1,9 @@
@@ -2399,7 +3326,7 @@ index 729a6dd87..87ec56ba0 100644
      </ScrollArea>
 diff --git a/web/app/src/routes/register.tsx b/web/app/src/routes/register.tsx
 new file mode 100644
-index 000000000..14dfa52a3
+index 0000000..14dfa52
 --- /dev/null
 +++ b/web/app/src/routes/register.tsx
 @@ -0,0 +1,28 @@
@@ -2431,3 +3358,15 @@ index 000000000..14dfa52a3
 +    </ScrollArea>
 +  );
 +}
+diff --git a/web/ui/src/index.ts b/web/ui/src/index.ts
+index 17a4326..132d9f1 100644
+--- a/web/ui/src/index.ts
++++ b/web/ui/src/index.ts
+@@ -115,6 +115,7 @@ export {
+   TableCentredHeader,
+   TableTrailingCell,
+   TableTrailingHeader,
++  tableActionsWidth,
+ } from './table-actions';
+ export { TableColumns } from './table-columns';
+ export { TableExpansionRow } from './table-expansion-row';
