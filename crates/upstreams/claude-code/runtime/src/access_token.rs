@@ -1,25 +1,34 @@
-//! Access token lease, single-flight refresh, and invalidation for Claude Code
-//! accounts. Port of `upstreams/claude-code/runtime/src/access-token.ts`.
+//! Access token lease, single-flight refresh, per-upstream refresh 429
+//! cooldown, and invalidation for Claude Code accounts. Port of
+//! `upstreams/claude-code/runtime/src/access-token.ts`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Error, Result, bail};
-use floway_http::Fetcher;
+use anyhow::{Context as _, Error, Result};
+use floway_http::{Fetcher, HttpHeaders};
 use floway_json::date::iso_string;
+use floway_protocols::common::BufferedHttpBody;
 use floway_upstream_runtime::oauth::{
-    OAuthAccount, OAuthAccountState, OAuthFlights, OAuthTokenResolution, find_error, resolve_oauth_access_token,
+    OAuthAccount, OAuthAccountState, OAuthFlights, OAuthTokenRateLimitError, OAuthTokenResolution, find_error,
+    resolve_oauth_access_token,
 };
 use floway_upstream_runtime::services::UpstreamRuntimeRepo;
 use parking_lot::Mutex;
 use serde_json::Value;
 
-use crate::auth::oauth::{ClaudeCodeOAuthTokenResponse, SessionTerminatedError, refresh_access_token};
+use crate::auth::oauth::{
+    ClaudeCodeOAuthTokenResponse, SessionTerminatedError, parse_retry_after_ms, refresh_access_token,
+};
 use crate::state::{
     AccountHealth, ClaudeCodeAccessTokenEntry, ClaudeCodeAccountCredential, TokenKind, read_claude_code_upstream_state,
     replace_sole_account,
 };
 
 const REFRESH_SKEW_MS: f64 = 5.0 * 60.0 * 1000.0;
+const REFRESH_429_MIN_MS: u64 = 5_000;
+const REFRESH_429_MAX_MS: u64 = 300_000;
+const REFRESH_429_DEFAULT_MS: u64 = 30_000;
 
 fn is_access_token_fresh(entry: &ClaudeCodeAccessTokenEntry, now_ms: i64) -> bool {
     entry.expires_at > now_ms as f64 + REFRESH_SKEW_MS
@@ -69,7 +78,12 @@ impl Holder {
 }
 
 #[derive(Default)]
-pub struct AccessTokens(Arc<OAuthFlights<OAuthTokenResolution<ResolvedEntry>>>);
+pub struct AccessTokens {
+    flights: Arc<OAuthFlights<OAuthTokenResolution<ResolvedEntry>>>,
+    /// Per-upstream refresh 429 cooldown deadline (unix ms), preventing retry
+    /// storms against `/v1/oauth/token` (matching CLIProxyAPI).
+    refresh_blocked_until: Arc<Mutex<HashMap<String, i64>>>,
+}
 
 impl AccessTokens {
     /// `acquireClaudeCodeAccessTokenLease`.
@@ -83,8 +97,9 @@ impl AccessTokens {
         let account = StoredAccount {
             holder,
             preloaded: Mutex::new(initial_account),
+            refresh_blocked_until: self.refresh_blocked_until.clone(),
         };
-        let resolved = resolve_oauth_access_token(&self.0, &key, force, account).await?;
+        let resolved = resolve_oauth_access_token(&self.flights, &key, force, account).await?;
         Ok(AccessTokenLease {
             entry: resolved.entry.entry,
             token_kind: resolved.entry.token_kind,
@@ -96,6 +111,7 @@ impl AccessTokens {
 struct StoredAccount {
     holder: Holder,
     preloaded: Mutex<Option<ClaudeCodeAccountCredential>>,
+    refresh_blocked_until: Arc<Mutex<HashMap<String, i64>>>,
 }
 
 type AccountState = OAuthAccountState<ResolvedEntry, ClaudeCodeAccountCredential>;
@@ -228,14 +244,49 @@ impl OAuthAccount for StoredAccount {
     }
 
     async fn mint(&self, refresh_token: &str, _: &AccountState) -> Result<MintedTokens> {
-        let refreshed = refresh_access_token(refresh_token, &*self.holder.fetcher).await?;
-        let Some(rotated) = refreshed.refresh_token.clone().filter(|s| !s.is_empty()) else {
-            bail!("Claude Code refresh response missing refresh_token");
-        };
-        Ok(MintedTokens {
-            response: refreshed,
-            refresh_token: rotated,
-        })
+        let now_ms = self.holder.repo.now_ms();
+        if let Some(&blocked_until) = self.refresh_blocked_until.lock().get(&self.holder.upstream_id)
+            && blocked_until > now_ms
+        {
+            let retry_secs = ((blocked_until - now_ms) as f64 / 1000.0).ceil().max(1.0) as u64;
+            let retry_after = retry_secs.to_string();
+            return Err(OAuthTokenRateLimitError::new(
+                format!("Claude Code OAuth refresh cooling down for {retry_secs}s"),
+                HttpHeaders::new(),
+                Some(&retry_after),
+                BufferedHttpBody::None,
+            )
+            .into());
+        }
+
+        match refresh_access_token(refresh_token, &*self.holder.fetcher).await {
+            Ok(refreshed) => {
+                self.refresh_blocked_until.lock().remove(&self.holder.upstream_id);
+                // Retain the existing refresh token when Anthropic omits a replacement
+                // (matching CLIProxyAPI's refresh semantics).
+                let rotated = refreshed
+                    .refresh_token
+                    .clone()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| refresh_token.to_owned());
+                Ok(MintedTokens {
+                    response: refreshed,
+                    refresh_token: rotated,
+                })
+            }
+            Err(error) => {
+                if let Some(limit) = find_error::<OAuthTokenRateLimitError>(&error) {
+                    let delay_ms = parse_retry_after_ms(&limit.headers)
+                        .unwrap_or(REFRESH_429_DEFAULT_MS)
+                        .clamp(REFRESH_429_MIN_MS, REFRESH_429_MAX_MS);
+                    let until = self.holder.repo.now_ms() + delay_ms as i64;
+                    self.refresh_blocked_until
+                        .lock()
+                        .insert(self.holder.upstream_id.clone(), until);
+                }
+                Err(error)
+            }
+        }
     }
 
     async fn persist(&self, minted: MintedTokens, state: &AccountState) -> Result<ResolvedEntry> {

@@ -13,6 +13,7 @@ mod shared;
 mod trial;
 
 pub use codex::CodexCatalogs;
+pub use pipelines::chat::anthropic_messages::sticky::StickySessionStore;
 pub use pipelines::common::Environment;
 pub use routes::data_plane_routes;
 pub use trial::{Trial, try_model};

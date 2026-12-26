@@ -5,6 +5,7 @@ mod cache_ttl;
 pub mod count_tokens;
 pub mod errors;
 mod shape;
+pub mod sticky;
 mod usage;
 mod web_search;
 
@@ -283,9 +284,9 @@ async fn respond(
         unsupported: &|model| errors::unsupported_model(model, "/messages"),
     };
     let rank = |candidate: &_| carriers.rank(&request.payload, candidate);
-    let candidates = affine_candidates(
+    let mut candidates = affine_candidates(
         &services,
-        model,
+        model.clone(),
         &TARGETS,
         errors,
         &[],
@@ -293,10 +294,23 @@ async fn respond(
         errors::routing_unavailable,
     )
     .await?;
-    let attempt = |candidate| {
-        let (services, headers, carriers) = (&services, &headers, &carriers);
+    let any_cc = candidates.iter().any(|c| c.upstream.kind == "claude-code");
+    let sticky_key =
+        sticky::derive_session_key(&services.caller.api_key.id, &model, &headers, &request.payload, any_cc);
+    if !carriers.has_owned()
+        && let Some(key) = &sticky_key
+        && let Some(preferred) = services
+            .environment
+            .sticky_sessions
+            .lookup(key, services.repo().now_ms())
+    {
+        sticky::prioritize_sticky(&mut candidates, &preferred);
+    }
+    let attempt = |candidate: floway_gateway_catalog::GatewayModelCandidate| {
+        let (services, headers, carriers, sticky_key) = (&services, &headers, &carriers, &sticky_key);
         let mut request = request.clone();
         async move {
+            let upstream_id = candidate.upstream.id.clone();
             let attempt = Attempt {
                 services,
                 candidate: &candidate,
@@ -306,6 +320,14 @@ async fn respond(
                 carriers.project(payload, &compatibility_of(&candidate.upstream, &candidate.model));
             }
             let mut attempted = ask(attempt, request).await;
+            if attempted.outcome.is_ok()
+                && let Some(key) = sticky_key
+            {
+                services
+                    .environment
+                    .sticky_sessions
+                    .bind(key.clone(), upstream_id, services.repo().now_ms());
+            }
             attempted.outcome = attempted.outcome.map(|ok| OperationOk {
                 head: ok.head,
                 body: transform(ok.body, affinity::Stamp::new(services, &candidate)),

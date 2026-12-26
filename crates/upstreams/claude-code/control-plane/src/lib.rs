@@ -85,6 +85,9 @@ impl UpstreamControlPlane for ClaudeCodeControlPlane {
                 entry["quotaSnapshot"] = serde_json::to_value(&account.quota_snapshot).unwrap_or(Value::Null);
                 entry["usageProbeSnapshot"] =
                     serde_json::to_value(&account.usage_probe_snapshot).unwrap_or(Value::Null);
+                if let Some(fp) = &account.device_fingerprint {
+                    entry["deviceFingerprint"] = serde_json::to_value(fp).unwrap_or(Value::Null);
+                }
                 entry
             })
             .collect();
@@ -179,6 +182,7 @@ mod tests {
             vec![
                 "/oauth/authorize-url",
                 "/oauth/exchange",
+                "/oauth/session-key",
                 "/oauth/refresh",
                 "/setup-token/authorize-url",
                 "/setup-token/exchange",

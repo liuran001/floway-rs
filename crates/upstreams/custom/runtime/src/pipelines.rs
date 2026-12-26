@@ -175,6 +175,11 @@ fn anthropic<Op: ProtocolOp>(
             anthropic_beta: beta,
             files: Some(&call.services.files),
             count_tokens,
+            account_uuid: None,
+            device_profile: None,
+            session_mask_id: None,
+            first_party_oauth: false,
+            cloak_tools: false,
         })?;
         (shaped.payload, shaped.headers)
     } else {

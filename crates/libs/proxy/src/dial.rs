@@ -356,8 +356,10 @@ pub(crate) async fn open_upstream_stream(
     if !target.tls {
         return Ok(dialed);
     }
+    let sni = target.sni.clone().unwrap_or_else(|| target.host.clone());
+    let profile = floway_http::TlsClientProfile::for_host(&sni);
     let tls = TlsOptions {
-        host: target.sni.clone().unwrap_or_else(|| target.host.clone()),
+        host: sni,
         verify_host: Some(
             target
                 .verify_host
@@ -365,9 +367,14 @@ pub(crate) async fn open_upstream_stream(
                 .or_else(|| target.sni.clone())
                 .unwrap_or_else(|| target.host.clone()),
         ),
-        alpn: alpn.or_else(|| target.alpn.clone()),
+        alpn: if profile == floway_http::TlsClientProfile::ClaudeCodeOAuth {
+            None
+        } else {
+            alpn.or_else(|| target.alpn.clone())
+        },
         insecure: false,
         prefix: dialed.prefix,
+        profile,
     };
     match options.socket_dial.start_tls(dialed.stream, tls).await {
         Ok(stream) => Ok(DialResult { stream, prefix: None }),

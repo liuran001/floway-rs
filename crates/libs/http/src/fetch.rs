@@ -27,7 +27,7 @@ use crate::decode::decode_content_encoding;
 use crate::error::HttpError;
 use crate::io::BoxedIo;
 use crate::socket::{NOT_PUBLIC, connect_tcp, connect_tcp_public, is_public, normalize_dial_host};
-use crate::tls::{TlsOptions, start_tls};
+use crate::tls::{TlsClientProfile, TlsOptions, start_tls};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -102,9 +102,15 @@ impl Service<Uri> for Connector {
             };
             let mut stream: BoxedIo = Box::new(connected);
             if tls {
+                let profile = TlsClientProfile::for_host(&host);
+                let alpn = match profile {
+                    TlsClientProfile::ClaudeCodeOAuth => None,
+                    _ => Some(vec!["http/1.1".to_owned()]),
+                };
                 let options = TlsOptions {
                     host,
-                    alpn: Some(vec!["http/1.1".to_owned()]),
+                    alpn,
+                    profile,
                     ..TlsOptions::default()
                 };
                 stream = start_tls(stream, &options).await?.0;

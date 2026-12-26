@@ -12,6 +12,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::uuid;
 
+use super::detection::parse_metadata_user_id;
 use super::headers::CLAUDE_CLI_VERSION;
 use super::system_blocks::{
     IDENTITY_BLOCK_TEXT, build_billing_block, compute_cc_version_fingerprint, extract_first_user_text,
@@ -25,6 +26,17 @@ const SYNTHETIC_ACK: &str = "Understood. I will follow these instructions.";
 
 /// `backfillRequiredFields`.
 pub fn backfill_required_fields(payload: Json, model: &UpstreamModel) -> Result<Json> {
+    backfill_required_fields_with_mode(payload, model, false)
+}
+
+/// Backfills missing required Claude Code fields. When `first_party_oauth` is
+/// true, also backfills an empty `tools: []` array and default Claude Code
+/// `context_management` when thinking is enabled/adaptive (matching sub2api).
+pub fn backfill_required_fields_with_mode(
+    payload: Json,
+    model: &UpstreamModel,
+    first_party_oauth: bool,
+) -> Result<Json> {
     let mut next = payload.as_object().context("Expected a JSON object")?.clone();
     if next.get("max_tokens").is_none_or(Json::is_null) {
         let cap = model.limits.max_output_tokens.unwrap_or(FALLBACK_MAX_TOKENS as f64);
@@ -32,6 +44,28 @@ pub fn backfill_required_fields(payload: Json, model: &UpstreamModel) -> Result<
     }
     if next.get("temperature").is_none_or(Json::is_null) {
         next.set("temperature", 1.0);
+    }
+    if first_party_oauth {
+        if next.get("tools").is_none_or(Json::is_null) {
+            next.set("tools", Json::array(Vec::new()));
+        }
+        let thinking_active = matches!(
+            next.get("thinking").and_then(|t| t.get("type")).and_then(Json::as_str),
+            Some("enabled" | "adaptive")
+        );
+        if thinking_active && next.get("context_management").is_none_or(Json::is_null) {
+            next.set(
+                "context_management",
+                json!({
+                    "edits": json!([
+                        json!({
+                            "type": "clear_thinking_20251015",
+                            "keep": "all",
+                        })
+                    ])
+                }),
+            );
+        }
     }
     Ok(next.into())
 }
@@ -117,6 +151,76 @@ fn session_id_for_payload(
     Ok(uuid::text(uuid::versioned(bytes, 4)))
 }
 
+fn derive_account_session_uuid(upstream_id: &str, orig_session_id: &str) -> String {
+    let digest = Sha256::digest(format!("{upstream_id}::{orig_session_id}").as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    uuid::text(uuid::versioned(bytes, 4))
+}
+
+fn format_user_id(device_id: &str, account_uuid: &str, session_id: &str, legacy_format: bool) -> String {
+    if legacy_format {
+        format!("user_{device_id}_account_{account_uuid}_session_{session_id}")
+    } else {
+        serde_json::json!({
+            "device_id": device_id,
+            "account_uuid": account_uuid,
+            "session_id": session_id,
+        })
+        .to_string()
+    }
+}
+
+/// Rewrites `metadata.user_id` to bind an upstream subscription account's
+/// `device_id`, `account_uuid`, and isolated `session_id` (or optional rolling
+/// `session_mask_id`), returning the updated payload and effective session ID.
+///
+/// Used on both genuine Claude Code passthrough and non-CC mimicry for
+/// first-party OAuth subscriptions so shared upstream accounts do not leak
+/// unrelated caller device/account UUIDs.
+pub fn bind_account_metadata_user_id(
+    payload: Json,
+    upstream_id: &str,
+    account_uuid: Option<&str>,
+    device_id: Option<&str>,
+    session_mask_id: Option<&str>,
+    preserve_legacy_format: bool,
+    first_user_session_text: Option<&str>,
+) -> Result<(Json, String)> {
+    let obj = payload.as_object().context("Expected a JSON object")?;
+    let existing_raw = obj
+        .get("metadata")
+        .and_then(|metadata| metadata.get("user_id"))
+        .and_then(Json::as_str);
+    let parsed_existing = existing_raw.and_then(parse_metadata_user_id);
+
+    let effective_device = device_id
+        .filter(|d| !d.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| device_id_for_upstream(upstream_id));
+    let effective_account = account_uuid.unwrap_or("");
+    let effective_session = if let Some(mask) = session_mask_id.filter(|s| !s.is_empty()) {
+        mask.to_owned()
+    } else if let Some(parsed) = &parsed_existing {
+        derive_account_session_uuid(upstream_id, &parsed.session_id)
+    } else {
+        let messages = obj.get("messages").and_then(Json::as_array).unwrap_or(&[]);
+        session_id_for_payload(upstream_id, messages, first_user_session_text)?
+    };
+    let use_legacy = preserve_legacy_format && parsed_existing.as_ref().is_some_and(|p| !p.is_new_format);
+    let user_id = format_user_id(&effective_device, effective_account, &effective_session, use_legacy);
+
+    let mut next = obj.clone();
+    let mut metadata = obj
+        .get("metadata")
+        .and_then(Json::as_object)
+        .cloned()
+        .unwrap_or_default();
+    metadata.set("user_id", user_id);
+    next.set("metadata", metadata);
+    Ok((next.into(), effective_session))
+}
+
 /// `synthesizeMetadataUserId`.
 ///
 /// Runs BEFORE `hoist_user_system_to_messages` so `session_id` derives from the
@@ -133,28 +237,13 @@ pub fn synthesize_metadata_user_id(
         .get("metadata")
         .and_then(|metadata| metadata.get("user_id"))
         .and_then(Json::as_str);
-    if existing.is_some_and(|value| !value.is_empty()) {
+    // Preserve an existing value only if it is already valid Claude Code format.
+    if existing.is_some_and(|value| parse_metadata_user_id(value).is_some()) {
         return Ok(payload);
     }
-    let messages = obj.get("messages").and_then(Json::as_array).unwrap_or(&[]);
-    let device_id = device_id_for_upstream(upstream_id);
-    let session_id = session_id_for_payload(upstream_id, messages, first_user_session_text)?;
-    let user_id = serde_json::json!({
-        "device_id": device_id,
-        "account_uuid": "",
-        "session_id": session_id,
-    })
-    .to_string();
-
-    let mut next = obj.clone();
-    let mut metadata = obj
-        .get("metadata")
-        .and_then(Json::as_object)
-        .cloned()
-        .unwrap_or_default();
-    metadata.set("user_id", user_id);
-    next.set("metadata", metadata);
-    Ok(next.into())
+    let (next, _) =
+        bind_account_metadata_user_id(payload, upstream_id, None, None, None, false, first_user_session_text)?;
+    Ok(next)
 }
 
 /// `hoistUserSystemToMessages`.
@@ -216,8 +305,17 @@ pub fn hoist_user_system_to_messages(payload: Json) -> Result<Json> {
 
 /// `injectBillingBlock`.
 pub fn inject_billing_block(payload: Json, first_user_fingerprint_text: Option<&str>) -> Result<Json> {
-    let fingerprint = compute_cc_version_fingerprint(CLAUDE_CLI_VERSION, &payload, first_user_fingerprint_text)?;
-    let block = build_billing_block(CLAUDE_CLI_VERSION, &fingerprint);
+    inject_billing_block_with_version(payload, CLAUDE_CLI_VERSION, first_user_fingerprint_text)
+}
+
+/// Injects `system[0]` billing attribution with a specific CLI version.
+pub fn inject_billing_block_with_version(
+    payload: Json,
+    cli_version: &str,
+    first_user_fingerprint_text: Option<&str>,
+) -> Result<Json> {
+    let fingerprint = compute_cc_version_fingerprint(cli_version, &payload, first_user_fingerprint_text)?;
+    let block = build_billing_block(cli_version, &fingerprint);
     let mut next = payload.as_object().context("Expected a JSON object")?.clone();
     next.set("system", Json::array(vec![block]));
     Ok(next.into())
@@ -302,6 +400,16 @@ pub fn inject_default_template(payload: Json, model_id: &str) -> Result<Json> {
     Ok(trim_caller_cache_breakpoints(next.into(), &protected))
 }
 
+/// Additional account context for first-party OAuth mimicry.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MimicryAccountContext<'a> {
+    pub account_uuid: Option<&'a str>,
+    pub device_id: Option<&'a str>,
+    pub cli_version: Option<&'a str>,
+    pub session_mask_id: Option<&'a str>,
+    pub first_party_oauth: bool,
+}
+
 /// `applyClaudeCodeMimicry`.
 ///
 /// Order is load-bearing: backfill -> synthesize `user_id` -> hoist system ->
@@ -312,12 +420,25 @@ pub fn apply_claude_code_mimicry(
     upstream_id: &str,
     files: Option<&FileStore>,
 ) -> Result<Json> {
+    apply_claude_code_mimicry_with_context(payload, model, upstream_id, files, MimicryAccountContext::default())
+}
+
+/// Full mimicry pipeline with optional account-bound identity and first-party
+/// OAuth field normalization.
+pub fn apply_claude_code_mimicry_with_context(
+    payload: Json,
+    model: &UpstreamModel,
+    upstream_id: &str,
+    files: Option<&FileStore>,
+    ctx: MimicryAccountContext<'_>,
+) -> Result<Json> {
     let obj = payload.as_object().context("Expected a JSON object")?;
-    let needs_session_id = obj
+    let existing_user_id = obj
         .get("metadata")
         .and_then(|metadata| metadata.get("user_id"))
-        .and_then(Json::as_str)
-        .is_none_or(str::is_empty);
+        .and_then(Json::as_str);
+    let has_valid_user_id = existing_user_id.is_some_and(|v| parse_metadata_user_id(v).is_some());
+    let needs_session_id = ctx.session_mask_id.is_none() && !has_valid_user_id;
     let messages = obj.get("messages").and_then(Json::as_array).unwrap_or(&[]);
     let session_parts = if needs_session_id {
         first_user_message_text_parts(messages)
@@ -357,15 +478,29 @@ pub fn apply_claude_code_mimicry(
         }
     }
 
-    let step1 = backfill_required_fields(payload, model)?;
-    let step2 = synthesize_metadata_user_id(step1, upstream_id, first_user_session_text.as_deref())?;
+    let step1 = backfill_required_fields_with_mode(payload, model, ctx.first_party_oauth)?;
+    let step2 = if ctx.first_party_oauth {
+        let (bound, _) = bind_account_metadata_user_id(
+            step1,
+            upstream_id,
+            ctx.account_uuid,
+            ctx.device_id,
+            ctx.session_mask_id,
+            false,
+            first_user_session_text.as_deref(),
+        )?;
+        bound
+    } else {
+        synthesize_metadata_user_id(step1, upstream_id, first_user_session_text.as_deref())?
+    };
     let step3 = hoist_user_system_to_messages(step2)?;
+    let cli_version = ctx.cli_version.unwrap_or(CLAUDE_CLI_VERSION);
     let step4 = if model.options.anthropic_messages_strip_billing_attribution {
         let mut next = step3.as_object().context("Expected a JSON object")?.clone();
         next.set("system", Json::array(Vec::new()));
         next.into()
     } else {
-        inject_billing_block(step3, first_user_fingerprint_text.as_deref())?
+        inject_billing_block_with_version(step3, cli_version, first_user_fingerprint_text.as_deref())?
     };
     let step5 = inject_identity_block(step4)?;
     inject_default_template(step5, &model.upstream_model_id)

@@ -29,6 +29,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::codex::CodexCatalogs;
 use crate::pipelines::chat::ChatCodecs;
+use crate::pipelines::chat::anthropic_messages::sticky::StickySessionStore;
 
 /// What all requests share.
 pub struct Environment {
@@ -45,6 +46,7 @@ pub struct Environment {
     pub images: Arc<dyn ImageProcessor>,
     pub dumps: Dumps,
     pub codex_catalogs: CodexCatalogs,
+    pub sticky_sessions: StickySessionStore,
     pub runtime_location: String,
 }
 

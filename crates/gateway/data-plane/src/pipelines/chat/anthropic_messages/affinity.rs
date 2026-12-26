@@ -34,6 +34,10 @@ fn blocks(message: &Json) -> Option<&[Json]> {
 pub struct Carriers(BTreeMap<usize, BTreeMap<usize, Carried>>);
 
 impl Carriers {
+    pub fn has_owned(&self) -> bool {
+        !self.0.is_empty()
+    }
+
     /// `unwrapAnthropicMessagesAffinity`.
     pub fn read(payload: &Json, codec: &AffinityCodec) -> Result<Self> {
         let messages = payload.get("messages").and_then(Json::as_array).unwrap_or_default();

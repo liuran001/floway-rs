@@ -88,6 +88,7 @@ impl Gateway {
                 broker: DumpBroker::default(),
             },
             codex_catalogs: CodexCatalogs::default(),
+            sticky_sessions: Default::default(),
             runtime_location,
             repo,
         };

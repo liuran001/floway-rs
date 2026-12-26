@@ -408,6 +408,7 @@ impl Server {
                     broker: broker.clone(),
                 },
                 codex_catalogs: CodexCatalogs::default(),
+                sticky_sessions: Default::default(),
                 runtime_location,
             };
             Gateway::with_environment(environment, vendors.control_planes, Env::from_map(env.clone())).router()

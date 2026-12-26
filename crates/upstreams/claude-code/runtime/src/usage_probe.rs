@@ -1,12 +1,19 @@
-//! Active quota probe against Anthropic's `GET /api/oauth/usage` endpoint.
+//! Active quota probe against Anthropic's `GET /api/oauth/usage` endpoint,
+//! with single-flight coalescing and short TTL caching (3m success / 1m error,
+//! matching sub2api's `AccountUsageService`).
 //! Port of `upstreams/claude-code/runtime/src/usage-probe.ts`.
 //! <https://github.com/Wei-Shaw/sub2api/blob/main/backend/internal/repository/claude_usage_service.go>
 
-use anyhow::{Context as _, Result, bail};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result, anyhow, bail};
 use floway_http::{FetchRequest, Fetcher};
 use floway_json::date::{self, iso_string};
 use floway_json::{parse_as_js, string};
+use floway_upstream_runtime::oauth::OAuthFlights;
 use floway_upstream_runtime::services::{UpstreamRuntimeRepo, record_upstream_metrics};
+use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
 use crate::constants::{CLAUDE_CODE_OAUTH_USER_AGENT, CLAUDE_CODE_USAGE_PROBE_URL, OAUTH_BETA_TOKEN};
@@ -15,10 +22,86 @@ use crate::state::{
     read_claude_code_upstream_state, replace_sole_account,
 };
 
+const PROBE_SUCCESS_TTL_MS: i64 = 3 * 60 * 1000;
+const PROBE_ERROR_TTL_MS: i64 = 60 * 1000;
+
 #[derive(Debug, Clone)]
 pub struct ClaudeCodeUsageProbeResult {
     pub fetched_at: String,
     pub body: Map<String, Value>,
+}
+
+enum CachedProbe {
+    Ok {
+        expires_at: i64,
+        result: ClaudeCodeUsageProbeResult,
+    },
+    Err {
+        expires_at: i64,
+        message: String,
+    },
+}
+
+/// Coalesces concurrent `/api/oauth/usage` requests per upstream and caches
+/// recent results (3m on success, 1m on failure).
+#[derive(Default)]
+pub struct UsageProbeCache {
+    entries: Arc<Mutex<HashMap<String, CachedProbe>>>,
+    flights: Arc<OAuthFlights<ClaudeCodeUsageProbeResult>>,
+}
+
+impl UsageProbeCache {
+    /// Fetches usage for `upstream_id`, coalescing concurrent callers and
+    /// serving cached entries unless `bypass_cache` is true.
+    pub async fn fetch_cached(
+        &self,
+        upstream_id: &str,
+        access_token: String,
+        fetcher: Arc<dyn Fetcher>,
+        now_ms: i64,
+        bypass_cache: bool,
+    ) -> Result<ClaudeCodeUsageProbeResult> {
+        if !bypass_cache && let Some(entry) = self.entries.lock().get(upstream_id) {
+            match entry {
+                CachedProbe::Ok { expires_at, result } if *expires_at > now_ms => {
+                    return Ok(result.clone());
+                }
+                CachedProbe::Err { expires_at, message } if *expires_at > now_ms => {
+                    return Err(anyhow!("{message}"));
+                }
+                _ => {}
+            }
+        }
+
+        let entries = self.entries.clone();
+        let key = upstream_id.to_owned();
+        self.flights
+            .run(key.clone(), async move {
+                match fetch_usage_probe(&access_token, &*fetcher, now_ms).await {
+                    Ok(result) => {
+                        entries.lock().insert(
+                            key,
+                            CachedProbe::Ok {
+                                expires_at: now_ms + PROBE_SUCCESS_TTL_MS,
+                                result: result.clone(),
+                            },
+                        );
+                        Ok(result)
+                    }
+                    Err(err) => {
+                        entries.lock().insert(
+                            key,
+                            CachedProbe::Err {
+                                expires_at: now_ms + PROBE_ERROR_TTL_MS,
+                                message: err.to_string(),
+                            },
+                        );
+                        Err(err)
+                    }
+                }
+            })
+            .await
+    }
 }
 
 /// `fetchClaudeCodeUsageProbe`.

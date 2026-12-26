@@ -13,16 +13,18 @@ use floway_http::{
 use floway_json::{Json, json};
 use floway_platform::FileStore;
 use floway_upstream_claude_code::auth::import::{
-    import_from_callback, import_from_credentials_json, import_from_setup_token_callback,
+    import_from_callback, import_from_credentials_json, import_from_raw_setup_token, import_from_session_key,
+    import_from_setup_token_callback,
 };
 use floway_upstream_claude_code::auth::oauth::{ClaudeCodeOAuthFlowKind, authorize_url};
 use floway_upstream_claude_code::{
-    AccountHealth, ClaudeCodeUpstream, KIND, TokenKind, assert_claude_code_upstream_record, claude_code_probe_metrics,
-    claude_code_quota_metrics, claude_code_rate_limited_until, detect_terminal_sentinel,
-    parse_claude_code_quota_headers, pricing_for_public_model, read_claude_code_upstream_state,
+    AccountHealth, ClaudeCodeUpstream, Holder, KIND, TokenKind, assert_claude_code_upstream_record,
+    claude_code_probe_metrics, claude_code_quota_metrics, claude_code_rate_limited_until, detect_terminal_sentinel,
+    is_fast_mode_entitlement_error, parse_claude_code_quota_headers, pricing_for_public_model,
+    read_claude_code_upstream_state,
 };
 use floway_upstream_runtime::OperationError;
-use floway_upstream_runtime::ops::{AnthropicMessages, MessagesRequest, UpstreamCall};
+use floway_upstream_runtime::ops::{AnthropicMessages, AnthropicMessagesCountTokens, MessagesRequest, UpstreamCall};
 use floway_upstream_runtime::registry::{Upstream, UpstreamAccess};
 use floway_upstream_runtime::services::{MutateState, UpstreamHttp, UpstreamRuntimeRepo, UpstreamServices};
 use floway_upstream_shared::metrics::UpstreamMetricIdentity;
@@ -525,4 +527,442 @@ async fn rejects_inactive_account_with_503() {
         Err(other) => panic!("expected 503 protocol error, got {other:?}"),
         Ok(_) => panic!("expected 503 protocol error, got Ok"),
     }
+}
+
+#[tokio::test]
+async fn real_cc_passthrough_adds_oauth_beta_filters_betas_and_rebinds_user_id() {
+    let now_ms = 1_700_000_000_000i64;
+    let record = sample_record("oauth", now_ms + 3_600_000, "active");
+    let upstream = ClaudeCodeUpstream::default();
+    let repo = MemRepo::new(record.clone(), now_ms);
+    let sse = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-6\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let fetcher = ScriptedFetcher::new(vec![http_response(200, &[("content-type", "text/event-stream")], sse)]);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let services = UpstreamServices {
+        http: Arc::new(ScriptedHttp(fetcher.clone())),
+        capture: None,
+        repo,
+        files: Arc::new(FileStore::open(tmp.path()).unwrap()),
+        images: Arc::new(NoImages),
+        web_sockets: None,
+        graceful_interrupt: None,
+        responses_session: None,
+        background: TaskTracker::new(),
+    };
+
+    let mut inbound_headers = HttpHeaders::new();
+    inbound_headers.set("user-agent", "claude-cli/2.1.333 (external, cli)");
+    inbound_headers.set("x-app", "cli");
+    inbound_headers.set("anthropic-version", "2023-06-01");
+    inbound_headers.set("x-claude-code-session-id", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+
+    let caller_user_id = sjson!({
+        "device_id": "0".repeat(64),
+        "account_uuid": "caller-foreign-account",
+        "session_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    })
+    .to_string();
+
+    let handler = upstream.pipelines().anthropic_messages.as_ref().unwrap();
+    let call = UpstreamCall::<AnthropicMessages> {
+        upstream: Arc::new(UpstreamSnapshot::new(&record, 1)),
+        model: Arc::new(UpstreamModel {
+            options: upstream.default_options(),
+            ..UpstreamModel::listed("claude-sonnet-4-6")
+        }),
+        headers: Arc::new(inbound_headers),
+        request: MessagesRequest {
+            payload: json!({
+                "system": json!([json!({ "type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude." })]),
+                "metadata": json!({ "user_id": caller_user_id }),
+                "messages": json!([json!({ "role": "user", "content": "hi" })]),
+            }),
+            // Real CC client using API-key mode does NOT send oauth-2025-04-20,
+            // and may send newly released official betas that must be preserved.
+            anthropic_beta: vec![
+                "claude-code-20250219".to_owned(),
+                "future-official-beta-2027-01-01".to_owned(),
+            ],
+        },
+        services,
+    };
+
+    let answer = handler(call).await;
+    let events: Vec<Json> = answer.outcome.unwrap().body.map(|r| r.unwrap()).collect().await;
+    assert_eq!(events.len(), 2);
+
+    let sent = fetcher.sent.lock();
+    assert_eq!(sent.len(), 1);
+    let beta = sent[0]
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("anthropic-beta"))
+        .map(|(_, v)| v.as_str())
+        .unwrap();
+    assert!(
+        beta.contains("oauth-2025-04-20"),
+        "must inject oauth beta on real CC passthrough: {beta}"
+    );
+    assert!(beta.contains("claude-code-20250219"));
+    assert!(
+        beta.contains("future-official-beta-2027-01-01"),
+        "real CC passthrough must preserve new official beta flags: {beta}"
+    );
+
+    let body: Value = serde_json::from_str(&sent[0].body).unwrap();
+    let uid: Value = serde_json::from_str(body["metadata"]["user_id"].as_str().unwrap()).unwrap();
+    assert_eq!(uid["account_uuid"], "11111111-2222-3333-4444-555555555555");
+    assert_ne!(uid["device_id"], "0".repeat(64));
+    assert_ne!(uid["session_id"], "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+    let sent_sid = sent[0]
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("x-claude-code-session-id"))
+        .map(|(_, v)| v.as_str())
+        .unwrap();
+    assert_eq!(sent_sid, uid["session_id"].as_str().unwrap());
+}
+
+#[tokio::test]
+async fn serves_count_tokens_strips_disallowed_fields_and_adds_betas() {
+    let now_ms = 1_700_000_000_000i64;
+    let record = sample_record("oauth", now_ms + 3_600_000, "active");
+    let upstream = ClaudeCodeUpstream::default();
+    let repo = MemRepo::new(record.clone(), now_ms);
+    let fetcher = ScriptedFetcher::new(vec![http_response(
+        200,
+        &[("content-type", "application/json")],
+        r#"{"input_tokens":123}"#,
+    )]);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let services = UpstreamServices {
+        http: Arc::new(ScriptedHttp(fetcher.clone())),
+        capture: None,
+        repo,
+        files: Arc::new(FileStore::open(tmp.path()).unwrap()),
+        images: Arc::new(NoImages),
+        web_sockets: None,
+        graceful_interrupt: None,
+        responses_session: None,
+        background: TaskTracker::new(),
+    };
+
+    let handler = upstream
+        .pipelines()
+        .anthropic_messages_count_tokens
+        .as_ref()
+        .expect("claude-code must implement count_tokens");
+    let call = UpstreamCall::<AnthropicMessagesCountTokens> {
+        upstream: Arc::new(UpstreamSnapshot::new(&record, 1)),
+        model: Arc::new(UpstreamModel {
+            options: upstream.default_options(),
+            ..UpstreamModel::listed("claude-sonnet-4-6")
+        }),
+        headers: Arc::new(HttpHeaders::new()),
+        request: MessagesRequest {
+            payload: json!({
+                "stream": true,
+                "max_tokens": 1024.0,
+                "temperature": 0.5,
+                "metadata": json!({ "user_id": "abc" }),
+                "context_management": json!({}),
+                "messages": json!([json!({ "role": "user", "content": "count me" })]),
+            }),
+            anthropic_beta: vec![],
+        },
+        services,
+    };
+
+    let ans = handler(call).await;
+    assert_eq!(
+        ans.outcome.unwrap().body.get("input_tokens").and_then(Json::as_f64),
+        Some(123.0)
+    );
+
+    let sent = fetcher.sent.lock();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].url,
+        "https://api.anthropic.com/v1/messages/count_tokens?beta=true"
+    );
+    assert!(
+        !sent[0]
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("x-stainless-timeout"))
+    );
+    let beta = sent[0]
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("anthropic-beta"))
+        .map(|(_, v)| v.as_str())
+        .unwrap();
+    assert!(beta.contains("oauth-2025-04-20"));
+    assert!(beta.contains("token-counting-2024-11-01"));
+
+    let body: Value = serde_json::from_str(&sent[0].body).unwrap();
+    assert!(body.get("metadata").is_none());
+    assert!(body.get("context_management").is_none());
+    assert!(body.get("stream").is_none());
+    assert!(body.get("max_tokens").is_none());
+    assert!(body.get("temperature").is_none());
+}
+
+#[tokio::test]
+async fn cloaks_non_cc_tools_signs_cch_and_restores_streamed_tool_names() {
+    let now_ms = 1_700_000_000_000i64;
+    let record = sample_record("oauth", now_ms + 3_600_000, "active");
+    let upstream = ClaudeCodeUpstream::default();
+    let repo = MemRepo::new(record.clone(), now_ms);
+    let sse = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-6\"}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"cc_sess_list\",\"input\":{}}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let fetcher = ScriptedFetcher::new(vec![http_response(200, &[("content-type", "text/event-stream")], sse)]);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let services = UpstreamServices {
+        http: Arc::new(ScriptedHttp(fetcher.clone())),
+        capture: None,
+        repo,
+        files: Arc::new(FileStore::open(tmp.path()).unwrap()),
+        images: Arc::new(NoImages),
+        web_sockets: None,
+        graceful_interrupt: None,
+        responses_session: None,
+        background: TaskTracker::new(),
+    };
+
+    let handler = upstream.pipelines().anthropic_messages.as_ref().unwrap();
+    let call = UpstreamCall::<AnthropicMessages> {
+        upstream: Arc::new(UpstreamSnapshot::new(&record, 1)),
+        model: Arc::new(UpstreamModel {
+            options: upstream.default_options(),
+            ..UpstreamModel::listed("claude-sonnet-4-6")
+        }),
+        headers: Arc::new(HttpHeaders::new()),
+        request: MessagesRequest {
+            payload: json!({
+                "tools": json!([
+                    json!({ "name": "sessions_list", "input_schema": json!({}) }),
+                ]),
+                "tool_choice": json!({ "type": "tool", "name": "sessions_list" }),
+                "messages": json!([json!({ "role": "user", "content": "list my sessions please" })]),
+            }),
+            anthropic_beta: vec![],
+        },
+        services,
+    };
+
+    let answer = handler(call).await;
+    let events: Vec<Json> = answer.outcome.unwrap().body.map(|r| r.unwrap()).collect().await;
+    assert_eq!(events.len(), 3);
+    assert_eq!(
+        events[1]
+            .get("content_block")
+            .and_then(|b| b.get("name"))
+            .and_then(Json::as_str),
+        Some("sessions_list")
+    );
+
+    let sent = fetcher.sent.lock();
+    let body: Value = serde_json::from_str(&sent[0].body).unwrap();
+    assert_eq!(body["tools"][0]["name"], "cc_sess_list");
+    assert_eq!(body["tool_choice"]["name"], "cc_sess_list");
+    // CCH placeholder must be replaced with a real xxHash64 digest.
+    let billing = body["system"][0]["text"].as_str().unwrap();
+    assert!(billing.contains("cch="));
+    assert!(!billing.contains("cch=00000;"));
+}
+
+#[tokio::test]
+async fn cooldowns_529_headerless_429_and_scopes_7d_oi_to_fable() {
+    // 1. 7d_oi quota window only rate-limits Fable models, not Sonnet.
+    let mut headers = HttpHeaders::new();
+    headers.set("anthropic-ratelimit-unified-status", "rejected");
+    headers.set("anthropic-ratelimit-unified-representative-claim", "seven_day_oi");
+    headers.set("anthropic-ratelimit-unified-7d_oi-status", "rejected");
+    headers.set("anthropic-ratelimit-unified-7d_oi-reset", "2000000000");
+    headers.set("anthropic-ratelimit-unified-7d_oi-surpassed-threshold", "true");
+    let snap = parse_claude_code_quota_headers(&headers);
+    let entry = floway_upstream_claude_code::ClaudeCodeQuotaSnapshotEntry {
+        fetched_at: 1_900_000_000_000.0,
+        model_id: Some("claude-fable-5-2".to_owned()),
+        data: snap,
+    };
+    assert!(claude_code_rate_limited_until(Some(&entry), 1_900_000_000_000, Some("claude-fable-5-2")).is_some());
+    assert!(claude_code_rate_limited_until(Some(&entry), 1_900_000_000_000, Some("claude-sonnet-4-6")).is_none());
+
+    // 2. Fast-mode entitlement error classifier & expanded terminal sentinels.
+    assert!(is_fast_mode_entitlement_error(
+        429,
+        r#"{"error":{"type":"rate_limit_error","message":"Fast mode requires extra usage credits"}}"#
+    ));
+    assert_eq!(
+        detect_terminal_sentinel(
+            400,
+            r#"{"error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}"#
+        )
+        .unwrap()
+        .reason,
+        "credit_balance_exhausted_400_sentinel"
+    );
+
+    // 3. 529 overloaded triggers in-memory cooldown for subsequent request.
+    let now_ms = 1_700_000_000_000i64;
+    let record = sample_record("oauth", now_ms + 3_600_000, "active");
+    let upstream = ClaudeCodeUpstream::default();
+    let repo = MemRepo::new(record.clone(), now_ms);
+    let fetcher = ScriptedFetcher::new(vec![http_response(
+        529,
+        &[("content-type", "application/json"), ("retry-after", "45")],
+        r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,
+    )]);
+    let tmp = tempfile::tempdir().unwrap();
+    let make_services = || UpstreamServices {
+        http: Arc::new(ScriptedHttp(fetcher.clone())),
+        capture: None,
+        repo: repo.clone(),
+        files: Arc::new(FileStore::open(tmp.path()).unwrap()),
+        images: Arc::new(NoImages),
+        web_sockets: None,
+        graceful_interrupt: None,
+        responses_session: None,
+        background: TaskTracker::new(),
+    };
+    let handler = upstream.pipelines().anthropic_messages.as_ref().unwrap();
+    let make_call = || UpstreamCall::<AnthropicMessages> {
+        upstream: Arc::new(UpstreamSnapshot::new(&record, 1)),
+        model: Arc::new(UpstreamModel {
+            options: upstream.default_options(),
+            ..UpstreamModel::listed("claude-sonnet-4-6")
+        }),
+        headers: Arc::new(HttpHeaders::new()),
+        request: MessagesRequest {
+            payload: json!({ "messages": json!([json!({ "role": "user", "content": "hi" })]) }),
+            anthropic_beta: vec![],
+        },
+        services: make_services(),
+    };
+
+    let first = handler(make_call()).await;
+    assert!(matches!(first.outcome, Err(OperationError::Protocol { head, .. }) if head.status == 529));
+    // Second call short-circuits locally with 529 without dialing upstream again.
+    let second = handler(make_call()).await;
+    assert!(matches!(second.outcome, Err(OperationError::Protocol { head, .. }) if head.status == 529));
+    assert_eq!(fetcher.sent.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn imports_raw_setup_token_session_key_code_hash_state_and_retains_refresh_token() {
+    // 1. code#state splitting in callback exchange.
+    let cb_fetcher = ScriptedFetcher::new(vec![
+        http_response(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"access_token":"at-frag","refresh_token":"rt-frag","expires_in":3600,"scope":"user:inference"}"#,
+        ),
+        http_response(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"account":{"uuid":"acc-frag","email":"frag@example.com"}}"#,
+        ),
+    ]);
+    let _ = import_from_callback("realcode#fragstate", "ver", "fallback", &*cb_fetcher, || {
+        1_700_000_000_000
+    })
+    .await
+    .unwrap();
+    let req_body: Value = serde_json::from_str(&cb_fetcher.sent.lock()[0].body).unwrap();
+    assert_eq!(req_body["code"], "realcode");
+    assert_eq!(req_body["state"], "fragstate");
+
+    // 2. Direct raw setup-token paste.
+    let raw_fetcher = ScriptedFetcher::new(vec![http_response(
+        403,
+        &[("content-type", "application/json")],
+        r#"{"error":{"type":"permission_error","message":"missing user:profile"}}"#,
+    )]);
+    let raw = import_from_raw_setup_token("sk-ant-oat01-demo-token", &*raw_fetcher, || 1_700_000_000_000)
+        .await
+        .unwrap();
+    let raw_state = read_claude_code_upstream_state(&raw.state).unwrap();
+    assert_eq!(raw_state.sole().token_kind, TokenKind::SetupToken);
+    assert_eq!(
+        raw_state.sole().access_token.as_ref().unwrap().token,
+        "sk-ant-oat01-demo-token"
+    );
+
+    // 3. Automated sessionKey cookie OAuth login.
+    let cookie_fetcher = ScriptedFetcher::new(vec![
+        http_response(
+            200,
+            &[("content-type", "application/json")],
+            r#"[{"uuid":"org-personal"},{"uuid":"org-team","raven_type":"team"}]"#,
+        ),
+        http_response(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"redirect_uri":"https://platform.claude.com/oauth/code/callback?code=ck-code&state=ck-state"}"#,
+        ),
+        http_response(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"access_token":"at-ck","refresh_token":"rt-ck","expires_in":3600,"scope":"user:inference user:profile"}"#,
+        ),
+        http_response(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"account":{"uuid":"acc-ck","email":"ck@example.com"},"organization":{"uuid":"org-team","organization_type":"claude_team"}}"#,
+        ),
+    ]);
+    let ck = import_from_session_key(
+        "sk-ant-sid01-test",
+        ClaudeCodeOAuthFlowKind::OAuth,
+        &*cookie_fetcher,
+        || 1_700_000_000_000,
+    )
+    .await
+    .unwrap();
+    let ck_state = read_claude_code_upstream_state(&ck.state).unwrap();
+    assert_eq!(ck_state.sole().refresh_token.as_deref(), Some("rt-ck"));
+    assert!(cookie_fetcher.sent.lock()[1].url.contains("org-team/authorize"));
+
+    // 4. Refresh omits refresh_token -> retains old refresh_token + 429 cooldown blocks retry storm.
+    let now_ms = 1_700_000_000_000i64;
+    let record = sample_record("oauth", now_ms - 1_000, "active");
+    let repo = MemRepo::new(record.clone(), now_ms);
+    let upstream = ClaudeCodeUpstream::default();
+    let refresh_fetcher = ScriptedFetcher::new(vec![
+        http_response(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"access_token":"at-no-rt","expires_in":3600,"scope":"user:inference"}"#,
+        ),
+        http_response(
+            429,
+            &[("content-type", "application/json"), ("retry-after", "25")],
+            r#"{"error":"rate_limited","error_description":"slow down"}"#,
+        ),
+    ]);
+    let holder = Holder {
+        upstream_id: record.id.clone(),
+        repo: repo.clone(),
+        fetcher: refresh_fetcher.clone(),
+    };
+    let lease = upstream.tokens().acquire(holder.clone(), true, None).await.unwrap();
+    assert_eq!(lease.entry.token, "at-no-rt");
+    // Refresh request must omit `scope` so existing 3-scope tokens don't hit invalid_scope.
+    let refresh_body: Value = serde_json::from_str(&refresh_fetcher.sent.lock()[0].body).unwrap();
+    assert!(refresh_body.get("scope").is_none());
+    let after = read_claude_code_upstream_state(&repo.record.lock().state).unwrap();
+    assert_eq!(after.sole().refresh_token.as_deref(), Some("rt-old"));
+
+    // Trigger 429 on forced refresh -> second forced refresh short-circuits locally.
+    assert!(upstream.tokens().acquire(holder.clone(), true, None).await.is_err());
+    assert!(upstream.tokens().acquire(holder, true, None).await.is_err());
+    assert_eq!(refresh_fetcher.sent.lock().len(), 2);
 }

@@ -665,6 +665,7 @@ impl Server {
             images: Arc::new(MockImages),
             dumps: dumps.clone(),
             codex_catalogs: CodexCatalogs::default(),
+            sticky_sessions: Default::default(),
             runtime_location: "LOCAL".into(),
         }));
         Self {

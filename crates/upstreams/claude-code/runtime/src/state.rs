@@ -3,6 +3,7 @@
 
 use floway_json::{js_number_string, read_finite};
 use floway_pricing::{decimal_string_to_number, multiply_decimal_strings};
+use floway_upstream_runtime::client_profiles::claude_code::ClaudeCodeDeviceProfile;
 use floway_upstream_runtime::services::UpstreamMetricObservation;
 use floway_upstream_shared::ValidationError;
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,9 @@ pub struct ClaudeCodeAccountCredential {
     pub access_token: Option<ClaudeCodeAccessTokenEntry>,
     pub quota_snapshot: Option<ClaudeCodeQuotaSnapshotEntry>,
     pub usage_probe_snapshot: Option<ClaudeCodeUsageProbeSnapshotEntry>,
+    /// Optional per-account persisted HTTP/device fingerprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_fingerprint: Option<ClaudeCodeDeviceProfile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,6 +131,7 @@ const CREDENTIAL_KEYS: &[&str] = &[
     "accessToken",
     "quotaSnapshot",
     "usageProbeSnapshot",
+    "deviceFingerprint",
 ];
 const STATE_KEYS: &[&str] = &["accounts"];
 
@@ -329,6 +334,14 @@ fn assert_account_credential(value: &Value, where_label: &str) -> Result<ClaudeC
         }
     };
 
+    let device_fingerprint = match obj.get("deviceFingerprint") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            serde_json::from_value::<ClaudeCodeDeviceProfile>(v.clone())
+                .map_err(|err| ValidationError(format!("{where_label}.deviceFingerprint is invalid: {err}")))?,
+        ),
+    };
+
     Ok(ClaudeCodeAccountCredential {
         account_uuid,
         token_kind,
@@ -339,6 +352,7 @@ fn assert_account_credential(value: &Value, where_label: &str) -> Result<ClaudeC
         access_token,
         quota_snapshot,
         usage_probe_snapshot,
+        device_fingerprint,
     })
 }
 
@@ -391,6 +405,10 @@ pub fn claude_code_quota_metrics(snapshot: &ClaudeCodeQuotaSnapshot) -> Vec<Upst
     let entries = [
         ("five_hour", snapshot.five_hour.as_ref().and_then(|w| w.utilization)),
         ("seven_day", snapshot.seven_day.as_ref().and_then(|w| w.utilization)),
+        (
+            "seven_day_oi",
+            snapshot.seven_day_oi.as_ref().and_then(|w| w.utilization),
+        ),
         ("extra_usage", snapshot.overage.as_ref().and_then(|w| w.utilization)),
     ];
     for (key, utilization) in entries {

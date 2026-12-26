@@ -1,6 +1,9 @@
 //! Claude Code credential import paths (OAuth PKCE callback, setup-token
-//! callback, and `~/.claude/.credentials.json`). Port of
+//! callback, raw setup-token paste, cookie `sessionKey`, and
+//! `~/.claude/.credentials.json`). Port of
 //! `upstreams/claude-code/runtime/src/auth/import.ts`.
+
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use floway_http::Fetcher;
@@ -9,12 +12,13 @@ use floway_json::{parse_as_js, read_finite};
 use serde_json::{Map, Value};
 
 use crate::config::{ClaudeCodeAccountIdentity, ClaudeCodeUpstreamConfig, SubscriptionType};
+use crate::constants::CLAUDE_CODE_SETUP_TOKEN_EXPIRES_IN_SECONDS;
 use crate::state::{
     AccountHealth, ClaudeCodeAccessTokenEntry, ClaudeCodeAccountCredential, ClaudeCodeUpstreamState, TokenKind,
 };
 
 use super::identity::fetch_identity;
-use super::oauth::{ClaudeCodeOAuthFlowKind, exchange_authorization_code};
+use super::oauth::{ClaudeCodeOAuthFlowKind, authorize_with_session_key, exchange_authorization_code};
 
 pub struct ClaudeCodeImportResult {
     pub config: Value,
@@ -44,6 +48,7 @@ fn build_import_result(
         }),
         quota_snapshot: None,
         usage_probe_snapshot: None,
+        device_fingerprint: None,
     };
     let config = ClaudeCodeUpstreamConfig { accounts: [identity] };
     let state = ClaudeCodeUpstreamState { accounts: [credential] };
@@ -96,6 +101,59 @@ pub async fn import_from_setup_token_callback(
         TokenKind::SetupToken,
         tokens.access_token,
         None,
+        now_ms as f64 + tokens.expires_in * 1000.0,
+        now_ms,
+    ))
+}
+
+/// Imports a pre-issued Setup Token string (such as `sk-ant-oat01-...` printed
+/// by `claude setup-token`) directly without re-running the browser callback.
+pub async fn import_from_raw_setup_token(
+    raw_token: &str,
+    fetcher: &dyn Fetcher,
+    now: impl Fn() -> i64,
+) -> Result<ClaudeCodeImportResult> {
+    let token = raw_token.trim();
+    if token.is_empty() {
+        bail!("setup_token must be a non-empty string");
+    }
+    let identity = fetch_identity(token, fetcher).await?;
+    let now_ms = now();
+    Ok(build_import_result(
+        identity,
+        TokenKind::SetupToken,
+        token.to_owned(),
+        None,
+        now_ms as f64 + CLAUDE_CODE_SETUP_TOKEN_EXPIRES_IN_SECONDS as f64 * 1000.0,
+        now_ms,
+    ))
+}
+
+/// Automated OAuth or Setup-Token import via a claude.ai `sessionKey` cookie.
+pub async fn import_from_session_key(
+    session_key: &str,
+    kind: ClaudeCodeOAuthFlowKind,
+    fetcher: &dyn Fetcher,
+    now: impl Fn() -> i64,
+) -> Result<ClaudeCodeImportResult> {
+    let tokens = authorize_with_session_key(session_key, kind, fetcher).await?;
+    let (token_kind, refresh_token) = match kind {
+        ClaudeCodeOAuthFlowKind::OAuth => {
+            let rt = tokens
+                .refresh_token
+                .filter(|s| !s.is_empty())
+                .context("Claude Code OAuth /token response missing refresh_token on sessionKey exchange")?;
+            (TokenKind::OAuth, Some(rt))
+        }
+        ClaudeCodeOAuthFlowKind::SetupToken => (TokenKind::SetupToken, None),
+    };
+    let identity = fetch_identity(&tokens.access_token, fetcher).await?;
+    let now_ms = now();
+    Ok(build_import_result(
+        identity,
+        token_kind,
+        tokens.access_token,
+        refresh_token,
         now_ms as f64 + tokens.expires_in * 1000.0,
         now_ms,
     ))
@@ -157,4 +215,33 @@ pub async fn import_from_credentials_json(
         expires_at,
         now(),
     ))
+}
+
+/// Resolves the default local Claude Code credentials path
+/// (`$CLAUDE_CONFIG_DIR/.credentials.json` or `~/.claude/.credentials.json`).
+pub fn default_claude_credentials_path() -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR")
+        && !dir.trim().is_empty()
+    {
+        return Some(PathBuf::from(dir).join(".credentials.json"));
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(PathBuf::from(home).join(".claude").join(".credentials.json"))
+}
+
+/// Reads local Claude Code CLI credentials from `path` (or the default
+/// `~/.claude/.credentials.json` location) and imports them.
+pub async fn import_from_local_claude_credentials(
+    path: Option<&Path>,
+    fetcher: &dyn Fetcher,
+    now: impl Fn() -> i64,
+) -> Result<ClaudeCodeImportResult> {
+    let resolved = match path {
+        Some(p) => p.to_path_buf(),
+        None => default_claude_credentials_path()
+            .context("Could not determine local Claude Code credentials directory (set CLAUDE_CONFIG_DIR or HOME)")?,
+    };
+    let raw = std::fs::read_to_string(&resolved)
+        .with_context(|| format!("Failed to read Claude Code credentials at {}", resolved.display()))?;
+    import_from_credentials_json(&raw, fetcher, now).await
 }

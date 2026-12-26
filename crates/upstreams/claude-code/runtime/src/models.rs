@@ -48,6 +48,7 @@ pub struct ClaudeCodeApiModel {
     pub id: String,
     pub display_name: String,
     pub max_input_tokens: f64,
+    pub max_output_tokens: Option<f64>,
     pub capabilities: Option<ApiModelCapabilities>,
 }
 
@@ -126,11 +127,13 @@ fn assert_api_model(value: &Value) -> Result<ClaudeCodeApiModel> {
         .get("max_input_tokens")
         .and_then(read_finite)
         .with_context(|| format!("Claude Code /v1/models entry {id} missing max_input_tokens"))?;
+    let max_output_tokens = obj.get("max_tokens").and_then(read_finite);
     let capabilities = parse_capabilities(obj.get("capabilities"));
     Ok(ClaudeCodeApiModel {
         id,
         display_name,
         max_input_tokens,
+        max_output_tokens,
         capabilities,
     })
 }
@@ -246,6 +249,31 @@ pub fn generation_from_capabilities(capabilities: Option<&ApiModelCapabilities>)
     (!generation.is_empty()).then_some(generation)
 }
 
+/// Fallback `max_output_tokens` when `/v1/models` omits `max_tokens`.
+fn default_max_output_tokens(alias: &str) -> f64 {
+    let lower = alias.to_ascii_lowercase();
+    if lower.contains("opus-5")
+        || lower.contains("sonnet-5")
+        || lower.contains("fable-5")
+        || lower.contains("mythos-5")
+        || lower.contains("opus-4-6")
+        || lower.contains("opus-4-7")
+        || lower.contains("opus-4-8")
+    {
+        128_000.0
+    } else if lower.contains("sonnet-4")
+        || lower.contains("opus-4-5")
+        || lower.contains("haiku-4-5")
+        || lower.contains("haiku-5")
+    {
+        64_000.0
+    } else if lower.contains("opus-4") {
+        32_000.0
+    } else {
+        8_192.0
+    }
+}
+
 /// `buildClaudeCodeCatalog`.
 pub fn build_catalog(api_models: &[ClaudeCodeApiModel], options: &UpstreamOptionValues) -> Vec<UpstreamModel> {
     api_models
@@ -254,6 +282,10 @@ pub fn build_catalog(api_models: &[ClaudeCodeApiModel], options: &UpstreamOption
             let alias = alias_from_api_id(&api.id);
             let pricing = pricing_for_public_model(alias);
             let generation = generation_from_capabilities(api.capabilities.as_ref());
+            let max_output_tokens = api
+                .max_output_tokens
+                .filter(|v| *v > 0.0)
+                .unwrap_or_else(|| default_max_output_tokens(alias));
             UpstreamModel {
                 id: alias.to_owned(),
                 upstream_model_id: api.id.clone(),
@@ -262,6 +294,7 @@ pub fn build_catalog(api_models: &[ClaudeCodeApiModel], options: &UpstreamOption
                 created: None,
                 limits: ModelLimits {
                     max_context_window_tokens: Some(api.max_input_tokens),
+                    max_output_tokens: Some(max_output_tokens),
                     ..ModelLimits::default()
                 },
                 kind: ModelKind::Generation,

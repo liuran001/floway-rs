@@ -31,6 +31,7 @@ pub use config::{
     assert_claude_code_upstream_record,
 };
 pub use models::{alias_from_api_id, build_catalog, fetch_models_list, generation_from_capabilities};
+pub use pipelines::ClaudeCodeRuntimeCaches;
 pub use pricing::pricing_for_public_model;
 pub use quota::{
     ClaudeCodeQuotaOverage, ClaudeCodeQuotaSevenDay, ClaudeCodeQuotaSnapshot, ClaudeCodeQuotaWindow,
@@ -41,8 +42,10 @@ pub use state::{
     ClaudeCodeUpstreamState, ClaudeCodeUsageProbeSnapshotEntry, TokenKind, claude_code_probe_metrics,
     claude_code_quota_metrics, read_claude_code_upstream_state, replace_sole_account,
 };
-pub use terminal_sentinel::{ClaudeCodeTerminalSentinel, detect_terminal_sentinel};
-pub use usage_probe::{ClaudeCodeUsageProbeResult, fetch_usage_probe, merge_usage_probe, persist_usage_probe};
+pub use terminal_sentinel::{ClaudeCodeTerminalSentinel, detect_terminal_sentinel, is_fast_mode_entitlement_error};
+pub use usage_probe::{
+    ClaudeCodeUsageProbeResult, UsageProbeCache, fetch_usage_probe, merge_usage_probe, persist_usage_probe,
+};
 
 pub const KIND: &str = "claude-code";
 
@@ -61,15 +64,21 @@ pub fn default_options() -> UpstreamOptionValues {
 /// `claudeCodeUpstreamRegistration`.
 pub struct ClaudeCodeUpstream {
     tokens: Arc<AccessTokens>,
+    caches: Arc<ClaudeCodeRuntimeCaches>,
+    usage_probes: Arc<UsageProbeCache>,
     pipelines: UpstreamPipelines,
 }
 
 impl Default for ClaudeCodeUpstream {
     fn default() -> Self {
         let tokens = Arc::new(AccessTokens::default());
+        let caches = Arc::new(ClaudeCodeRuntimeCaches::default());
+        let usage_probes = Arc::new(UsageProbeCache::default());
         Self {
-            pipelines: pipelines::claude_code_pipelines(&tokens),
+            pipelines: pipelines::claude_code_pipelines(&tokens, &caches),
             tokens,
+            caches,
+            usage_probes,
         }
     }
 }
@@ -79,6 +88,18 @@ impl ClaudeCodeUpstream {
     /// refresh an account at once.
     pub fn tokens(&self) -> &AccessTokens {
         &self.tokens
+    }
+
+    /// Runtime caches shared across data-plane requests (device profiles and
+    /// temporary overload/rate-limit cooldowns).
+    pub fn caches(&self) -> &ClaudeCodeRuntimeCaches {
+        &self.caches
+    }
+
+    /// Single-flight cached `/api/oauth/usage` probe store shared by control
+    /// plane and scheduled refreshes.
+    pub fn usage_probes(&self) -> &UsageProbeCache {
+        &self.usage_probes
     }
 
     async fn models(&self, record: &UpstreamRecord, access: UpstreamAccess) -> Result<Vec<UpstreamModel>> {
@@ -114,7 +135,16 @@ impl ClaudeCodeUpstream {
             fetcher: access.fetcher.clone(),
         };
         let lease = self.tokens.acquire(holder, false, None).await?;
-        let probe = fetch_usage_probe(&lease.entry.token, &*access.fetcher, access.repo.now_ms()).await?;
+        let probe = self
+            .usage_probes
+            .fetch_cached(
+                &record.id,
+                lease.entry.token,
+                access.fetcher.clone(),
+                access.repo.now_ms(),
+                false,
+            )
+            .await?;
         persist_usage_probe(&record.id, &probe, &*access.repo).await
     }
 }

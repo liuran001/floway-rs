@@ -146,6 +146,49 @@ async fn alpn_is_offered_when_asked() {
 }
 
 #[tokio::test]
+async fn claude_code_tls_profiles_select_alpn_and_handshakes() {
+    use floway_http::TlsClientProfile;
+
+    assert_eq!(
+        TlsClientProfile::for_host("api.anthropic.com"),
+        TlsClientProfile::ClaudeCodeMessages
+    );
+    assert_eq!(
+        TlsClientProfile::for_host("platform.claude.com"),
+        TlsClientProfile::ClaudeCodeOAuth
+    );
+    assert_eq!(
+        TlsClientProfile::for_host("claude.ai"),
+        TlsClientProfile::ClaudeCodeOAuth
+    );
+    assert_eq!(TlsClientProfile::for_host("example.com"), TlsClientProfile::Default);
+
+    let port = tls_server().await;
+    // OAuth profile omits ALPN even if caller passed one.
+    let tcp = connect_tcp("127.0.0.1", port).await.unwrap();
+    let oauth_opts = TlsOptions {
+        host: "127.0.0.1".into(),
+        insecure: true,
+        alpn: Some(vec!["http/1.1".into()]),
+        profile: TlsClientProfile::ClaudeCodeOAuth,
+        ..TlsOptions::default()
+    };
+    let (_, oauth_alpn) = start_tls(Box::new(tcp), &oauth_opts).await.unwrap();
+    assert_eq!(oauth_alpn, None);
+
+    // Messages profile defaults to http/1.1 ALPN.
+    let tcp2 = connect_tcp("127.0.0.1", port).await.unwrap();
+    let msg_opts = TlsOptions {
+        host: "127.0.0.1".into(),
+        insecure: true,
+        profile: TlsClientProfile::ClaudeCodeMessages,
+        ..TlsOptions::default()
+    };
+    let (_, msg_alpn) = start_tls(Box::new(tcp2), &msg_opts).await.unwrap();
+    assert_eq!(msg_alpn.as_deref(), Some(&b"http/1.1"[..]));
+}
+
+#[tokio::test]
 async fn bracketed_host_is_normalized() {
     // `[127.0.0.1]` normalizes to the bare literal before resolution.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

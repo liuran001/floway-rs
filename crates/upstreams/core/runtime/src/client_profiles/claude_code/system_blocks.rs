@@ -98,9 +98,15 @@ pub fn pick_default_template_block(model_id: &str) -> Json {
 /// <https://github.com/Wei-Shaw/sub2api/blob/4a5665da5b2c6b83c4597844ea6e573746c821b1/backend/internal/service/gateway_billing_block.go#L13>
 const FINGERPRINT_SALT_ASCII: &[u8] = b"59cf53e54c78";
 
-/// Byte indices into the first user-role text; see `FINGERPRINT_SALT_ASCII`.
+/// UTF-16 code unit indices into the first user-role text; see
+/// `FINGERPRINT_SALT_ASCII`. Official Claude Code runs in JS/Node and indexes
+/// UTF-16 code units (`str[idx]` / `charCodeAt`), not UTF-8 bytes.
 const FINGERPRINT_INDICES: [usize; 3] = [4, 7, 20];
 const MAX_FINGERPRINT_INDEX: usize = 20;
+
+/// xxHash64 seed used by Claude Code's `cch=` billing header signature.
+/// Matches CLIProxyAPI's signed billing path.
+pub const BILLING_CCH_XXH64_SEED: u64 = 0x4D65_9218_E32A_3268;
 
 /// `extractFirstUserText`.
 pub fn extract_first_user_text(body: &Json) -> Option<&Text> {
@@ -127,14 +133,16 @@ pub fn extract_first_user_text(body: &Json) -> Option<&Text> {
     None
 }
 
-fn inline_fingerprint_bytes(text: Option<&Text>) -> Option<&[u8]> {
+fn inline_fingerprint_str(text: Option<&Text>) -> Option<&str> {
     let Some(text) = text else {
-        return Some(b"");
+        return Some("");
     };
     match text {
-        Text::Inline(s) => Some(s.as_bytes()),
+        Text::Inline(s) => Some(s),
         Text::Lazy(lazy) => match lazy.chunks().first() {
-            Some(LazyTextChunk::Inline(prefix)) if prefix.len() > MAX_FINGERPRINT_INDEX => Some(prefix.as_bytes()),
+            Some(LazyTextChunk::Inline(prefix)) if prefix.encode_utf16().count() > MAX_FINGERPRINT_INDEX => {
+                Some(prefix)
+            }
             _ => None,
         },
     }
@@ -142,40 +150,188 @@ fn inline_fingerprint_bytes(text: Option<&Text>) -> Option<&[u8]> {
 
 /// `firstUserFingerprintNeedsUnspill`.
 pub fn first_user_fingerprint_needs_unspill(text: Option<&Text>) -> bool {
-    matches!(text, Some(Text::Lazy(_))) && inline_fingerprint_bytes(text).is_none()
+    matches!(text, Some(Text::Lazy(_))) && inline_fingerprint_str(text).is_none()
 }
 
-/// `computeCcVersionFingerprint`: `SHA-256(salt + body-derived 3 bytes + version)`,
+/// `computeCcVersionFingerprint`: `SHA-256(salt + body-derived 3 UTF-16 chars + version)`,
 /// first 3 lowercase hex chars.
 pub fn compute_cc_version_fingerprint(
     version: &str,
     body: &Json,
     first_user_text_override: Option<&str>,
 ) -> Result<String> {
-    let utf8 = match inline_fingerprint_bytes(extract_first_user_text(body)) {
-        Some(bytes) => bytes,
+    let source = match inline_fingerprint_str(extract_first_user_text(body)) {
+        Some(text) => text,
         None => match first_user_text_override {
-            Some(override_text) => override_text.as_bytes(),
+            Some(override_text) => override_text,
             None => {
                 bail!("Cannot compute Claude Code version fingerprint from spilled LazyText; unspill before calling")
             }
         },
     };
-    let mut chars = [0u8; 3];
-    for (slot, &idx) in chars.iter_mut().zip(&FINGERPRINT_INDICES) {
-        *slot = utf8.get(idx).copied().unwrap_or(0x30);
+    let utf16: Vec<u16> = source.encode_utf16().take(MAX_FINGERPRINT_INDEX + 1).collect();
+    let mut sampled = String::with_capacity(12);
+    for &idx in &FINGERPRINT_INDICES {
+        let unit = utf16.get(idx).copied().unwrap_or(u16::from(b'0'));
+        sampled.push(char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
     }
     let mut hasher = Sha256::new();
     hasher.update(FINGERPRINT_SALT_ASCII);
-    hasher.update(chars);
+    hasher.update(sampled.as_bytes());
     hasher.update(version.as_bytes());
     let digest = hasher.finalize();
     Ok(encode_hex(&digest)[..3].to_owned())
 }
 
+/// Pure safe-Rust standard XXH64 implementation for Claude Code `cch=` signing.
+pub fn xxhash64(input: &[u8], seed: u64) -> u64 {
+    const P1: u64 = 0x9E37_79B1_85EB_CA87;
+    const P2: u64 = 0xC2B2_AE3D_27D4_EB4F;
+    const P3: u64 = 0x1656_67B1_9E37_79F9;
+    const P4: u64 = 0x85EB_CA77_C2B2_AE63;
+    const P5: u64 = 0x27D4_EB2F_1656_67C5;
+
+    let read_u64 = |slice: &[u8]| u64::from_le_bytes(slice.try_into().expect("8 bytes"));
+    let read_u32 = |slice: &[u8]| u32::from_le_bytes(slice.try_into().expect("4 bytes"));
+    let round = |acc: u64, lane: u64| acc.wrapping_add(lane.wrapping_mul(P2)).rotate_left(31).wrapping_mul(P1);
+    let merge_round = |mut acc: u64, val: u64| {
+        let val = round(0, val);
+        acc ^= val;
+        acc.wrapping_mul(P1).wrapping_add(P4)
+    };
+
+    let len = input.len();
+    let mut i = 0usize;
+    let mut h64 = if len >= 32 {
+        let mut v1 = seed.wrapping_add(P1).wrapping_add(P2);
+        let mut v2 = seed.wrapping_add(P2);
+        let mut v3 = seed;
+        let mut v4 = seed.wrapping_sub(P1);
+
+        while i + 32 <= len {
+            v1 = round(v1, read_u64(&input[i..i + 8]));
+            v2 = round(v2, read_u64(&input[i + 8..i + 16]));
+            v3 = round(v3, read_u64(&input[i + 16..i + 24]));
+            v4 = round(v4, read_u64(&input[i + 24..i + 32]));
+            i += 32;
+        }
+
+        let mut h = v1
+            .rotate_left(1)
+            .wrapping_add(v2.rotate_left(7))
+            .wrapping_add(v3.rotate_left(12))
+            .wrapping_add(v4.rotate_left(18));
+        h = merge_round(h, v1);
+        h = merge_round(h, v2);
+        h = merge_round(h, v3);
+        merge_round(h, v4)
+    } else {
+        seed.wrapping_add(P5)
+    };
+
+    h64 = h64.wrapping_add(len as u64);
+
+    while i + 8 <= len {
+        let k1 = round(0, read_u64(&input[i..i + 8]));
+        h64 ^= k1;
+        h64 = h64.rotate_left(27).wrapping_mul(P1).wrapping_add(P4);
+        i += 8;
+    }
+
+    if i + 4 <= len {
+        h64 ^= u64::from(read_u32(&input[i..i + 4])).wrapping_mul(P1);
+        h64 = h64.rotate_left(23).wrapping_mul(P2).wrapping_add(P3);
+        i += 4;
+    }
+
+    while i < len {
+        h64 ^= u64::from(input[i]).wrapping_mul(P5);
+        h64 = h64.rotate_left(11).wrapping_mul(P1);
+        i += 1;
+    }
+
+    h64 ^= h64 >> 33;
+    h64 = h64.wrapping_mul(P2);
+    h64 ^= h64 >> 29;
+    h64 = h64.wrapping_mul(P3);
+    h64 ^ (h64 >> 32)
+}
+
+fn normalize_cch_value(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.shift_remove("max_tokens");
+            map.shift_remove("fallbacks");
+            map.shift_remove("fallback_credit_token");
+            if let Some(model) = map.get_mut("model")
+                && model.is_string()
+            {
+                *model = serde_json::Value::String(String::new());
+            }
+            for child in map.values_mut() {
+                normalize_cch_value(child);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                normalize_cch_value(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Computes the 5-hex CCH digest over the normalized Claude Code JSON body
+/// view (matching CLIProxyAPI's `normalizeClaudeCCHInput` / Claude Code
+/// 2.1.220+):
+/// - zeros the 5 `cch=` hex digits to `00000`,
+/// - replaces every string `"model"` member with `""`,
+/// - omits `"max_tokens"`, `"fallbacks"`, and `"fallback_credit_token"`,
+/// - hashes the normalized JSON bytes with XXH64 (`BILLING_CCH_XXH64_SEED`),
+///   returning the low 20 bits formatted as 5 lowercase hex digits.
+pub fn compute_billing_cch_hex(body: &str) -> Option<String> {
+    const MARKER: &str = "cch=";
+    let start = body.find(MARKER)?;
+    let digits_start = start + MARKER.len();
+    let digits_end = digits_start + 5;
+    if digits_end > body.len()
+        || !body.as_bytes()[digits_start..digits_end]
+            .iter()
+            .all(u8::is_ascii_hexdigit)
+    {
+        return None;
+    }
+    let mut zeroed = body.as_bytes().to_vec();
+    zeroed[digits_start..digits_end].copy_from_slice(b"00000");
+    let zeroed_str = std::str::from_utf8(&zeroed).ok()?;
+
+    let hash_input: Vec<u8> = if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(zeroed_str) {
+        normalize_cch_value(&mut parsed);
+        serde_json::to_vec(&parsed).ok()?
+    } else {
+        zeroed
+    };
+    let digest = xxhash64(&hash_input, BILLING_CCH_XXH64_SEED) & 0xF_FFFF;
+    Some(format!("{digest:05x}"))
+}
+
+/// Signs the `cch=<5-hex>` token inside a serialized Anthropic Messages JSON
+/// body while keeping the outgoing JSON byte-for-byte intact apart from the 5
+/// hex digits. Returns `None` if no `cch=<5-hex>` marker is present.
+pub fn sign_billing_cch_in_json(body: &str) -> Option<String> {
+    const MARKER: &str = "cch=";
+    let start = body.find(MARKER)?;
+    let digits_start = start + MARKER.len();
+    let digits_end = digits_start + 5;
+    let hex = compute_billing_cch_hex(body)?;
+    let mut out = body.as_bytes().to_vec();
+    out[digits_start..digits_end].copy_from_slice(hex.as_bytes());
+    String::from_utf8(out).ok()
+}
+
 /// `buildBillingBlock`.
-/// `cch=00000` is a literal placeholder, not a client-computed hash.
-/// <https://github.com/Wei-Shaw/sub2api/commit/e51c9e50b5376cb486a0b7123e5f1ec026d5c526>
+/// Emits the `cch=00000;` placeholder which first-party OAuth paths sign on
+/// the final serialized JSON body via [`sign_billing_cch_in_json`].
 pub fn build_billing_block(version: &str, fingerprint: &str) -> Json {
     json!({
         "type": "text",
@@ -360,12 +516,50 @@ mod tests {
     }
 
     #[test]
-    fn computes_deterministic_version_fingerprint() {
+    fn computes_deterministic_version_fingerprint_with_utf16_indexing() {
         let body = json!({
             "messages": json!([json!({ "role": "user", "content": "Hello, world! This is a test message." })])
         });
         let fp = compute_cc_version_fingerprint("2.1.333", &body, None).unwrap();
         assert_eq!(fp.len(), 3);
         assert!(fp.chars().all(|c| c.is_ascii_hexdigit()));
+
+        // CJK text: UTF-16 code unit indexing samples characters at [4, 7, 20],
+        // NOT raw UTF-8 continuation bytes.
+        let cjk = "你好世界测试一下这是一个较长的中文提示词用来验证索引位置";
+        let cjk_body = json!({
+            "messages": json!([json!({ "role": "user", "content": cjk })])
+        });
+        let fp_cjk = compute_cc_version_fingerprint("2.1.333", &cjk_body, None).unwrap();
+        let mut expected_hasher = Sha256::new();
+        expected_hasher.update(FINGERPRINT_SALT_ASCII);
+        let chars: Vec<char> = cjk.chars().collect();
+        let expected_sample: String = [chars[4], chars[7], chars[20]].into_iter().collect();
+        expected_hasher.update(expected_sample.as_bytes());
+        expected_hasher.update(b"2.1.333");
+        assert_eq!(fp_cjk, encode_hex(&expected_hasher.finalize())[..3]);
+    }
+
+    #[test]
+    fn xxhash64_matches_reference_vectors_and_signs_cch_idempotently() {
+        assert_eq!(xxhash64(b"", 0), 0xef46_db37_51d8_e999);
+        assert_eq!(xxhash64(b"abc", 0), 0x44bc_2cf5_ad77_0999);
+        assert_eq!(
+            xxhash64(b"The quick brown fox jumps over the lazy dog", 0),
+            0x0b24_2d36_1fda_71bc
+        );
+
+        let raw = r#"{"model":"claude-sonnet-4-6","max_tokens":4096,"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.333.abc; cc_entrypoint=cli; cch=00000;"}],"messages":[{"role":"user","content":"hi"}]}"#;
+        let signed = sign_billing_cch_in_json(raw).unwrap();
+        assert!(!signed.contains("cch=00000;"));
+        // Re-signing an already signed body yields the exact same digest.
+        assert_eq!(sign_billing_cch_in_json(&signed).unwrap(), signed);
+
+        // Changing model or max_tokens must produce the exact same CCH digest,
+        // whereas changing messages must produce a different digest.
+        let diff_dispatch = r#"{"model":"claude-opus-4-6","max_tokens":128000,"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.333.abc; cc_entrypoint=cli; cch=00000;"}],"messages":[{"role":"user","content":"hi"}]}"#;
+        let diff_msg = r#"{"model":"claude-sonnet-4-6","max_tokens":4096,"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.333.abc; cc_entrypoint=cli; cch=00000;"}],"messages":[{"role":"user","content":"bye"}]}"#;
+        assert_eq!(compute_billing_cch_hex(raw), compute_billing_cch_hex(diff_dispatch));
+        assert_ne!(compute_billing_cch_hex(raw), compute_billing_cch_hex(diff_msg));
     }
 }

@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
-use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{Resumption, WebPkiServerVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
@@ -21,6 +21,34 @@ use tokio_rustls::client::TlsStream;
 
 use crate::io::{BoxedIo, PrefixedIo};
 use crate::socket::normalize_dial_host;
+
+/// TLS client profile controlling cipher suite order, ALPN, and session
+/// resumption so Anthropic first-party hosts see Node.js/OpenSSL-shaped
+/// handshakes (including ALPN-free HTTP/1.1 for OAuth control-plane hosts).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TlsClientProfile {
+    #[default]
+    Default,
+    /// Node.js/OpenSSL-ordered cipher suites with HTTP/1.1 ALPN and session
+    /// resumption for `api.anthropic.com`.
+    ClaudeCodeMessages,
+    /// Node.js/OpenSSL-ordered cipher suites with ALPN omitted (matching
+    /// Claude Code's OAuth control-plane HTTP/1.1 transport).
+    ClaudeCodeOAuth,
+}
+
+impl TlsClientProfile {
+    /// Automatically selects a first-party Claude TLS profile for known
+    /// Anthropic/Claude hosts.
+    pub fn for_host(host: &str) -> Self {
+        let lower = host.trim_end_matches('.').to_ascii_lowercase();
+        match lower.as_str() {
+            "platform.claude.com" | "claude.ai" | "claude.com" => Self::ClaudeCodeOAuth,
+            "api.anthropic.com" => Self::ClaudeCodeMessages,
+            _ => Self::Default,
+        }
+    }
+}
 
 /// `TlsUpgradeOptions`.
 #[derive(Clone, Debug, Default)]
@@ -34,6 +62,8 @@ pub struct TlsOptions {
     pub insecure: bool,
     /// Bytes written raw, ahead of the ClientHello.
     pub prefix: Option<Bytes>,
+    /// ClientHello / resumption profile.
+    pub profile: TlsClientProfile,
 }
 
 fn provider() -> Arc<CryptoProvider> {
@@ -41,6 +71,37 @@ fn provider() -> Arc<CryptoProvider> {
     PROVIDER
         .get_or_init(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .clone()
+}
+
+/// Node.js (OpenSSL 3.x) cipher suite ordering over `aws-lc-rs`: TLS 1.3
+/// AES-256 -> ChaCha20 -> AES-128 followed by ECDHE TLS 1.2 suites.
+fn node_openssl_provider() -> Arc<CryptoProvider> {
+    static PROVIDER: OnceLock<Arc<CryptoProvider>> = OnceLock::new();
+    PROVIDER
+        .get_or_init(|| {
+            use rustls::crypto::aws_lc_rs::cipher_suite as cs;
+            let mut p = rustls::crypto::aws_lc_rs::default_provider();
+            p.cipher_suites = vec![
+                cs::TLS13_AES_256_GCM_SHA384,
+                cs::TLS13_CHACHA20_POLY1305_SHA256,
+                cs::TLS13_AES_128_GCM_SHA256,
+                cs::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+                cs::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+                cs::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+                cs::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+                cs::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+                cs::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            ];
+            Arc::new(p)
+        })
+        .clone()
+}
+
+fn provider_for(profile: TlsClientProfile) -> Arc<CryptoProvider> {
+    match profile {
+        TlsClientProfile::Default => provider(),
+        TlsClientProfile::ClaudeCodeMessages | TlsClientProfile::ClaudeCodeOAuth => node_openssl_provider(),
+    }
 }
 
 fn roots() -> Arc<RootCertStore> {
@@ -148,43 +209,91 @@ impl ServerCertVerifier for InsecureVerifier {
     }
 }
 
-fn base_builder() -> rustls::ConfigBuilder<ClientConfig, rustls::WantsVerifier> {
-    ClientConfig::builder_with_provider(provider())
+fn base_builder(profile: TlsClientProfile) -> rustls::ConfigBuilder<ClientConfig, rustls::WantsVerifier> {
+    ClientConfig::builder_with_provider(provider_for(profile))
         .with_safe_default_protocol_versions()
         .expect("aws-lc-rs supports the default protocol versions")
 }
 
 fn client_config(options: &TlsOptions, host: &str) -> io::Result<Arc<ClientConfig>> {
-    let alpn: Vec<Vec<u8>> = options.alpn.iter().flatten().map(|p| p.as_bytes().to_vec()).collect();
+    let profile = options.profile;
+    let alpn: Vec<Vec<u8>> = match profile {
+        // Claude Code's OAuth HTTP/1.1 transport intentionally omits ALPN.
+        TlsClientProfile::ClaudeCodeOAuth => Vec::new(),
+        TlsClientProfile::ClaudeCodeMessages => match &options.alpn {
+            Some(list) => list.iter().map(|p| p.as_bytes().to_vec()).collect(),
+            None => vec![b"http/1.1".to_vec()],
+        },
+        TlsClientProfile::Default => options.alpn.iter().flatten().map(|p| p.as_bytes().to_vec()).collect(),
+    };
     let identity = options
         .verify_host
         .as_deref()
         .map(normalize_dial_host)
         .filter(|v| *v != host);
 
-    // The common case (verify the SNI name, no ALPN) shares one config.
-    if !options.insecure && identity.is_none() && alpn.is_empty() {
-        static DEFAULT: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-        return Ok(DEFAULT
-            .get_or_init(|| Arc::new(base_builder().with_root_certificates(roots()).with_no_client_auth()))
-            .clone());
+    // Cached common configs share TLS session resumption memory per profile.
+    if !options.insecure && identity.is_none() {
+        if profile == TlsClientProfile::Default && alpn.is_empty() {
+            static DEFAULT: OnceLock<Arc<ClientConfig>> = OnceLock::new();
+            return Ok(DEFAULT
+                .get_or_init(|| {
+                    Arc::new(
+                        base_builder(TlsClientProfile::Default)
+                            .with_root_certificates(roots())
+                            .with_no_client_auth(),
+                    )
+                })
+                .clone());
+        }
+        if profile == TlsClientProfile::ClaudeCodeMessages && alpn.as_slice() == [b"http/1.1".to_vec()] {
+            static CC_MESSAGES: OnceLock<Arc<ClientConfig>> = OnceLock::new();
+            return Ok(CC_MESSAGES
+                .get_or_init(|| {
+                    let mut cfg = base_builder(TlsClientProfile::ClaudeCodeMessages)
+                        .with_root_certificates(roots())
+                        .with_no_client_auth();
+                    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+                    cfg.resumption = Resumption::in_memory_sessions(256);
+                    Arc::new(cfg)
+                })
+                .clone());
+        }
+        if profile == TlsClientProfile::ClaudeCodeOAuth {
+            static CC_OAUTH: OnceLock<Arc<ClientConfig>> = OnceLock::new();
+            return Ok(CC_OAUTH
+                .get_or_init(|| {
+                    let mut cfg = base_builder(TlsClientProfile::ClaudeCodeOAuth)
+                        .with_root_certificates(roots())
+                        .with_no_client_auth();
+                    cfg.alpn_protocols = Vec::new();
+                    cfg.resumption = Resumption::in_memory_sessions(64);
+                    Arc::new(cfg)
+                })
+                .clone());
+        }
     }
 
     let mut config = if options.insecure {
-        base_builder()
+        base_builder(profile)
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(InsecureVerifier))
             .with_no_client_auth()
     } else if let Some(identity) = identity {
         let identity = server_name(identity)?;
-        base_builder()
+        base_builder(profile)
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(IdentityVerifier { identity }))
             .with_no_client_auth()
     } else {
-        base_builder().with_root_certificates(roots()).with_no_client_auth()
+        base_builder(profile)
+            .with_root_certificates(roots())
+            .with_no_client_auth()
     };
     config.alpn_protocols = alpn;
+    if profile != TlsClientProfile::Default {
+        config.resumption = Resumption::in_memory_sessions(128);
+    }
     Ok(Arc::new(config))
 }
 

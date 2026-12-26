@@ -10,7 +10,7 @@ use floway_json::{Json, json};
 use floway_upstream_runtime::OperationError;
 use floway_upstream_runtime::ops::{AnthropicMessagesCountTokens, MessagesRequest, OperationOk, OperationResult};
 
-use super::{Parsed, affinity, errors, finish_request, parse, shape, web_search};
+use super::{Parsed, affinity, errors, finish_request, parse, shape, sticky, web_search};
 use crate::pipelines::chat::affinity::compatibility_of;
 use crate::pipelines::chat::count_tokens::{CountTokens, call_translated_count};
 use crate::pipelines::chat::{Attempt, Protocol, affine_candidates, pick_target};
@@ -48,9 +48,9 @@ async fn respond(
         unsupported: &|model| errors::unsupported_model(model, "/messages/count_tokens"),
     };
     let rank = |candidate: &_| carriers.rank(&request.payload, candidate);
-    let candidates = affine_candidates(
+    let mut candidates = affine_candidates(
         services,
-        model,
+        model.clone(),
         &TARGETS,
         errors,
         &[],
@@ -58,6 +58,18 @@ async fn respond(
         errors::routing_unavailable,
     )
     .await?;
+    let any_cc = candidates.iter().any(|c| c.upstream.kind == "claude-code");
+    let sticky_key =
+        sticky::derive_session_key(&services.caller.api_key.id, &model, &headers, &request.payload, any_cc);
+    if !carriers.has_owned()
+        && let Some(key) = &sticky_key
+        && let Some(preferred) = services
+            .environment
+            .sticky_sessions
+            .lookup(key, services.repo().now_ms())
+    {
+        sticky::prioritize_sticky(&mut candidates, &preferred);
+    }
     let attempt = |candidate| {
         let (headers, carriers) = (&headers, &carriers);
         let mut request = request.clone();

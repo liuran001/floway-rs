@@ -1,7 +1,7 @@
-//! Data-plane Anthropic Messages pipeline for Claude Code subscription
-//! upstreams. Port of `upstreams/claude-code/runtime/src/pipelines`.
+//! Data-plane Anthropic Messages and Count-Tokens pipelines for Claude Code
+//! subscription upstreams. Port of `upstreams/claude-code/runtime/src/pipelines`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Error, Result};
@@ -9,41 +9,162 @@ use async_stream::stream;
 use floway_http::HttpHeaders;
 use floway_json::date;
 use floway_json::string::truncated;
-use floway_json::{Json, json};
+use floway_json::{Json, ObjectExt as _, json};
 use floway_protocols::anthropic_messages::MessagesDecoder;
-use floway_protocols::common::{BufferedHttpBody, Decoded, SseReadable, StreamDecoder};
+use floway_protocols::common::{BufferedHttpBody, Decoded, HttpRequestBody, SseReadable, StreamDecoder};
 use floway_upstream_runtime::body::body_snippet;
 use floway_upstream_runtime::client_profiles::claude_code::{
-    ClaudeCodeProfileInput, is_allowed_claude_code_inbound_header,
+    ClaudeCodeDeviceProfile, ClaudeCodeProfileInput, ToolCloakMap, is_allowed_claude_code_inbound_header,
+    restore_tool_names_in_event, sign_billing_cch_in_json,
 };
-use floway_upstream_runtime::compose::streamed_with_model;
+use floway_upstream_runtime::compose::{streamed_with_model, with_model};
 use floway_upstream_runtime::http::set_anthropic_beta;
 use floway_upstream_runtime::oauth::find_error;
 use floway_upstream_runtime::ops::{
-    AnthropicMessages, EventStream, OperationOk, UpstreamCall, UpstreamPipelines, decode_error_body,
+    AnthropicMessages, AnthropicMessagesCountTokens, EventStream, OperationOk, UpstreamCall, UpstreamPipelines,
+    decode_error_body, decode_response,
 };
 use floway_upstream_runtime::send::{Exchange, FramedBody, FramedResponse, SseStream, exchange};
 use floway_upstream_runtime::services::{UpstreamRuntimeRepo, UpstreamServices, record_upstream_metrics};
 use floway_upstream_runtime::{OperationError, OutboundHttpRequest, ResponseHead, UpstreamContractError};
 use futures_util::StreamExt as _;
+use parking_lot::Mutex;
 use serde_json::{Value, json as serde_json};
 
 use crate::access_token::{AccessTokenLease, AccessTokens, Holder};
-use crate::auth::oauth::SessionTerminatedError;
+use crate::auth::oauth::{SessionTerminatedError, parse_retry_after_ms};
 use crate::client_profile::shape_claude_code_request;
-use crate::constants::ANTHROPIC_MESSAGES_ENDPOINT;
+use crate::constants::{ANTHROPIC_COUNT_TOKENS_ENDPOINT, ANTHROPIC_MESSAGES_ENDPOINT};
 use crate::quota::{ClaudeCodeQuotaSnapshot, claude_code_rate_limited_until, parse_claude_code_quota_headers};
 use crate::state::{
     AccountHealth, ClaudeCodeAccountCredential, ClaudeCodeQuotaSnapshotEntry, TokenKind, claude_code_quota_metrics,
     read_claude_code_upstream_state, replace_sole_account,
 };
-use crate::terminal_sentinel::detect_terminal_sentinel;
+use crate::terminal_sentinel::{detect_terminal_sentinel, is_fast_mode_entitlement_error};
 
 type MessagesCall = UpstreamCall<AnthropicMessages>;
-type Answer = Exchange<OperationOk<EventStream>>;
+type CountTokensCall = UpstreamCall<AnthropicMessagesCountTokens>;
+type MessagesAnswer = Exchange<OperationOk<EventStream>>;
+type CountTokensAnswer = Exchange<OperationOk<Json>>;
 
 const STREAM_DIAGNOSTIC_FRAME_LIMIT: usize = 3;
 const STREAM_DIAGNOSTIC_FRAME_DATA_CHARS: usize = 256;
+
+const OVERLOAD_529_DEFAULT_MS: u64 = 120_000;
+const OVERLOAD_529_MIN_MS: u64 = 15_000;
+const OVERLOAD_529_MAX_MS: u64 = 600_000;
+
+const HEADERLESS_429_DEFAULT_MS: u64 = 60_000;
+const HEADERLESS_429_MIN_MS: u64 = 5_000;
+const HEADERLESS_429_MAX_MS: u64 = 600_000;
+
+/// Fields Anthropic's `/v1/messages/count_tokens` endpoint rejects.
+const COUNT_TOKENS_DISALLOWED_FIELDS: &[&str] = &[
+    "metadata",
+    "context_management",
+    "diagnostics",
+    "stream",
+    "max_tokens",
+    "temperature",
+    "top_p",
+    "top_k",
+    "stop_sequences",
+    "service_tier",
+    "speed",
+];
+
+#[derive(Debug, Clone)]
+struct CooldownEntry {
+    until_ms: i64,
+    status: u16,
+    reason: &'static str,
+}
+
+/// Shared in-memory runtime caches per Claude Code upstream instance:
+/// per-account device fingerprints and temporary 529/429 cooldown windows.
+#[derive(Default)]
+pub struct ClaudeCodeRuntimeCaches {
+    device_profiles: Mutex<HashMap<String, ClaudeCodeDeviceProfile>>,
+    cooldowns: Mutex<HashMap<(String, Option<String>), CooldownEntry>>,
+}
+
+impl ClaudeCodeRuntimeCaches {
+    pub fn resolve_device_profile(
+        &self,
+        upstream_id: &str,
+        account: &ClaudeCodeAccountCredential,
+    ) -> ClaudeCodeDeviceProfile {
+        let mut profiles = self.device_profiles.lock();
+        profiles
+            .entry(upstream_id.to_owned())
+            .or_insert_with(|| {
+                account
+                    .device_fingerprint
+                    .clone()
+                    .unwrap_or_else(|| ClaudeCodeDeviceProfile::for_account(&account.account_uuid))
+            })
+            .clone()
+    }
+
+    pub fn observe_cc_headers(&self, upstream_id: &str, headers: &HttpHeaders) {
+        if let Some(profile) = self.device_profiles.lock().get_mut(upstream_id) {
+            profile.observe_client_headers(headers);
+        }
+    }
+
+    fn active_cooldown(&self, upstream_id: &str, model_id: &str, now_ms: i64) -> Option<CooldownEntry> {
+        let mut guard = self.cooldowns.lock();
+        let account_key = (upstream_id.to_owned(), None);
+        if let Some(entry) = guard.get(&account_key) {
+            if entry.until_ms > now_ms {
+                return Some(entry.clone());
+            }
+            guard.remove(&account_key);
+        }
+        let model_key = (upstream_id.to_owned(), Some(model_id.to_owned()));
+        if let Some(entry) = guard.get(&model_key) {
+            if entry.until_ms > now_ms {
+                return Some(entry.clone());
+            }
+            guard.remove(&model_key);
+        }
+        None
+    }
+
+    fn record_overload_529(&self, upstream_id: &str, now_ms: i64, retry_after_ms: Option<u64>) {
+        let delay = retry_after_ms
+            .unwrap_or(OVERLOAD_529_DEFAULT_MS)
+            .clamp(OVERLOAD_529_MIN_MS, OVERLOAD_529_MAX_MS);
+        self.cooldowns.lock().insert(
+            (upstream_id.to_owned(), None),
+            CooldownEntry {
+                until_ms: now_ms + delay as i64,
+                status: 529,
+                reason: "overloaded",
+            },
+        );
+    }
+
+    fn record_headerless_429(&self, upstream_id: &str, model_id: &str, now_ms: i64, retry_after_ms: Option<u64>) {
+        let delay = retry_after_ms
+            .unwrap_or(HEADERLESS_429_DEFAULT_MS)
+            .clamp(HEADERLESS_429_MIN_MS, HEADERLESS_429_MAX_MS);
+        self.cooldowns.lock().insert(
+            (upstream_id.to_owned(), Some(model_id.to_owned())),
+            CooldownEntry {
+                until_ms: now_ms + delay as i64,
+                status: 429,
+                reason: "rate_limited",
+            },
+        );
+    }
+
+    fn clear_cooldown(&self, upstream_id: &str, model_id: &str) {
+        let mut guard = self.cooldowns.lock();
+        guard.remove(&(upstream_id.to_owned(), None));
+        guard.remove(&(upstream_id.to_owned(), Some(model_id.to_owned())));
+    }
+}
 
 fn synthetic_503(message: &str) -> OperationError {
     OperationError::Protocol {
@@ -61,10 +182,22 @@ fn synthetic_503(message: &str) -> OperationError {
     }
 }
 
-fn synthetic_429(message: &str, retry_at_iso: &str, now_ms: i64) -> OperationError {
-    let retry_after_seconds = date::parse(retry_at_iso)
-        .map(|reset_ms| ((reset_ms - now_ms) as f64 / 1000.0).ceil().max(0.0) as u64)
-        .unwrap_or(0);
+fn synthetic_529(message: &str, retry_after_seconds: u64) -> OperationError {
+    let mut headers = HttpHeaders::new();
+    headers.set("retry-after", retry_after_seconds.to_string());
+    OperationError::Protocol {
+        head: ResponseHead { status: 529, headers },
+        error: json!({
+            "type": "error",
+            "error": json!({
+                "type": "overloaded_error",
+                "message": message,
+            }),
+        }),
+    }
+}
+
+fn synthetic_429_seconds(message: &str, retry_after_seconds: u64) -> OperationError {
     let mut headers = HttpHeaders::new();
     headers.set("retry-after", retry_after_seconds.to_string());
     OperationError::Protocol {
@@ -77,6 +210,13 @@ fn synthetic_429(message: &str, retry_at_iso: &str, now_ms: i64) -> OperationErr
             }),
         }),
     }
+}
+
+fn synthetic_429(message: &str, retry_at_iso: &str, now_ms: i64) -> OperationError {
+    let retry_after_seconds = date::parse(retry_at_iso)
+        .map(|reset_ms| ((reset_ms - now_ms) as f64 / 1000.0).ceil().max(0.0) as u64)
+        .unwrap_or(0);
+    synthetic_429_seconds(message, retry_after_seconds)
 }
 
 fn filter_inbound_headers(inbound: &HttpHeaders) -> HttpHeaders {
@@ -100,7 +240,57 @@ fn one_line_error(message: &str) -> String {
     }
 }
 
-fn decode_claude_code_stream(mut frames: SseStream, model_id: String, head: &ResponseHead) -> EventStream {
+/// Signs the `cch=00000` placeholder inside `system[0].text` over the exact
+/// serialized outgoing JSON payload (matching CLIProxyAPI's signed OAuth path).
+fn sign_cch_in_body(body: &mut HttpRequestBody) {
+    let HttpRequestBody::Json(payload) = body else {
+        return;
+    };
+    if payload.contains_lazy_text() {
+        return;
+    }
+    let has_cch = payload
+        .get("system")
+        .and_then(Json::as_array)
+        .and_then(|s| s.first())
+        .and_then(|b| b.get("text"))
+        .and_then(Json::as_str)
+        .is_some_and(|t| t.contains("cch="));
+    if !has_cch {
+        return;
+    }
+    let Ok(serialized) = payload.stringify() else {
+        return;
+    };
+    let Some(signed) = sign_billing_cch_in_json(&serialized) else {
+        return;
+    };
+    let Some(marker_pos) = signed.find("cch=") else {
+        return;
+    };
+    let digest = &signed[marker_pos + 4..marker_pos + 9];
+    if let Some(sys_text) = payload
+        .as_object_mut()
+        .and_then(|o| o.get_mut("system"))
+        .and_then(Json::as_array_mut)
+        .and_then(|arr| arr.first_mut())
+        .and_then(Json::as_object_mut)
+        && let Some(text) = sys_text.get("text").and_then(Json::as_str)
+        && let Some(idx) = text.find("cch=")
+        && idx + 9 <= text.len()
+    {
+        let mut updated = text.to_owned();
+        updated.replace_range(idx + 4..idx + 9, digest);
+        sys_text.set("text", updated);
+    }
+}
+
+fn decode_claude_code_stream(
+    mut frames: SseStream,
+    model_id: String,
+    head: &ResponseHead,
+    tool_cloak: Option<ToolCloakMap>,
+) -> EventStream {
     let request_id = head.headers.get("request-id").map(str::to_owned);
     let cf_ray = head.headers.get("cf-ray").map(str::to_owned);
     let trace_response = head.headers.get("traceresponse").map(str::to_owned);
@@ -150,7 +340,10 @@ fn decode_claude_code_stream(mut frames: SseStream, model_id: String, head: &Res
 
             match decoder.frame(&frame) {
                 Ok(Decoded::Skip) => {}
-                Ok(Decoded::Event(event)) => {
+                Ok(Decoded::Event(mut event)) => {
+                    if let Some(map) = &tool_cloak {
+                        restore_tool_names_in_event(map, &mut event);
+                    }
                     if event.get("type").and_then(Json::as_str) == Some("message_stop") {
                         terminal_event = Some("message_stop");
                     } else if event.get("type").and_then(Json::as_str) == Some("error") {
@@ -158,7 +351,10 @@ fn decode_claude_code_stream(mut frames: SseStream, model_id: String, head: &Res
                     }
                     yield Ok(event);
                 }
-                Ok(Decoded::Last(event)) => {
+                Ok(Decoded::Last(mut event)) => {
+                    if let Some(map) = &tool_cloak {
+                        restore_tool_names_in_event(map, &mut event);
+                    }
                     if event.get("type").and_then(Json::as_str) == Some("message_stop") {
                         terminal_event = Some("message_stop");
                     } else if event.get("type").and_then(Json::as_str) == Some("error") {
@@ -170,7 +366,10 @@ fn decode_claude_code_stream(mut frames: SseStream, model_id: String, head: &Res
                 }
                 Ok(Decoded::Rest(events)) => {
                     frames.finish();
-                    for event in events {
+                    for mut event in events {
+                        if let Some(map) = &tool_cloak {
+                            restore_tool_names_in_event(map, &mut event);
+                        }
                         if event.get("type").and_then(Json::as_str) == Some("message_stop") {
                             terminal_event = Some("message_stop");
                         } else if event.get("type").and_then(Json::as_str) == Some("error") {
@@ -212,6 +411,7 @@ fn decode_claude_code_stream(mut frames: SseStream, model_id: String, head: &Res
 fn decode_framed_messages(
     model_id: &str,
     response: FramedResponse,
+    tool_cloak: Option<ToolCloakMap>,
 ) -> Result<OperationOk<EventStream>, OperationError> {
     let FramedResponse { head, body } = response;
     if !head.is_success()
@@ -221,7 +421,7 @@ fn decode_framed_messages(
     }
     match body {
         FramedBody::Sse(frames) => {
-            let stream = decode_claude_code_stream(frames, model_id.to_owned(), &head);
+            let stream = decode_claude_code_stream(frames, model_id.to_owned(), &head, tool_cloak);
             Ok(OperationOk { head, body: stream })
         }
         FramedBody::Buffered(body) => {
@@ -302,14 +502,15 @@ async fn persist_quota_snapshot(
     Ok(())
 }
 
-fn capture_quota(services: &UpstreamServices, upstream_id: &str, model_id: &str, framed: &FramedResponse) {
+/// Returns `true` if `anthropic-ratelimit-*` headers were present and captured.
+fn capture_quota(services: &UpstreamServices, upstream_id: &str, model_id: &str, framed: &FramedResponse) -> bool {
     let should_capture = framed.head.is_success() || framed.head.status == 429;
     if !should_capture {
-        return;
+        return false;
     }
     let snapshot = parse_claude_code_quota_headers(&framed.head.headers);
     if snapshot.raw.is_empty() {
-        return;
+        return false;
     }
     let repo = services.repo.clone();
     let upstream_id = upstream_id.to_owned();
@@ -324,6 +525,7 @@ fn capture_quota(services: &UpstreamServices, upstream_id: &str, model_id: &str,
             );
         }
     });
+    true
 }
 
 fn extract_error_body_text(error: &OperationError) -> Option<String> {
@@ -383,32 +585,64 @@ async fn persist_terminal_account_state(
     Ok(())
 }
 
-fn observe_terminal_sentinel(services: &UpstreamServices, upstream_id: &str, answer: &Answer) {
+fn observe_error_side_effects<T>(
+    services: &UpstreamServices,
+    caches: &ClaudeCodeRuntimeCaches,
+    upstream_id: &str,
+    model_id: &str,
+    answer: &Exchange<OperationOk<T>>,
+) {
     let Err(error) = &answer.outcome else {
+        caches.clear_cooldown(upstream_id, model_id);
         return;
     };
-    let status = match error {
-        OperationError::Protocol { head, .. } | OperationError::Raw { head, .. }
-            if head.status == 400 || head.status == 403 =>
-        {
-            head.status
-        }
+    let head = match error {
+        OperationError::Protocol { head, .. } | OperationError::Raw { head, .. } => head,
         _ => return,
     };
-    let Some(body_text) = extract_error_body_text(error) else {
+    let body_text = extract_error_body_text(error);
+    let now_ms = services.repo.now_ms();
+
+    // 1. 529 overloaded -> temporary account-level overload cooldown.
+    if head.status == 529 {
+        let retry_ms = parse_retry_after_ms(&head.headers);
+        caches.record_overload_529(upstream_id, now_ms, retry_ms);
+        return;
+    }
+
+    // 2. Ordinary 429 without unified rate-limit headers -> short model-level
+    //    fallback cooldown, skipping request-scoped fast-mode entitlement errors.
+    if head.status == 429 {
+        let has_unified = !parse_claude_code_quota_headers(&head.headers).raw.is_empty();
+        let is_fast_entitlement = body_text
+            .as_deref()
+            .is_some_and(|text| is_fast_mode_entitlement_error(head.status, text));
+        if !has_unified && !is_fast_entitlement {
+            let retry_ms = parse_retry_after_ms(&head.headers);
+            caches.record_headerless_429(upstream_id, model_id, now_ms, retry_ms);
+        }
+        return;
+    }
+
+    // 3. 400/403 credential-class terminal sentinels -> flip account state.
+    if head.status != 400 && head.status != 403 {
+        return;
+    }
+    let Some(body_text) = body_text else {
         return;
     };
-    let Some(sentinel) = detect_terminal_sentinel(status, &body_text) else {
+    let Some(sentinel) = detect_terminal_sentinel(head.status, &body_text) else {
         return;
     };
     tracing::warn!(
         upstream_id,
-        upstream_status = status,
+        upstream_status = head.status,
         reason = sentinel.reason,
         "claude_code_terminal_sentinel_detected"
     );
     let repo = services.repo.clone();
     let upstream_id = upstream_id.to_owned();
+    let status = head.status;
     services.background.spawn(async move {
         if let Err(err) =
             persist_terminal_account_state(&*repo, &upstream_id, &sentinel.message, sentinel.reason, status).await
@@ -431,11 +665,16 @@ fn map_token_error(error: Error) -> OperationError {
     OperationError::from_token_failure(error)
 }
 
-async fn load_account(call: &MessagesCall) -> Result<ClaudeCodeAccountCredential, OperationError> {
+async fn load_account(
+    services: &UpstreamServices,
+    caches: &ClaudeCodeRuntimeCaches,
+    upstream_id: &str,
+    model_id: &str,
+) -> Result<ClaudeCodeAccountCredential, OperationError> {
     let read = async || -> Result<ClaudeCodeAccountCredential> {
-        let id = &call.upstream.id;
-        let stored = call.services.repo.get_by_id(id).await?;
-        let (record, _) = stored.with_context(|| format!("Claude Code upstream {id} disappeared mid-request"))?;
+        let stored = services.repo.get_by_id(upstream_id).await?;
+        let (record, _) =
+            stored.with_context(|| format!("Claude Code upstream {upstream_id} disappeared mid-request"))?;
         Ok(read_claude_code_upstream_state(&record.state)?.accounts[0].clone())
     };
     let account = read().await.map_err(OperationError::Internal)?;
@@ -446,12 +685,21 @@ async fn load_account(call: &MessagesCall) -> Result<ClaudeCodeAccountCredential
             account.state.as_str()
         )));
     }
-    let now_ms = call.services.repo.now_ms();
-    if let Some(reset_iso) = claude_code_rate_limited_until(
-        account.quota_snapshot.as_ref(),
-        now_ms,
-        Some(&call.model.upstream_model_id),
-    ) {
+    let now_ms = services.repo.now_ms();
+    if let Some(cooldown) = caches.active_cooldown(upstream_id, model_id, now_ms) {
+        let retry_secs = ((cooldown.until_ms - now_ms) as f64 / 1000.0).ceil().max(1.0) as u64;
+        if cooldown.status == 529 {
+            return Err(synthetic_529(
+                &format!("Claude Code upstream overloaded; cooling down for {retry_secs}s"),
+                retry_secs,
+            ));
+        }
+        return Err(synthetic_429_seconds(
+            &format!("Claude Code upstream {} for {retry_secs}s", cooldown.reason),
+            retry_secs,
+        ));
+    }
+    if let Some(reset_iso) = claude_code_rate_limited_until(account.quota_snapshot.as_ref(), now_ms, Some(model_id)) {
         return Err(synthetic_429(
             &format!("Claude Code upstream rate-limited until {reset_iso}"),
             &reset_iso,
@@ -461,7 +709,12 @@ async fn load_account(call: &MessagesCall) -> Result<ClaudeCodeAccountCredential
     Ok(account)
 }
 
-fn build_request(call: &MessagesCall) -> Result<OutboundHttpRequest> {
+fn build_messages_request(
+    call: &MessagesCall,
+    account: &ClaudeCodeAccountCredential,
+    caches: &ClaudeCodeRuntimeCaches,
+) -> Result<(OutboundHttpRequest, Option<ToolCloakMap>)> {
+    let profile = caches.resolve_device_profile(&call.upstream.id, account);
     let mut headers = filter_inbound_headers(&call.headers);
     set_anthropic_beta(&mut headers, &call.request.anthropic_beta);
     let had_content_type = headers.has("content-type");
@@ -473,20 +726,77 @@ fn build_request(call: &MessagesCall) -> Result<OutboundHttpRequest> {
         anthropic_beta: &call.request.anthropic_beta,
         files: Some(&call.services.files),
         count_tokens: false,
+        account_uuid: Some(&account.account_uuid),
+        device_profile: Some(&profile),
+        session_mask_id: None,
+        first_party_oauth: true,
+        cloak_tools: true,
+    })?;
+    if shaped.shaped {
+        caches.observe_cc_headers(&call.upstream.id, &call.headers);
+    }
+    if shaped.shaped && !had_content_type {
+        shaped.headers.set("content-type", "application/json");
+    }
+    let mut body = streamed_with_model(&shaped.payload, &call.model.upstream_model_id)?;
+    sign_cch_in_body(&mut body);
+    Ok((
+        OutboundHttpRequest {
+            url: ANTHROPIC_MESSAGES_ENDPOINT.to_owned(),
+            method: "POST",
+            headers: shaped.headers,
+            body,
+        },
+        shaped.tool_cloak,
+    ))
+}
+
+fn build_count_tokens_request(
+    call: &CountTokensCall,
+    account: &ClaudeCodeAccountCredential,
+    caches: &ClaudeCodeRuntimeCaches,
+) -> Result<OutboundHttpRequest> {
+    let profile = caches.resolve_device_profile(&call.upstream.id, account);
+    let mut headers = filter_inbound_headers(&call.headers);
+    set_anthropic_beta(&mut headers, &call.request.anthropic_beta);
+    let had_content_type = headers.has("content-type");
+    let mut shaped = shape_claude_code_request(ClaudeCodeProfileInput {
+        upstream_id: &call.upstream.id,
+        model: &call.model,
+        payload: call.request.payload.clone(),
+        headers,
+        anthropic_beta: &call.request.anthropic_beta,
+        files: Some(&call.services.files),
+        count_tokens: true,
+        account_uuid: Some(&account.account_uuid),
+        device_profile: Some(&profile),
+        session_mask_id: None,
+        first_party_oauth: true,
+        cloak_tools: false,
     })?;
     if shaped.shaped && !had_content_type {
         shaped.headers.set("content-type", "application/json");
     }
-    let body = streamed_with_model(&shaped.payload, &call.model.upstream_model_id)?;
+    if let Some(obj) = shaped.payload.as_object_mut() {
+        for field in COUNT_TOKENS_DISALLOWED_FIELDS {
+            obj.shift_remove(*field);
+        }
+    }
+    let body = with_model(&shaped.payload, &call.model.upstream_model_id)?;
     Ok(OutboundHttpRequest {
-        url: ANTHROPIC_MESSAGES_ENDPOINT.to_owned(),
+        url: ANTHROPIC_COUNT_TOKENS_ENDPOINT.to_owned(),
         method: "POST",
         headers: shaped.headers,
         body,
     })
 }
 
-async fn send_with_lease(call: &MessagesCall, base: &OutboundHttpRequest, lease: &AccessTokenLease) -> Answer {
+async fn send_messages_with_lease(
+    call: &MessagesCall,
+    base: &OutboundHttpRequest,
+    lease: &AccessTokenLease,
+    tool_cloak: Option<ToolCloakMap>,
+) -> MessagesAnswer {
     let mut outbound = base.clone();
     outbound
         .headers
@@ -500,7 +810,7 @@ async fn send_with_lease(call: &MessagesCall, base: &OutboundHttpRequest, lease:
                 &call.model.upstream_model_id,
                 &framed,
             );
-            decode_framed_messages(&call.model.upstream_model_id, framed)
+            decode_framed_messages(&call.model.upstream_model_id, framed, tool_cloak)
         }
         Err(error) => Err(error),
     };
@@ -510,12 +820,44 @@ async fn send_with_lease(call: &MessagesCall, base: &OutboundHttpRequest, lease:
     }
 }
 
-async fn serve_messages(tokens: &AccessTokens, call: &MessagesCall) -> Answer {
-    let account = match load_account(call).await {
+async fn send_count_tokens_with_lease(
+    call: &CountTokensCall,
+    base: &OutboundHttpRequest,
+    lease: &AccessTokenLease,
+) -> CountTokensAnswer {
+    let mut outbound = base.clone();
+    outbound
+        .headers
+        .set_secret("authorization", format!("Bearer {}", lease.entry.token));
+    let sent = exchange(&call.services, &call.upstream, outbound).await;
+    let outcome = match sent.outcome {
+        Ok(framed) => {
+            capture_quota(
+                &call.services,
+                &call.upstream.id,
+                &call.model.upstream_model_id,
+                &framed,
+            );
+            decode_response::<AnthropicMessagesCountTokens>(&call.request, &call.model, framed)
+        }
+        Err(error) => Err(error),
+    };
+    Exchange {
+        outcome,
+        dial_started_at: sent.dial_started_at,
+    }
+}
+
+async fn serve_messages(
+    tokens: &AccessTokens,
+    caches: &ClaudeCodeRuntimeCaches,
+    call: &MessagesCall,
+) -> MessagesAnswer {
+    let account = match load_account(&call.services, caches, &call.upstream.id, &call.model.upstream_model_id).await {
         Ok(account) => account,
         Err(error) => return Exchange::undialed(error),
     };
-    let prepared = match build_request(call) {
+    let (prepared, tool_cloak) = match build_messages_request(call, &account, caches) {
         Ok(prepared) => prepared,
         Err(error) => return Exchange::undialed(OperationError::Internal(error)),
     };
@@ -531,7 +873,7 @@ async fn serve_messages(tokens: &AccessTokens, call: &MessagesCall) -> Answer {
         Err(error) => return Exchange::undialed(map_token_error(error)),
     };
 
-    let first_answer = send_with_lease(call, &prepared, &first_lease).await;
+    let first_answer = send_messages_with_lease(call, &prepared, &first_lease, tool_cloak.clone()).await;
 
     let final_answer = if first_answer
         .outcome
@@ -549,22 +891,95 @@ async fn serve_messages(tokens: &AccessTokens, call: &MessagesCall) -> Answer {
             Ok(lease) => lease,
             Err(error) => return Exchange::undialed(map_token_error(error)),
         };
-        send_with_lease(call, &prepared, &retry_lease).await
+        send_messages_with_lease(call, &prepared, &retry_lease, tool_cloak).await
     } else {
         first_answer
     };
 
-    observe_terminal_sentinel(&call.services, &call.upstream.id, &final_answer);
+    observe_error_side_effects(
+        &call.services,
+        caches,
+        &call.upstream.id,
+        &call.model.upstream_model_id,
+        &final_answer,
+    );
+    final_answer
+}
+
+async fn serve_count_tokens(
+    tokens: &AccessTokens,
+    caches: &ClaudeCodeRuntimeCaches,
+    call: &CountTokensCall,
+) -> CountTokensAnswer {
+    let account = match load_account(&call.services, caches, &call.upstream.id, &call.model.upstream_model_id).await {
+        Ok(account) => account,
+        Err(error) => return Exchange::undialed(error),
+    };
+    let prepared = match build_count_tokens_request(call, &account, caches) {
+        Ok(prepared) => prepared,
+        Err(error) => return Exchange::undialed(OperationError::Internal(error)),
+    };
+
+    let holder = Holder {
+        upstream_id: call.upstream.id.clone(),
+        repo: call.services.repo.clone(),
+        fetcher: call.services.http.fetcher(&call.upstream),
+    };
+
+    let first_lease = match tokens.acquire(holder.clone(), false, Some(account)).await {
+        Ok(lease) => lease,
+        Err(error) => return Exchange::undialed(map_token_error(error)),
+    };
+
+    let first_answer = send_count_tokens_with_lease(call, &prepared, &first_lease).await;
+
+    let final_answer = if first_answer
+        .outcome
+        .as_ref()
+        .err()
+        .is_some_and(OperationError::is_unauthorized)
+        && first_lease.token_kind == TokenKind::OAuth
+        && !first_lease.freshly_minted
+    {
+        drop(first_answer);
+        if let Err(error) = holder.invalidate(&first_lease.entry.token).await {
+            return Exchange::undialed(OperationError::Internal(error));
+        }
+        let retry_lease = match tokens.acquire(holder, false, None).await {
+            Ok(lease) => lease,
+            Err(error) => return Exchange::undialed(map_token_error(error)),
+        };
+        send_count_tokens_with_lease(call, &prepared, &retry_lease).await
+    } else {
+        first_answer
+    };
+
+    observe_error_side_effects(
+        &call.services,
+        caches,
+        &call.upstream.id,
+        &call.model.upstream_model_id,
+        &final_answer,
+    );
     final_answer
 }
 
 /// `claudeCodePipelines`.
-pub fn claude_code_pipelines(tokens: &Arc<AccessTokens>) -> UpstreamPipelines {
-    let tokens = tokens.clone();
+pub fn claude_code_pipelines(tokens: &Arc<AccessTokens>, caches: &Arc<ClaudeCodeRuntimeCaches>) -> UpstreamPipelines {
+    let msg_tokens = tokens.clone();
+    let msg_caches = caches.clone();
+    let ct_tokens = tokens.clone();
+    let ct_caches = caches.clone();
     UpstreamPipelines {
         anthropic_messages: Some(Arc::new(move |call: MessagesCall| {
-            let tokens = tokens.clone();
-            Box::pin(async move { serve_messages(&tokens, &call).await })
+            let tokens = msg_tokens.clone();
+            let caches = msg_caches.clone();
+            Box::pin(async move { serve_messages(&tokens, &caches, &call).await })
+        })),
+        anthropic_messages_count_tokens: Some(Arc::new(move |call: CountTokensCall| {
+            let tokens = ct_tokens.clone();
+            let caches = ct_caches.clone();
+            Box::pin(async move { serve_count_tokens(&tokens, &caches, &call).await })
         })),
         ..UpstreamPipelines::default()
     }

@@ -52,11 +52,29 @@ pub struct ClaudeCodeQuotaSnapshot {
     pub overage: Option<ClaudeCodeQuotaOverage>,
     pub five_hour: Option<ClaudeCodeQuotaWindow>,
     pub seven_day: Option<ClaudeCodeQuotaSevenDay>,
+    /// Fable-family independent 7-day quota window (`anthropic-ratelimit-unified-7d_oi-*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seven_day_oi: Option<ClaudeCodeQuotaSevenDay>,
     pub raw: BTreeMap<String, String>,
 }
 
+fn is_fable_model(model_id: Option<&str>) -> bool {
+    model_id.is_some_and(|m| m.to_ascii_lowercase().contains("fable"))
+}
+
+fn five_hour_exhausted(w: &ClaudeCodeQuotaWindow) -> bool {
+    w.status.as_deref() == Some("rejected") || w.utilization.is_some_and(|u| u >= 1.0)
+}
+
+fn seven_day_exhausted(w: &ClaudeCodeQuotaSevenDay) -> bool {
+    w.status.as_deref() == Some("rejected")
+        || w.surpassed_threshold == Some(true)
+        || w.utilization.is_some_and(|u| u >= 1.0)
+}
+
 /// `claudeCodeRateLimitedUntil`: omitting `model_id` checks shared limits;
-/// supplying it also includes that model's quota observation.
+/// supplying it also includes model-scoped limits such as `7d_oi` (Fable
+/// family) and the observed model's quota rejection.
 /// <https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-arm64/-/claude-code-darwin-arm64-2.1.322.tgz>
 pub fn claude_code_rate_limited_until(
     snapshot: Option<&ClaudeCodeQuotaSnapshotEntry>,
@@ -64,29 +82,38 @@ pub fn claude_code_rate_limited_until(
     model_id: Option<&str>,
 ) -> Option<String> {
     let snapshot = snapshot?;
-    if snapshot.data.status.as_deref() != Some("rejected") {
-        return None;
-    }
     let data = &snapshot.data;
     let mut resets: Vec<&str> = Vec::new();
     if let Some(w) = &data.five_hour
-        && w.status.as_deref() == Some("rejected")
-        && let Some(reset) = w.reset.as_deref()
+        && five_hour_exhausted(w)
+        && let Some(reset) = w.reset.as_deref().or(data.reset.as_deref())
     {
         resets.push(reset);
     }
     if let Some(w) = &data.seven_day
-        && w.status.as_deref() == Some("rejected")
-        && let Some(reset) = w.reset.as_deref()
+        && seven_day_exhausted(w)
+        && let Some(reset) = w.reset.as_deref().or(data.reset.as_deref())
     {
         resets.push(reset);
     }
-    let claim_is_shared = matches!(data.representative_claim.as_deref(), Some("five_hour" | "seven_day"));
-    let matches_model = model_id.is_some() && snapshot.model_id.as_deref() == model_id;
-    if (claim_is_shared || matches_model)
-        && let Some(reset) = data.reset.as_deref()
+    if is_fable_model(model_id)
+        && let Some(w) = &data.seven_day_oi
+        && seven_day_exhausted(w)
+        && let Some(reset) = w.reset.as_deref().or(data.reset.as_deref())
     {
         resets.push(reset);
+    }
+    if data.status.as_deref() == Some("rejected") {
+        let claim = data.representative_claim.as_deref();
+        let claim_is_shared = matches!(claim, Some("five_hour" | "seven_day"));
+        let claim_is_oi_match = claim == Some("seven_day_oi") && is_fable_model(model_id);
+        let matches_model =
+            claim != Some("seven_day_oi") && model_id.is_some() && snapshot.model_id.as_deref() == model_id;
+        if (claim_is_shared || claim_is_oi_match || matches_model)
+            && let Some(reset) = data.reset.as_deref()
+        {
+            resets.push(reset);
+        }
     }
 
     let mut latest: Option<(&str, i64)> = None;
@@ -194,6 +221,23 @@ pub fn parse_claude_code_quota_headers(headers: &HttpHeaders) -> ClaudeCodeQuota
         }
     };
 
+    let seven_day_oi = {
+        let status = header_get(headers, "unified-7d_oi-status");
+        let reset = header_get(headers, "unified-7d_oi-reset");
+        let util = header_get(headers, "unified-7d_oi-utilization");
+        let surpassed = header_get(headers, "unified-7d_oi-surpassed-threshold");
+        if status.is_none() && reset.is_none() && util.is_none() && surpassed.is_none() {
+            None
+        } else {
+            Some(ClaudeCodeQuotaSevenDay {
+                status,
+                reset: parse_unix_seconds_to_iso(reset.as_deref()),
+                utilization: parse_number(util.as_deref()),
+                surpassed_threshold: parse_boolean(surpassed.as_deref()),
+            })
+        }
+    };
+
     let overage = {
         let status = header_get(headers, "unified-overage-status");
         let reset = header_get(headers, "unified-overage-reset");
@@ -220,6 +264,7 @@ pub fn parse_claude_code_quota_headers(headers: &HttpHeaders) -> ClaudeCodeQuota
         overage,
         five_hour,
         seven_day,
+        seven_day_oi,
         raw: collect_raw(headers),
     }
 }
@@ -327,6 +372,21 @@ pub fn assert_claude_code_quota_snapshot(
         }
     };
 
+    let seven_day_oi = match obj.get("sevenDayOi") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let label = format!("{where_label}.sevenDayOi");
+            let w = assert_window(v, &label)?;
+            let surpassed_threshold = opt_bool(v.as_object().unwrap(), "surpassedThreshold", &label)?;
+            Some(ClaudeCodeQuotaSevenDay {
+                status: w.status,
+                reset: w.reset,
+                utilization: w.utilization,
+                surpassed_threshold,
+            })
+        }
+    };
+
     let Some(raw_obj) = obj.get("raw").and_then(Value::as_object) else {
         return Err(ValidationError(format!("{where_label}.raw must be a plain object")));
     };
@@ -346,6 +406,7 @@ pub fn assert_claude_code_quota_snapshot(
         overage,
         five_hour,
         seven_day,
+        seven_day_oi,
         raw,
     })
 }
