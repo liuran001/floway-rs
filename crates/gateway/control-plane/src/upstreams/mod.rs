@@ -29,12 +29,13 @@ use crate::access_control::{
     UpstreamAccess, check_many, load_subject_access_resolver, resolve_upstream_accesses, resolve_upstream_edit_level,
 };
 use crate::http::{
-    Answer, Body, ControlPlane, Fault, Params, Query, Service, bad_request, checked, created, done, forbidden,
-    json_body, not_found, ok, refused,
+    Answer, Body, ControlPlane, Fault, Params, Query, Service, atomically, bad_request, checked, created, done,
+    forbidden, json_body, not_found, ok, refused,
 };
 use crate::schemas;
 use crate::shared::ids::short_id;
 use crate::shared::save_upstreams::{Place, insert_upstream, replace_upstream};
+use crate::upstream_groups::{group_wire, groups_of_upstreams, pass_on};
 
 pub use actions::action_routes;
 pub use list_models::list_models;
@@ -188,6 +189,7 @@ pub async fn list(State(control_plane): Service, caller: Caller) -> Answer {
         let manual_models = repo.upstream_models().list_manual_models_by_upstreams(&visible)?;
         let manual_models: HashMap<String, Vec<UpstreamModelConfig>> = manual_models.into_iter().collect();
 
+        let groups = groups_of_upstreams(repo)?;
         let mut rows = Vec::new();
         // Upstreams can be moved among neighbours that the caller may edit
         // wholly. The first of them names the group.
@@ -206,6 +208,9 @@ pub async fn list(State(control_plane): Service, caller: Caller) -> Answer {
             row.insert("editLevel".to_owned(), serde_json::to_value(access.edit)?);
             row.insert("view".to_owned(), access.view.into());
             row.insert("reorderGroup".to_owned(), group.into());
+            if let Some(group) = groups.get(&record.id) {
+                row.insert("group".to_owned(), group_wire(group, &record.kind));
+            }
             rows.push(Value::Object(row));
         }
         Ok(rows)
@@ -365,13 +370,21 @@ pub async fn get(State(control_plane): Service, caller: Caller, params: Params) 
         fields.insert("cachedModels".to_owned(), cached_models);
         fields.insert("editLevel".to_owned(), serde_json::to_value(access.edit)?);
         fields.insert("view".to_owned(), access.view.into());
+        tell_group(repo, &record, &mut fields)?;
         Ok(fields)
     };
     let shared = control_plane.clone();
     ok(&control_plane.call(move |repo| get(repo, shared.vendors())).await?)
 }
 
-fn stored_manual_models(
+fn tell_group(repo: Ctx<'_>, record: &UpstreamRecord, fields: &mut Map<String, Value>) -> anyhow::Result<()> {
+    if let Some(group) = repo.upstream_groups().of_upstream(&record.id)? {
+        fields.insert("group".to_owned(), group_wire(&group, &record.kind));
+    }
+    Ok(())
+}
+
+pub fn stored_manual_models(
     repo: Ctx<'_>,
     vendors: Vendors<'_>,
     record: &UpstreamRecord,
@@ -484,7 +497,7 @@ fn check_models_only(body: &Map<String, Value>, kind: &str, has_manual_models: b
 }
 
 /// The upstream with an edit applied, and its models if that states them.
-fn edited(
+pub fn edited(
     vendor: Option<&dyn UpstreamControlPlane>,
     existing: &UpstreamRecord,
     mut body: Map<String, Value>,
@@ -584,16 +597,26 @@ pub async fn update(
             Some(models) => models.clone(),
             None => stored_manual_models(repo, vendors, &existing)?,
         };
-        let saved = replace_upstream(repo, vendors.runtime, existing, next, manual_models)?;
+        let known = stored_manual_models(repo, vendors, &existing)?;
+        let (saved, others) = atomically(repo, || {
+            let saved = replace_upstream(repo, vendors.runtime, existing.clone(), next, manual_models)?;
+            let edit = (&saved.record, &*shown);
+            let others = pass_on(repo, vendors, &caller.user, (&existing, &known), edit)?;
+            Ok((saved, others))
+        })?;
         let access = access_to(repo, &caller, &id)?;
         let count = active_count(repo, &id)?;
         let mut fields = vendors.respond(&saved.record, &shown, count, &proxies, shown_to(access))?;
         fields.insert("editLevel".to_owned(), serde_json::to_value(edit_level)?);
         fields.insert("view".to_owned(), access.view.into());
-        Ok((saved, fields))
+        tell_group(repo, &saved.record, &mut fields)?;
+        Ok((saved, others, fields))
     };
-    let (saved, fields) = control_plane.call(update).await?;
+    let (saved, others, fields) = control_plane.call(update).await?;
     saved.refresh_models(&control_plane.models)?;
+    for other in others {
+        other.refresh_models(&control_plane.models)?;
+    }
     ok(&fields)
 }
 

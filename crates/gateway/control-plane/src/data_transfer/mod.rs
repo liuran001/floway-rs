@@ -18,6 +18,7 @@ use floway_gateway_repo::Ctx;
 use floway_gateway_repo::accounts::{OAuthIdentity, StoredUserPreferences, UserPasskey, UserRecoveryCode, UserTotp};
 use floway_gateway_repo::api_keys::ApiKey;
 use floway_gateway_repo::settings::{ClientSettingsRecord, SiteSettings, WebSearchConfig};
+use floway_gateway_repo::upstream_groups::UpstreamGroupWithMembers;
 use floway_gateway_repo::upstreams::UpstreamMetricRecord;
 use floway_gateway_repo::users::{Group, GroupWithMembers, User};
 use floway_gateway_web_search::config::parse_web_search_config;
@@ -74,6 +75,9 @@ struct ExportData {
     user_preferences: Vec<StoredUserPreferences>,
     groups: Vec<GroupWithMembers>,
     access_records: Vec<AccessRecordInput>,
+    /// Left out where there are none, as the TypeScript server knows none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    upstream_groups: Vec<UpstreamGroupWithMembers>,
     api_keys: Vec<ApiKey>,
     upstreams: Vec<Map<String, Value>>,
     proxies: Vec<Proxy>,
@@ -130,6 +134,7 @@ fn export_from(repo: Ctx<'_>, vendors: Vendors<'_>, with_performance: bool) -> R
             user_preferences: repo.user_preferences().list_all()?,
             groups: groups.collect(),
             access_records: access_records.iter().map(|record| record.input()).collect(),
+            upstream_groups: repo.upstream_groups().list_with_members()?,
             api_keys: repo.api_keys().list_including_deleted()?,
             upstreams: upstreams.collect::<anyhow::Result<_>>()?,
             proxies: proxies.collect(),
@@ -247,6 +252,19 @@ fn check_group_names(retained: &[Group], imported: &[GroupWithMembers]) -> Resul
     Ok(())
 }
 
+fn check_upstream_group_names(repo: Ctx<'_>, imported: &[UpstreamGroupWithMembers]) -> Result<(), Fault> {
+    for UpstreamGroupWithMembers { group, .. } in imported {
+        let known = repo.upstream_groups().find_by_name(&group.name)?;
+        if let Some(known) = known.filter(|known| known.id != group.id) {
+            return Err(bad_request(format!(
+                "invalid upstreamGroups: names conflict for ids {} and {}",
+                known.id, group.id
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// `validateProxyFallbackReferences`: every proxy that an upstream names must
 /// be there after the import.
 fn check_proxies(data: &ImportData, mut known: HashSet<String>) -> Result<(), String> {
@@ -298,6 +316,7 @@ fn clear(repo: Ctx<'_>, with_performance: bool) -> anyhow::Result<()> {
     repo.usage().delete_all()?;
     repo.web_search_usage().delete_all()?;
     repo.upstream_metrics().delete_all()?;
+    repo.upstream_groups().delete_all()?;
     repo.upstreams().delete_all()?;
     repo.proxies().delete_all()?;
     repo.openai_responses_snapshots().delete_all()?;
@@ -323,6 +342,7 @@ fn import_into(repo: Ctx<'_>, registry: &UpstreamRegistry, mode: Mode, data: Imp
     let mut upstreams = Vec::new();
     if is_merge {
         check_owners(repo, &data)?;
+        check_upstream_group_names(repo, &data.upstream_groups)?;
         let imported: HashSet<i64> = data.groups.iter().map(|group| group.group.id).collect();
         retained_groups = repo.groups().list()?;
         retained_groups.retain(|group| !imported.contains(&group.id));
@@ -391,6 +411,10 @@ fn import_into(repo: Ctx<'_>, registry: &UpstreamRegistry, mode: Mode, data: Imp
         repo.user_preferences().save(stored.user_id, &stored.preferences)?;
     }
     repo.groups().restore(&data.groups)?;
+    for UpstreamGroupWithMembers { group, members } in &data.upstream_groups {
+        repo.upstream_groups().save(group)?;
+        repo.upstream_groups().replace_members(&group.id, members)?;
+    }
     for record in &data.access_records {
         repo.access_records().save(record)?;
     }

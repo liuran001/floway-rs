@@ -166,3 +166,72 @@ async fn lists_and_resolves_as_typescript_does() {
         compared.await.unwrap();
     }
 }
+
+/// The TypeScript implementation has no groups of upstreams.
+#[tokio::test]
+async fn a_random_group_shuffles_its_upstreams_in_their_places() {
+    let db = SqlDatabase::open_in_memory().unwrap();
+    db.call(|conn| {
+        apply_migrations(conn, &MigrationSource::Embedded)?;
+        for (at, id) in [(0, "a"), (1, "b"), (2, "c"), (3, "d"), (4, "e")] {
+            conn.execute(
+                "INSERT INTO upstreams (id, kind, name, enabled, sort_order, created_at, updated_at, config_json, hue)
+                 VALUES (?1, 'custom', ?1, 1, ?2, '', '', '{}', 0)",
+                (id, at),
+            )?;
+            let model = json!({
+                "id": "chat", "upstreamModelId": "chat", "kind": "generation", "display_name": "Chat",
+                "endpoints": { "openaiChatCompletions": {} }, "limits": {}, "options": {},
+                "opaqueBlobCompatibilityScope": { "bindToUpstream": true },
+            });
+            conn.execute(
+                "INSERT INTO upstream_models (upstream_id, model_id, upstream_model_id, kind, source, disabled, model_json)
+                 VALUES (?1, 'chat', 'chat', 'generation', 'auto', 0, ?2)",
+                (id, model.to_string()),
+            )?;
+        }
+        Ok(conn.execute_batch(
+            "INSERT INTO upstream_groups (id, name, hue, routing, created_at, updated_at)
+             VALUES ('random', 'Random', 0, 'random', '', ''), ('ordered', 'Ordered', 0, 'ordered', '', '');
+             INSERT INTO upstream_group_members (upstream_id, group_id)
+             VALUES ('b', 'random'), ('d', 'random'), ('e', 'random'), ('a', 'ordered'), ('c', 'ordered');",
+        )?)
+    })
+    .await
+    .unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let env = Arc::new(Env(AtomicU32::new(0)));
+    let repo = Repo::new(db, FileStore::open(files.path()).unwrap(), env);
+    let orders = repo.call(|repo| {
+        let subject = repo.users().get_by_id(1)?.unwrap();
+        let mut orders = std::collections::BTreeSet::new();
+        for _ in 0..200 {
+            let query = ModelQuery {
+                subject: &subject,
+                upstream_ids: None,
+                randomize_upstreams: false,
+                model: "chat",
+                kind: ModelKind::Generation,
+            };
+            let found = enumerate_model_candidates(repo, &query)?;
+            orders.insert(
+                found
+                    .candidates
+                    .iter()
+                    .map(|it| it.upstream.id.clone())
+                    .collect::<String>(),
+            );
+        }
+        Ok(orders)
+    });
+    let orders = orders.await.unwrap();
+    // The others keep their places, and each upstream of the group comes first
+    // at times.
+    assert!(
+        orders
+            .iter()
+            .all(|order| order.len() == 5 && &order[..1] == "a" && &order[2..3] == "c")
+    );
+    let first: std::collections::BTreeSet<_> = orders.iter().map(|order| &order[1..2]).collect();
+    assert_eq!(Vec::from_iter(first), ["b", "d", "e"]);
+}

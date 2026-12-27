@@ -65,6 +65,14 @@ pub trait UpstreamControlPlane: Send + Sync {
         Ok(true)
     }
 
+    /// What of a configuration several upstreams may have in common, without
+    /// anything of the account. An edit with it leaves an upstream with just
+    /// that. `None` for a vendor whose configuration is the account. Of this
+    /// server only.
+    fn shared_config(&self, _config: &Map<String, Value>) -> Option<Map<String, Value>> {
+        None
+    }
+
     /// `None` for a vendor whose models are not configured by hand.
     fn manual_models_validator(&self) -> Option<ManualModelsValidator> {
         None
@@ -95,6 +103,12 @@ pub fn merged(config: &Value, patch: &Map<String, Value>) -> Value {
         config.insert(key.clone(), value.clone());
     }
     config.into()
+}
+
+/// The `fields` of `config`.
+pub fn picked(config: &Map<String, Value>, fields: &[&str]) -> Map<String, Value> {
+    let known = fields.iter().filter_map(|field| config.get_key_value(*field));
+    known.map(|(field, value)| (field.clone(), value.clone())).collect()
 }
 
 /// `hasSecret`.

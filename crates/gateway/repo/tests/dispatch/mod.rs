@@ -274,7 +274,11 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, args: &[Value]) -> anyhow::Result<Valu
         "accessRecords.save" => out(ctx.access_records().save(&arg(a, 0))?),
         "accessRecords.replace" => out(ctx.access_records().replace(arg(a, 0), &arg(a, 1))?),
         "accessRecords.reorderModel" => out(ctx.access_records().reorder_model(
-            &arg::<String>(a, 0),
+            &serde_json::from_value(serde_json::json!({
+                "kind": "upstreamModel",
+                "upstreamId": arg::<String>(a, 0),
+                "model": { "kind": "exact", "value": "any" },
+            }))?,
             &arg::<Vec<i64>>(a, 1),
             &arg::<Vec<i64>>(a, 2),
         )?),

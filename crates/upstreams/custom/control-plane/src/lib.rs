@@ -4,7 +4,7 @@ use anyhow::Result;
 use floway_schema::{Shape, array, boolean, number, object, one_of, record, strict_object, string};
 use floway_upstream_control_plane::schemas::{model_endpoints, upstream_model};
 use floway_upstream_control_plane::{
-    ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret, merged, stateless,
+    ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret, merged, picked, stateless,
 };
 use floway_upstream_custom::{KIND, RESPONSES_RETENTION_MAX_SECONDS, custom_config, validate_custom_manual_models};
 use floway_upstream_shared::client_profiles::CLIENT_PROFILES;
@@ -70,6 +70,25 @@ impl UpstreamControlPlane for CustomControlPlane {
 
     fn manual_models_validator(&self) -> Option<ManualModelsValidator> {
         Some(validate_custom_manual_models)
+    }
+
+    fn shared_config(&self, config: &Map<String, Value>) -> Option<Map<String, Value>> {
+        let mut shared = picked(
+            config,
+            &[
+                "baseUrl",
+                "endpoints",
+                "ingressHeadersRules",
+                "modelsFetch",
+                "openaiResponsesRetentionSeconds",
+                "openaiResponsesWebSocket",
+            ],
+        );
+        // An edit leaves what it does not state.
+        for optional in ["pathOverrides", "clientProfile"] {
+            shared.insert(optional.to_owned(), config.get(optional).cloned().unwrap_or_default());
+        }
+        Some(shared)
     }
 
     fn serialize(&self, record: &UpstreamRecord, secrets: Secrets) -> Result<Serialized> {

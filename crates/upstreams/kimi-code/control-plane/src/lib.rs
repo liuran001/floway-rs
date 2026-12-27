@@ -4,14 +4,14 @@ use anyhow::Result;
 use floway_schema::{Shape, object, one_of, string};
 use floway_upstream_control_plane::actions::{Action, ActionContext, ActionResult, DraftBody, refused};
 use floway_upstream_control_plane::schemas::record_only_body;
-use floway_upstream_control_plane::{Secrets, Serialized, UpstreamControlPlane, has_secret};
+use floway_upstream_control_plane::{Secrets, Serialized, UpstreamControlPlane, has_secret, picked};
 use floway_upstream_kimi_code::{
     KIND, KimiCodeUpstreamState, ProbeKind, kimi_code_config, parse_kimi_code_upstream_config, refresh,
     state_survives_config_change,
 };
 use floway_upstream_shared::record::UpstreamRecord;
 use futures_util::future::join;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub struct KimiCodeControlPlane;
 
@@ -35,6 +35,10 @@ impl UpstreamControlPlane for KimiCodeControlPlane {
     fn state_survives_config_change(&self, previous: &Value, next: &Value) -> Result<bool> {
         let next = parse_kimi_code_upstream_config(next)?;
         Ok(state_survives_config_change(previous, &next)?)
+    }
+
+    fn shared_config(&self, config: &Map<String, Value>) -> Option<Map<String, Value>> {
+        Some(picked(config, &["region"]))
     }
 
     fn serialize(&self, record: &UpstreamRecord, secrets: Secrets) -> Result<Serialized> {

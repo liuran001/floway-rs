@@ -7,5 +7,5 @@ pub mod schemas;
 
 pub use registration::{
     ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, UpstreamControlPlanes, has_secret, merged,
-    stateless,
+    picked, stateless,
 };

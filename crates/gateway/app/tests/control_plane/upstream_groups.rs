@@ -1,0 +1,241 @@
+//! Groups of upstreams, which the TypeScript implementation does not have.
+
+use serde_json::{Value, json};
+
+use super::hidden_upstreams::Site;
+
+/// A group of `Plain` and `Secret`, which take `sections` from `Plain`.
+async fn group(site: &Site, sections: Value) -> String {
+    let [plain, secret] = &site.upstreams;
+    let body = json!({
+        "name": "Relays",
+        "hue": 10,
+        "members": [{ "upstreamId": plain }, { "upstreamId": secret }],
+        "sections": sections,
+        "sourceUpstreamId": plain,
+    });
+    let group = site.admin("POST", "/api/upstream-groups", body).await;
+    group["id"].as_str().unwrap().to_owned()
+}
+
+async fn upstream(site: &Site, at: usize) -> Value {
+    let path = format!("/api/upstreams/{}", site.upstreams[at]);
+    site.admin("GET", &path, Value::Null).await
+}
+
+async fn edit(site: &Site, at: usize, body: Value) -> Value {
+    let path = format!("/api/upstreams/{}", site.upstreams[at]);
+    site.admin("PATCH", &path, body).await
+}
+
+#[tokio::test]
+async fn rules_speak_of_a_group() {
+    let site = Site::new().await;
+    let id = group(&site, json!([])).await;
+    let scope = json!({ "kind": "upstreamGroup", "upstreamGroupId": id });
+    site.allow(json!({ "kind": "upstreams" }), json!({ "Model.Use": false }))
+        .await;
+    assert_eq!(site.models().await, json!([]));
+
+    site.allow(scope.clone(), json!({ "Model.Use": true })).await;
+    let ids = |models: Value| {
+        models
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|model| model[0].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(site.models().await), ["chat", "s/chat"]);
+
+    // One upstream may be taken out of it.
+    let one = json!({ "kind": "upstream", "upstreamId": site.upstreams[1] });
+    site.allow(one, json!({ "Model.Use": false })).await;
+    assert_eq!(ids(site.models().await), ["chat"]);
+
+    // And models of it.
+    let model = json!({ "kind": "regex", "value": "^chat$" });
+    let models = json!({ "kind": "upstreamGroupModel", "upstreamGroupId": id, "model": model });
+    site.allow(models, json!({ "Model.Use": false })).await;
+    assert_eq!(site.models().await, json!([]));
+
+    let resolved = json!({ "principal": { "kind": "user", "id": 2 }, "scope": scope });
+    let resolved = site.admin("POST", "/api/access-resolve", resolved).await;
+    assert_eq!(resolved["values"]["Model.Use"], true);
+    let permissions = site.admin("GET", "/api/permissions", Value::Null).await;
+    assert_eq!(permissions["upstreamGroups"][0]["upstreamIds"], json!(site.upstreams));
+
+    let gone = json!({ "kind": "upstreamGroup", "upstreamGroupId": "ug_none" });
+    let record = json!({ "principal": { "kind": "user", "id": 2 }, "scope": gone, "sortOrder": 0, "values": { "Model.Use": true } });
+    let (status, _) = site.ask_admin("POST", "/api/access-records", record).await;
+    assert_eq!(status, 400);
+
+    // Its rules go with it, its upstreams stay.
+    site.admin("DELETE", &format!("/api/upstream-groups/{id}"), Value::Null)
+        .await;
+    let records = site.admin("GET", "/api/access-records", Value::Null).await;
+    let records = records.as_array().unwrap().iter();
+    assert!(
+        records
+            .clone()
+            .all(|record| record["scope"].get("upstreamGroupId").is_none())
+    );
+    assert_eq!(records.count(), 3);
+    assert_eq!(upstream(&site, 0).await.get("group"), None);
+}
+
+#[tokio::test]
+async fn a_shared_part_is_edited_at_any_of_its_upstreams() {
+    let site = Site::new().await;
+    edit(&site, 1, json!({ "config": { "apiKey": "other" } })).await;
+    let id = group(&site, json!(["config", "models"])).await;
+    let shared = &upstream(&site, 1).await["group"]["sharedSections"];
+    assert_eq!(*shared, json!(["config", "models"]));
+
+    let models = json!([
+        { "upstreamModelId": "chat", "endpoints": { "openaiChatCompletions": {} } },
+        { "upstreamModelId": "more", "endpoints": { "openaiChatCompletions": {} } },
+    ]);
+    let body = json!({
+        "name": "Renamed",
+        "config": { "baseUrl": "https://new.example", "clientProfile": "claude-code" },
+        "manual_models": models,
+    });
+    edit(&site, 0, body).await;
+    let other = upstream(&site, 1).await;
+    assert_eq!(other["config"]["baseUrl"], "https://new.example");
+    assert_eq!(other["config"]["clientProfile"], "claude-code");
+    assert_eq!(other["manual_models"].as_array().unwrap().len(), 2);
+    // What belongs to the account, or is not shared, stays.
+    assert_eq!(other["config"]["apiKey"], "other");
+    assert_eq!(other["name"], "Secret");
+    assert_eq!(other["model_prefix"]["prefix"], "s/");
+
+    // Unset again, and from the other side.
+    edit(&site, 1, json!({ "config": { "clientProfile": null } })).await;
+    assert_eq!(upstream(&site, 0).await["config"].get("clientProfile"), None);
+
+    // The key is of one account alone.
+    edit(&site, 0, json!({ "config": { "apiKey": "mine" } })).await;
+    assert_eq!(upstream(&site, 1).await["config"]["apiKey"], "other");
+
+    let [plain, secret] = &site.upstreams;
+    let members = json!([{ "upstreamId": plain }, { "upstreamId": secret, "ownSections": ["config"] }]);
+    let path = format!("/api/upstream-groups/{id}");
+    site.admin("PATCH", &path, json!({ "members": members })).await;
+    edit(
+        &site,
+        0,
+        json!({ "config": { "baseUrl": "https://third.example" }, "disabled_public_model_ids": ["more"] }),
+    )
+    .await;
+    let other = upstream(&site, 1).await;
+    assert_eq!(other["config"]["baseUrl"], "https://new.example");
+    assert_eq!(other["disabled_public_model_ids"], json!(["more"]));
+
+    // Taking the part again brings the group's.
+    let members = json!([{ "upstreamId": plain }, { "upstreamId": secret }]);
+    site.admin("PATCH", &path, json!({ "members": members })).await;
+    assert_eq!(upstream(&site, 1).await["config"]["baseUrl"], "https://third.example");
+
+    let export = site.admin("GET", "/api/export", Value::Null).await;
+    assert_eq!(
+        export["data"]["upstreamGroups"][0]["shared"]["config"].get("apiKey"),
+        None
+    );
+    site.admin(
+        "POST",
+        "/api/import",
+        json!({ "version": export["version"], "mode": "replace", "data": export["data"] }),
+    )
+    .await;
+    let groups = site.admin("GET", "/api/upstream-groups", Value::Null).await;
+    assert_eq!(groups[0]["sections"], json!(["config", "models"]));
+    assert_eq!(groups[0]["members"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn an_upstream_that_joins_takes_what_is_shared() {
+    let site = Site::new().await;
+    let [plain, secret] = &site.upstreams;
+    let body = json!({ "name": "Relays", "hue": 1, "members": [{ "upstreamId": plain }], "sections": ["prefix"], "sourceUpstreamId": plain });
+    let group = site.admin("POST", "/api/upstream-groups", body).await;
+    let path = |upstream: &str| {
+        format!(
+            "/api/upstream-groups/{}/members/{upstream}",
+            group["id"].as_str().unwrap()
+        )
+    };
+    assert_eq!(upstream(&site, 1).await["model_prefix"]["prefix"], "s/");
+    for _ in 0..2 {
+        let group = site.admin("PUT", &path(secret), Value::Null).await;
+        assert_eq!(group["members"].as_array().unwrap().len(), 2);
+    }
+    assert_eq!(upstream(&site, 1).await["model_prefix"], Value::Null);
+    let (status, _) = site.ask_admin("PUT", &path("up_none"), Value::Null).await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn who_may_not_edit_the_others_changes_no_shared_part() {
+    let site = Site::new().await;
+    group(&site, json!(["config", "models"])).await;
+    let [plain, secret] = &site.upstreams;
+    let scope = |id: &String| json!({ "kind": "upstream", "upstreamId": id });
+    site.allow(scope(plain), json!({ "Upstream.Edit": "full" })).await;
+    let path = format!("/api/upstreams/{plain}");
+    let body = json!({ "config": { "baseUrl": "https://mine.example" } });
+    let (status, _) = site.ask_user("PATCH", &path, body.clone()).await;
+    assert_eq!(status, 403);
+    assert_eq!(upstream(&site, 0).await["config"]["baseUrl"], "https://up.example");
+    let (status, _) = site.ask_user("PATCH", &path, json!({ "name": "Mine" })).await;
+    assert_eq!(status, 200);
+
+    site.allow(scope(secret), json!({ "Upstream.Edit": "models" })).await;
+    let (status, _) = site.ask_user("PATCH", &path, body).await;
+    assert_eq!(status, 403);
+    let off = json!({ "disabled_public_model_ids": ["chat"] });
+    let (status, _) = site.ask_user("PATCH", &path, off).await;
+    assert_eq!(status, 200);
+    assert_eq!(upstream(&site, 1).await["disabled_public_model_ids"], json!(["chat"]));
+}
+
+#[tokio::test]
+async fn a_group_needs_a_source_for_what_it_shares() {
+    let site = Site::new().await;
+    let [plain, _] = &site.upstreams;
+    let body = |source: Value| json!({ "name": "Relays", "hue": 1, "members": [], "sections": ["config"], "sourceUpstreamId": source });
+    let (status, _) = site.ask_admin("POST", "/api/upstream-groups", body(json!(plain))).await;
+    assert_eq!(status, 400);
+    assert_eq!(site.admin("GET", "/api/upstream-groups", Value::Null).await, json!([]));
+    group(&site, json!([])).await;
+    let (status, answer) = site
+        .ask_admin("POST", "/api/upstream-groups", json!({ "name": "relays", "hue": 1 }))
+        .await;
+    assert_eq!(
+        (status, answer["error"].as_str().unwrap().contains("taken")),
+        (400, true)
+    );
+}
+
+#[tokio::test]
+async fn a_group_may_take_its_upstreams_at_random() {
+    let site = Site::new().await;
+    let path = format!("/api/upstream-groups/{}", group(&site, json!([])).await);
+    let routing = async || {
+        let groups = site.admin("GET", "/api/upstream-groups", Value::Null).await;
+        groups[0]["routing"].clone()
+    };
+    assert_eq!(routing().await, "ordered");
+    site.admin("PATCH", &path, json!({ "routing": "random" })).await;
+    assert_eq!(routing().await, "random");
+    site.admin("PATCH", &path, json!({ "name": "Renamed" })).await;
+    assert_eq!(routing().await, "random");
+    let (status, _) = site.ask_admin("PATCH", &path, json!({ "routing": "nearest" })).await;
+    assert_eq!(status, 400);
+
+    let export = site.admin("GET", "/api/export", Value::Null).await;
+    let import = json!({ "version": export["version"], "mode": "replace", "data": export["data"] });
+    site.admin("POST", "/api/import", import).await;
+    assert_eq!(routing().await, "random");
+}

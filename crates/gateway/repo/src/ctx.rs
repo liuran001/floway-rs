@@ -35,6 +35,7 @@ use crate::row::{Columns, Row};
 use crate::scheduled_maintenance::ScheduledMaintenance;
 use crate::settings::{ClientSettingsRepo, SiteSettingsCache, SiteSettingsRepo, WebSearchConfigRepo};
 use crate::spilled_files::SpilledFiles;
+use crate::upstream_groups::UpstreamGroupsRepo;
 use crate::upstreams::{UpstreamMetrics, UpstreamModels, Upstreams};
 use crate::usage::{Usage, WebSearchUsage};
 use crate::users::{Groups, Users};
@@ -257,6 +258,10 @@ impl<'c> Ctx<'c> {
 
     pub fn upstreams(self) -> Upstreams<'c> {
         Upstreams(self)
+    }
+
+    pub fn upstream_groups(self) -> UpstreamGroupsRepo<'c> {
+        UpstreamGroupsRepo(self)
     }
 
     pub fn upstream_models(self) -> UpstreamModels<'c> {

@@ -86,7 +86,10 @@ fn replay(vectors: &str) {
         };
         let actual = match schema(&vector.schema).parse(Some(value)) {
             Ok(parsed) => parsed.map(|parsed| parsed.to_string()).unwrap_or_default(),
-            Err(issue) => format!("error: {}", unworded(&issue.message)),
+            // Rules about groups of upstreams are of this server only.
+            Err(issue) => {
+                format!("error: {}", unworded(&issue.message)).replace("'upstreamGroup' | 'upstreamGroupModel' | ", "")
+            }
         };
         if actual != expected {
             differences.push(format!("{} {given}\n  - {expected}\n  + {actual}", vector.schema));

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use floway_gateway_access_control::{
-    AccessEvaluation, AccessPermission, AccessPrincipal, AccessRequirement, AccessResolver, AccessScope,
+    AccessEvaluation, AccessPermission, AccessPrincipal, AccessRequirement, AccessScope,
 };
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::users::{User, UserDirectory, read_user_directory};
@@ -46,7 +46,9 @@ pub fn load_permission_view_context(repo: Ctx<'_>, subject: &User) -> anyhow::Re
             .filter(|group| has_any(group, &|user| *user == subject.id))
             .map(|id| AccessPrincipal::Group { id }),
     );
-    let resolver = AccessResolver::new(repo.access_records().list_by_principals(&principals)?)?;
+    let resolver = repo
+        .access_records()
+        .resolver(repo.access_records().list_by_principals(&principals)?)?;
     let may_view = |scope: AccessScope, subject_user_id: Option<i64>| {
         let evaluation = AccessEvaluation {
             target_groups: HashSet::new(),

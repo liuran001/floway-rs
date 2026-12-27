@@ -1,9 +1,11 @@
 //! Which upstreams may answer a request for a model. Port of
-//! `gateway/catalog/src/upstreams/resolution.ts`.
+//! `gateway/catalog/src/upstreams/resolution.ts`, with the groups of upstreams
+//! that this server has: one may spread its requests at random.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use floway_gateway_access_control::UpstreamGroups;
 use floway_gateway_contracts::aliases::{AliasRules, AliasSelection};
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::upstreams::ResolvedUpstreamModelMatch;
@@ -12,7 +14,7 @@ use floway_upstream_shared::endpoints::ModelKind;
 use floway_upstream_shared::model::UpstreamModel;
 use floway_upstream_shared::record::UpstreamSnapshot;
 
-use crate::addressable::{ModelUse, access_records};
+use crate::addressable::ModelUse;
 use crate::alias::targets_of;
 
 #[derive(Debug, Clone)]
@@ -55,11 +57,33 @@ fn shuffle<T>(repo: Ctx<'_>, items: &mut [T]) {
     }
 }
 
+/// Lets the upstreams of each group in `random` trade places with one another,
+/// so that the group keeps its place among the others.
+fn shuffle_within_groups(repo: Ctx<'_>, random: &UpstreamGroups, upstreams: &mut [Vec<GatewayModelCandidate>]) {
+    let mut places: HashMap<&String, Vec<usize>> = HashMap::new();
+    for (place, upstream) in upstreams.iter().enumerate() {
+        if let Some(group) = random.get(&upstream[0].upstream.id) {
+            places.entry(group).or_default().push(place);
+        }
+    }
+    for places in places.into_values() {
+        let mut members: Vec<_> = places
+            .iter()
+            .map(|&place| std::mem::take(&mut upstreams[place]))
+            .collect();
+        shuffle(repo, &mut members);
+        for (place, member) in places.into_iter().zip(members) {
+            upstreams[place] = member;
+        }
+    }
+}
+
 /// `buildTargetCandidates`: the matches of one model id, those of an upstream
 /// together.
 fn add_candidates(
     repo: Ctx<'_>,
     query: &ModelQuery<'_>,
+    random: &UpstreamGroups,
     snapshots: &mut HashMap<String, Arc<UpstreamSnapshot>>,
     matches: &[Match],
     rules: Option<&Arc<AliasRules>>,
@@ -82,6 +106,8 @@ fn add_candidates(
     }
     if query.randomize_upstreams {
         shuffle(repo, &mut groups);
+    } else {
+        shuffle_within_groups(repo, random, &mut groups);
     }
     for candidate in groups.into_iter().flatten() {
         let is_same = |known: &GatewayModelCandidate| {
@@ -132,7 +158,7 @@ pub fn enumerate_model_candidates(repo: Ctx<'_>, query: &ModelQuery<'_>) -> anyh
         return Ok(out);
     }
     if !query.subject.is_admin {
-        let model_use = ModelUse::new(access_records(repo, query.subject)?, query.subject)?;
+        let model_use = ModelUse::of(repo, query.subject)?;
         let mut allowed: HashMap<(String, String), bool> = HashMap::new();
         matches.retain(|found| {
             let key = (found.upstream.id.clone(), found.matched_input_id.clone());
@@ -153,10 +179,11 @@ pub fn enumerate_model_candidates(repo: Ctx<'_>, query: &ModelQuery<'_>) -> anyh
         upstream: found.upstream,
         model: Arc::new(found.model),
     });
+    let random = repo.upstream_groups().random_by_upstream()?;
     let mut snapshots = HashMap::new();
     let Some(targets) = targets else {
         let matches: Vec<_> = matches.collect();
-        add_candidates(repo, query, &mut snapshots, &matches, None, &mut out);
+        add_candidates(repo, query, &random, &mut snapshots, &matches, None, &mut out);
         return Ok(out);
     };
     let mut by_id: HashMap<String, Vec<Match>> = HashMap::new();
@@ -165,7 +192,7 @@ pub fn enumerate_model_candidates(repo: Ctx<'_>, query: &ModelQuery<'_>) -> anyh
     }
     for (id, rules) in &targets {
         let matches = by_id.get(id).map_or(&[][..], Vec::as_slice);
-        add_candidates(repo, query, &mut snapshots, matches, Some(rules), &mut out);
+        add_candidates(repo, query, &random, &mut snapshots, matches, Some(rules), &mut out);
     }
     Ok(out)
 }

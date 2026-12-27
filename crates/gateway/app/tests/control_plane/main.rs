@@ -6,6 +6,7 @@ mod hidden_upstreams;
 mod invitation_codes;
 mod model_availability;
 mod trials;
+mod upstream_groups;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};

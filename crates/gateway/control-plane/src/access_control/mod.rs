@@ -14,6 +14,7 @@ use floway_gateway_access_control::{
     AccessScope, PermissionDecision, resolve_effective_assignments,
 };
 use floway_gateway_repo::Ctx;
+use floway_gateway_repo::upstream_groups::UpstreamGroupWithMembers;
 use floway_gateway_repo::upstreams::StoredUpstreamMeta;
 use floway_gateway_repo::users::{GroupWithMembers, User};
 use floway_gateway_runtime::Caller;
@@ -79,6 +80,15 @@ fn check_principal(repo: Ctx<'_>, principal: &AccessPrincipal) -> Result<(), Fau
         principal.kind(),
         principal.id()
     )))
+}
+
+fn check_scope(repo: Ctx<'_>, scope: &AccessScope) -> Result<(), Fault> {
+    match scope.upstream_group_id() {
+        Some(id) if repo.upstream_groups().get(id)?.is_none() => {
+            Err(bad_request(format!("Unknown upstream group {id}")))
+        }
+        _ => Ok(()),
+    }
 }
 
 struct PermissionSnapshot {
@@ -193,6 +203,36 @@ fn permission_upstream_options(
     Ok(visible.iter().map(option).collect())
 }
 
+/// The groups of upstreams that the visible rules speak of, for an
+/// administrator all, with those of their upstreams that are named anyway.
+fn permission_upstream_groups(
+    repo: Ctx<'_>,
+    visible_records: &[AccessRecord],
+    upstreams: &[Value],
+    admin: bool,
+) -> anyhow::Result<Vec<Value>> {
+    let spoken_of = visible_records.iter();
+    let spoken_of: HashSet<&str> = spoken_of
+        .filter_map(|record| record.scope.upstream_group_id())
+        .collect();
+    let named: HashSet<&str> = upstreams
+        .iter()
+        .filter_map(|upstream| upstream["id"].as_str())
+        .collect();
+    let mut groups = repo.upstream_groups().list_with_members()?;
+    groups.retain(|group| admin || spoken_of.contains(&*group.group.id));
+    let wire = |group: &UpstreamGroupWithMembers| {
+        let members = group.members.iter().map(|member| &*member.upstream_id);
+        json!({
+            "id": group.group.id,
+            "name": group.group.name,
+            "hue": group.group.hue,
+            "upstreamIds": members.filter(|id| named.contains(id)).collect::<Vec<_>>(),
+        })
+    };
+    Ok(groups.iter().map(wire).collect())
+}
+
 pub async fn list(State(control_plane): Service, caller: Caller) -> Answer {
     let records = control_plane.call(move |repo| {
         let snapshot = load_permission_snapshot(repo, &caller.user)?;
@@ -206,12 +246,17 @@ pub async fn permissions(State(control_plane): Service, caller: Caller) -> Answe
         let snapshot = load_permission_snapshot(repo, &caller.user)?;
         let admin = caller.user.is_admin;
         let upstreams = permission_upstream_options(repo, &snapshot.visible_records, admin)?;
+        let upstream_groups = permission_upstream_groups(repo, &snapshot.visible_records, &upstreams, admin)?;
         let directory = project_permission_directory(repo, &snapshot, admin)?;
-        Ok(json!({
+        let mut data = json!({
             "records": snapshot.visible_records,
             "directory": directory,
             "upstreams": upstreams,
-        }))
+        });
+        if !upstream_groups.is_empty() {
+            data["upstreamGroups"] = upstream_groups.into();
+        }
+        Ok(data)
     });
     ok(&data.await?)
 }
@@ -227,6 +272,7 @@ fn conflict(error: anyhow::Error) -> Fault {
 pub async fn create(State(control_plane): Service, Body(RecordBody(input)): Body<RecordBody>) -> Answer {
     let record = control_plane.call(move |repo| {
         check_principal(repo, &input.principal)?;
+        check_scope(repo, &input.scope)?;
         repo.access_records().save(&input).map_err(conflict)
     });
     created(&record.await?)
@@ -240,6 +286,7 @@ pub async fn update(
     let id = params.id("id").ok_or_else(|| bad_request(INVALID_ID))?;
     let record = control_plane.call(move |repo| {
         check_principal(repo, &input.principal)?;
+        check_scope(repo, &input.scope)?;
         let record = repo.access_records().replace(id, &input).map_err(conflict)?;
         record.ok_or_else(|| not_found(NOT_FOUND))
     });
@@ -311,7 +358,8 @@ pub async fn resolve(State(control_plane): Service, caller: Caller, Body(body): 
             },
             subject_user_id,
         };
-        let resolution = resolve_effective_assignments(records, &scope, &evaluation, is_admin)?;
+        let groups = repo.access_records().upstream_groups_for(&records)?;
+        let resolution = resolve_effective_assignments(records, groups, &scope, &evaluation, is_admin)?;
         Ok(resolution_wire(&resolution))
     });
     ok(&resolution.await?)
@@ -323,7 +371,8 @@ pub async fn reorder(State(control_plane): Service, Body(body): Body<ReorderBody
             Some(id) => repo.access_records().get_by_id(*id)?,
             None => None,
         };
-        let Some(AccessScope::UpstreamModel { upstream_id, .. }) = first.map(|record| record.scope) else {
+        let first = first.map(|record| record.scope);
+        let Some(boundary) = first.filter(|scope| scope.model().is_some()) else {
             return Err(refused(
                 StatusCode::CONFLICT,
                 "Only model-level rules within the same upstream can be reordered.",
@@ -331,7 +380,7 @@ pub async fn reorder(State(control_plane): Service, Body(body): Body<ReorderBody
         };
         let records = repo
             .access_records()
-            .reorder_model(&upstream_id, &body.expected_ids, &body.ids)?;
+            .reorder_model(&boundary, &body.expected_ids, &body.ids)?;
         records.ok_or_else(|| {
             refused(
                 StatusCode::CONFLICT,

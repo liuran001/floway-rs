@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use floway_gateway_access_control::{
-    AccessEvaluation, AccessPermission, AccessPrincipal, AccessRecord, AccessRequirement, AccessResolver, AccessScope,
-    ModelPattern, ModelUsePlan, UpstreamEditLevel,
+    AccessEvaluation, AccessPermission, AccessRequirement, AccessResolver, AccessScope, ModelPattern, ModelUsePlan,
+    UpstreamEditLevel,
 };
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::model_aliases::ModelAliasRecord;
@@ -47,14 +47,6 @@ pub fn listed_real_models(entries: &[AddressableIdEntry]) -> Vec<InternalModel> 
     listed.map(|entry| entry.model.clone()).collect()
 }
 
-/// The rules of the user and their groups.
-pub(crate) fn access_records(repo: Ctx<'_>, subject: &User) -> anyhow::Result<Vec<AccessRecord>> {
-    let groups = repo.groups().list_ids_by_user_id(subject.id)?;
-    let mut principals = vec![AccessPrincipal::User { id: subject.id }];
-    principals.extend(groups.into_iter().map(|id| AccessPrincipal::Group { id }));
-    repo.access_records().list_by_principals(&principals)
-}
-
 /// What a user may use, by the ids the models are addressed by.
 pub(crate) struct ModelUse {
     resolver: AccessResolver,
@@ -62,9 +54,10 @@ pub(crate) struct ModelUse {
 }
 
 impl ModelUse {
-    pub fn new(records: Vec<AccessRecord>, subject: &User) -> anyhow::Result<Self> {
+    pub fn of(repo: Ctx<'_>, subject: &User) -> anyhow::Result<Self> {
+        let records = repo.access_records();
         Ok(Self {
-            resolver: AccessResolver::new(records)?,
+            resolver: records.resolver(records.list_by_user(subject.id)?)?,
             evaluation: AccessEvaluation {
                 target_groups: HashSet::new(),
                 subject_user_id: Some(subject.id),
@@ -279,7 +272,7 @@ pub fn load_addressable_surfaces(
         return Ok(AddressableSurfaces { caller, gateway });
     }
 
-    let model_use = ModelUse::new(access_records(repo, subject)?, subject)?;
+    let model_use = ModelUse::of(repo, subject)?;
     let plan = model_use.plan();
     let filter = filter_for(upstream_ids, &plan);
     if filter.include.as_ref().is_some_and(Vec::is_empty) {

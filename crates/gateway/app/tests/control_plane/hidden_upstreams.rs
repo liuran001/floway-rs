@@ -77,6 +77,12 @@ impl Site {
     }
 
     async fn send(&self, method: &str, path: &str, header: (&str, &str), body: Value) -> Value {
+        let (status, answer) = self.ask(method, path, header, body).await;
+        assert!(status < 300, "{method} {path}: {status} {answer}");
+        answer
+    }
+
+    async fn ask(&self, method: &str, path: &str, header: (&str, &str), body: Value) -> (u16, Value) {
         let request = http::Request::builder()
             .method(method)
             .uri(path)
@@ -87,9 +93,15 @@ impl Site {
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let text = String::from_utf8_lossy(&body);
-        assert!(status < 300, "{method} {path}: {status} {text}");
-        serde_json::from_slice(&body).unwrap()
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    pub(super) async fn ask_admin(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
+        self.ask(method, path, ("x-floway-admin-key", "secret"), body).await
+    }
+
+    pub(super) async fn ask_user(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
+        self.ask(method, path, ("x-floway-session", &self.session), body).await
     }
 
     pub(super) async fn admin(&self, method: &str, path: &str, body: Value) -> Value {
@@ -116,7 +128,7 @@ impl Site {
         self.allow(scope, json!({ permission: value })).await;
     }
 
-    async fn models(&self) -> Value {
+    pub(super) async fn models(&self) -> Value {
         let models = self.get("/api/models").await;
         let models = models["data"].as_array().unwrap().iter();
         let seen = models.map(|model| {

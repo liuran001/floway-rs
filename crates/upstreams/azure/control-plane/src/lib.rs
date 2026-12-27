@@ -5,10 +5,10 @@ use floway_schema::{Shape, array, object, string};
 use floway_upstream_azure::{KIND, azure_config, validate_azure_manual_models};
 use floway_upstream_control_plane::schemas::upstream_model;
 use floway_upstream_control_plane::{
-    ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret, stateless,
+    ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret, picked, stateless,
 };
 use floway_upstream_shared::record::UpstreamRecord;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub struct AzureControlPlane;
 
@@ -44,6 +44,10 @@ impl UpstreamControlPlane for AzureControlPlane {
 
     fn manual_models_validator(&self) -> Option<ManualModelsValidator> {
         Some(validate_azure_manual_models)
+    }
+
+    fn shared_config(&self, config: &Map<String, Value>) -> Option<Map<String, Value>> {
+        Some(picked(config, &["endpoint"]))
     }
 
     fn serialize(&self, record: &UpstreamRecord, secrets: Secrets) -> Result<Serialized> {

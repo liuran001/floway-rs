@@ -6,14 +6,16 @@ use anyhow::Result;
 use floway_schema::{Shape, array, boolean, object, string};
 use floway_upstream_control_plane::actions::{Action, ActionContext, ActionResult, DraftBody, refused};
 use floway_upstream_control_plane::schemas::{record_only_body, upstream_model};
-use floway_upstream_control_plane::{ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret};
+use floway_upstream_control_plane::{
+    ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret, picked,
+};
 use floway_upstream_ollama::{
     KIND, OllamaUpstreamState, Probes, ollama_config, parse_ollama_upstream_config, refresh_usage,
     validate_ollama_manual_models,
 };
 use floway_upstream_shared::record::UpstreamRecord;
 use futures_util::future::join;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub struct OllamaControlPlane {
     /// Those of the vendor's runtime, which must know of failures here.
@@ -48,6 +50,10 @@ impl UpstreamControlPlane for OllamaControlPlane {
 
     fn manual_models_validator(&self) -> Option<ManualModelsValidator> {
         Some(validate_ollama_manual_models)
+    }
+
+    fn shared_config(&self, config: &Map<String, Value>) -> Option<Map<String, Value>> {
+        Some(picked(config, &["baseUrl", "cloudUsage"]))
     }
 
     fn serialize(&self, record: &UpstreamRecord, secrets: Secrets) -> Result<Serialized> {

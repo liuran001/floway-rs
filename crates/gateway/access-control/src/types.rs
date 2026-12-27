@@ -59,6 +59,15 @@ pub enum AccessScope {
     Upstream { upstream_id: String },
     #[serde(rename = "upstreamModel", rename_all = "camelCase")]
     UpstreamModel { upstream_id: String, model: ModelPattern },
+    /// The upstreams of a group. Of this server only, like the next: the
+    /// TypeScript one refuses a subject's rules if one of them says this.
+    #[serde(rename = "upstreamGroup", rename_all = "camelCase")]
+    UpstreamGroup { upstream_group_id: String },
+    #[serde(rename = "upstreamGroupModel", rename_all = "camelCase")]
+    UpstreamGroupModel {
+        upstream_group_id: String,
+        model: ModelPattern,
+    },
     #[serde(rename = "users")]
     Users,
     #[serde(rename = "user", rename_all = "camelCase")]
@@ -76,11 +85,39 @@ impl AccessScope {
             Self::Upstreams => "upstreams",
             Self::Upstream { .. } => "upstream",
             Self::UpstreamModel { .. } => "upstreamModel",
+            Self::UpstreamGroup { .. } => "upstreamGroup",
+            Self::UpstreamGroupModel { .. } => "upstreamGroupModel",
             Self::Users => "users",
             Self::User { .. } => "user",
             Self::Groups => "groups",
             Self::Group { .. } => "group",
         }
+    }
+
+    /// The models of an upstream or of a group that a rule is about.
+    pub fn model(&self) -> Option<&ModelPattern> {
+        match self {
+            Self::UpstreamModel { model, .. } | Self::UpstreamGroupModel { model, .. } => Some(model),
+            _ => None,
+        }
+    }
+
+    /// The upstream group a rule is about.
+    pub fn upstream_group_id(&self) -> Option<&str> {
+        match self {
+            Self::UpstreamGroup { upstream_group_id } | Self::UpstreamGroupModel { upstream_group_id, .. } => {
+                Some(upstream_group_id)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether both are about models of the same upstream or of the same group,
+    /// whose rules are tried in the order that an operator gives them.
+    pub fn is_ordered_with(&self, other: &Self) -> bool {
+        self.model().is_some()
+            && other.model().is_some()
+            && access_scope_order_group(self) == access_scope_order_group(other)
     }
 }
 
@@ -239,12 +276,7 @@ pub struct AccessRecordConflictError(pub String);
 pub struct InvalidAccessRecord(pub String);
 
 pub fn same_model_order_boundary(left: &AccessRecordInput, right: &AccessRecordInput) -> bool {
-    match (&left.scope, &right.scope) {
-        (AccessScope::UpstreamModel { upstream_id: a, .. }, AccessScope::UpstreamModel { upstream_id: b, .. }) => {
-            a == b && left.principal == right.principal
-        }
-        _ => false,
-    }
+    left.principal == right.principal && left.scope.is_ordered_with(&right.scope)
 }
 
 fn json_key(parts: &[Value]) -> String {
@@ -257,6 +289,18 @@ pub fn access_scope_key(scope: &AccessScope) -> String {
         AccessScope::UpstreamModel { upstream_id, model } => json_key(&[
             scope.kind().into(),
             upstream_id.as_str().into(),
+            model.kind().into(),
+            model.value().into(),
+        ]),
+        AccessScope::UpstreamGroup { upstream_group_id } => {
+            json_key(&[scope.kind().into(), upstream_group_id.as_str().into()])
+        }
+        AccessScope::UpstreamGroupModel {
+            upstream_group_id,
+            model,
+        } => json_key(&[
+            scope.kind().into(),
+            upstream_group_id.as_str().into(),
             model.kind().into(),
             model.value().into(),
         ]),
@@ -278,15 +322,21 @@ pub fn access_scope_depth(scope: &AccessScope) -> u8 {
     match scope {
         AccessScope::OwnAccount => 4,
         AccessScope::Upstreams | AccessScope::Users | AccessScope::Groups => 1,
-        AccessScope::Upstream { .. } | AccessScope::User { .. } | AccessScope::Group { .. } => 2,
-        AccessScope::UpstreamModel { .. } => 3,
+        AccessScope::Upstream { .. }
+        | AccessScope::UpstreamGroup { .. }
+        | AccessScope::User { .. }
+        | AccessScope::Group { .. } => 2,
+        AccessScope::UpstreamModel { .. } | AccessScope::UpstreamGroupModel { .. } => 3,
     }
 }
 
 pub fn access_scope_order_group(scope: &AccessScope) -> String {
     match scope {
         AccessScope::OwnAccount => "self".to_owned(),
-        AccessScope::Upstreams | AccessScope::Upstream { .. } => "upstream".to_owned(),
+        AccessScope::Upstreams | AccessScope::Upstream { .. } | AccessScope::UpstreamGroup { .. } => {
+            "upstream".to_owned()
+        }
+        AccessScope::UpstreamGroupModel { upstream_group_id, .. } => format!("upstreamGroup:{upstream_group_id}"),
         AccessScope::UpstreamModel { upstream_id, .. } => format!("upstream:{upstream_id}"),
         AccessScope::Users | AccessScope::User { .. } => "user".to_owned(),
         AccessScope::Groups | AccessScope::Group { .. } => "group".to_owned(),
@@ -297,8 +347,10 @@ pub fn permissions_for_scope(scope: &AccessScope) -> &'static [AccessPermission]
     use AccessPermission::*;
     match scope {
         AccessScope::OwnAccount => &[PermissionView],
-        AccessScope::Upstreams | AccessScope::Upstream { .. } => &[ModelUse, UpstreamView, UpstreamEdit],
-        AccessScope::UpstreamModel { .. } => &[ModelUse],
+        AccessScope::Upstreams | AccessScope::Upstream { .. } | AccessScope::UpstreamGroup { .. } => {
+            &[ModelUse, UpstreamView, UpstreamEdit]
+        }
+        AccessScope::UpstreamModel { .. } | AccessScope::UpstreamGroupModel { .. } => &[ModelUse],
         AccessScope::Users | AccessScope::User { .. } | AccessScope::Group { .. } => &[UserViewStats, PermissionView],
         AccessScope::Groups => &[PermissionView],
     }
@@ -374,7 +426,7 @@ fn validate_common(
             return fail(format!("{name} must be a boolean"));
         }
     }
-    if let AccessScope::UpstreamModel { model, .. } = scope {
+    if let Some(model) = scope.model() {
         if model.value().is_empty() {
             return fail("Model pattern must not be empty".to_owned());
         }

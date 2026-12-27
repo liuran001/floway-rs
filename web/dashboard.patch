@@ -1,3 +1,251 @@
+diff --git a/gateway/access-control/src/index.ts b/gateway/access-control/src/index.ts
+index 2f6ba4a..2019939 100644
+--- a/gateway/access-control/src/index.ts
++++ b/gateway/access-control/src/index.ts
+@@ -3,6 +3,7 @@ export {
+   createAccessResolver,
+   type ModelUsePlan,
+   resolveEffectiveAssignments,
++  type UpstreamGroups,
+ } from './resolution.ts';
+ export {
+   accessPrincipalSchema,
+diff --git a/gateway/access-control/src/resolution.ts b/gateway/access-control/src/resolution.ts
+index fb08c41..85cb328 100644
+--- a/gateway/access-control/src/resolution.ts
++++ b/gateway/access-control/src/resolution.ts
+@@ -1,5 +1,5 @@
+ import { accessScopeDepth, accessScopeKey, accessValueSatisfied, administratorAccessValues, groupRuleAppliesToMembers, permissionsForScope, upstreamEditLevelRank } from './types.ts';
+-import type { AccessEvaluation, AccessPermission, AccessRecord, AccessRequirement, AccessResolution, AccessScope, AccessValues, PermissionDecisions, ResolveScope } from './types.ts';
++import type { AccessEvaluation, AccessPermission, AccessRecord, AccessRequirement, AccessResolution, AccessScope, AccessValues, ModelPattern, PermissionDecisions, ResolveScope } from './types.ts';
+ 
+ interface PreparedAccessRecord {
+   record: AccessRecord;
+@@ -25,6 +25,8 @@ const valueRank = (value: Required<AccessValues>[AccessPermission]) => typeof va
+ // A concrete user outranks membership scopes; exact model ids and regexes share
+ // one ordered level. Only model-pattern precedence is operator-controlled.
+ const precedenceDepth = (scope: AccessScope) => scope.kind === 'user' ? 3 : accessScopeDepth(scope);
++/** The group of each upstream that is in one. */
++export type UpstreamGroups = ReadonlyMap<string, string>;
+ const isSelfUserScope = (scope: ResolveScope, subjectUserId?: number): boolean =>
+   scope.kind === 'user' && scope.userId === subjectUserId;
+ const isGroupScope = (scope: AccessScope): boolean => scope.kind === 'group';
+@@ -102,11 +104,11 @@ export interface AccessResolver {
+   planModelUse(evaluation: AccessEvaluation): ModelUsePlan;
+ }
+ 
+-export const createAccessResolver = (records: readonly AccessRecord[]): AccessResolver => {
++export const createAccessResolver = (records: readonly AccessRecord[], groupsOfUpstreams: UpstreamGroups = new Map()): AccessResolver => {
+   const prepared = records.map((record): PreparedAccessRecord => ({
+     record,
+     scopeKey: accessScopeKey(record.scope),
+-    regex: record.scope.kind === 'upstreamModel' && record.scope.model.kind === 'regex' ? new RegExp(record.scope.model.value) : null,
++    regex: 'model' in record.scope && record.scope.model.kind === 'regex' ? new RegExp(record.scope.model.value) : null,
+   }));
+   const bucketsByKey = new Map<string, AccessBucket>();
+   for (const row of prepared) {
+@@ -127,6 +129,8 @@ export const createAccessResolver = (records: readonly AccessRecord[]): AccessRe
+   }
+   const upstreamBuckets = new Map<string, AccessBucket>();
+   const modelBuckets = new Map<string, AccessBucket[]>();
++  const upstreamGroupBuckets = new Map<string, AccessBucket>();
++  const upstreamGroupModelBuckets = new Map<string, AccessBucket[]>();
+   const userBuckets = new Map<number, AccessBucket>();
+   const groupBuckets = new Map<number, AccessBucket>();
+   let selfBucket: AccessBucket | undefined;
+@@ -143,19 +147,49 @@ export const createAccessResolver = (records: readonly AccessRecord[]): AccessRe
+       if (rows) rows.push(value); else modelBuckets.set(value.scope.upstreamId, [value]);
+       break;
+     }
++    case 'upstreamGroup': upstreamGroupBuckets.set(value.scope.upstreamGroupId, value); break;
++    case 'upstreamGroupModel': {
++      const rows = upstreamGroupModelBuckets.get(value.scope.upstreamGroupId);
++      if (rows) rows.push(value); else upstreamGroupModelBuckets.set(value.scope.upstreamGroupId, [value]);
++      break;
++    }
+     case 'users': usersBucket = value; break;
+     case 'user': userBuckets.set(value.scope.userId, value); break;
+     case 'group': groupBuckets.set(value.scope.groupId, value); break;
+     case 'groups': groupsBucket = value; break;
+     }
+   }
+-  for (const rows of modelBuckets.values()) rows.sort((left, right) => left.order - right.order || left.id - right.id);
++  for (const rows of [...modelBuckets.values(), ...upstreamGroupModelBuckets.values()]) rows.sort((left, right) => left.order - right.order || left.id - right.id);
++  const matching = (rows: readonly AccessBucket[] | undefined, model: ModelPattern): AccessBucket[] => (rows ?? []).filter(bucket => {
++    if (!('model' in bucket.scope)) return false;
++    const own = bucket.scope.model;
++    return model.kind === 'exact' && own.kind === 'regex'
++      ? bucket.regex!.test(model.value)
++      : own.kind === model.kind && own.value === model.value;
++  });
++  // A rule about one upstream outranks those of its group, also those about
++  // models of the group.
++  const ofGroup = (group: string | undefined, model: ModelPattern | null): AccessBucket[] => {
++    if (group === undefined) return [];
++    const whole = upstreamGroupBuckets.get(group);
++    return [
++      ...(model === null ? [] : matching(upstreamGroupModelBuckets.get(group), model)),
++      ...(whole === undefined ? [] : [whole]),
++    ];
++  };
+   const candidates = (scope: ResolveScope, targetGroups: ReadonlySet<number>, self: boolean): AccessBucket[] => {
+     switch (scope.kind) {
+     case 'upstream': {
+       const out: AccessBucket[] = [];
+       const upstreamBucket = upstreamBuckets.get(scope.upstreamId);
+       if (upstreamBucket !== undefined) out.push(upstreamBucket);
++      out.push(...ofGroup(groupsOfUpstreams.get(scope.upstreamId), null));
++      if (upstreamsBucket !== undefined) out.push(upstreamsBucket);
++      return out;
++    }
++    case 'upstreamGroup':
++    case 'upstreamGroupModel': {
++      const out = ofGroup(scope.upstreamGroupId, 'model' in scope ? scope.model : null);
+       if (upstreamsBucket !== undefined) out.push(upstreamsBucket);
+       return out;
+     }
+@@ -184,6 +218,7 @@ export const createAccessResolver = (records: readonly AccessRecord[]): AccessRe
+       }
+       const upstreamBucket = upstreamBuckets.get(scope.upstreamId);
+       if (upstreamBucket !== undefined) out.push(upstreamBucket);
++      out.push(...ofGroup(groupsOfUpstreams.get(scope.upstreamId), scope.model));
+       if (upstreamsBucket !== undefined) out.push(upstreamsBucket);
+       return out;
+     }
+@@ -276,17 +311,18 @@ export const createAccessResolver = (records: readonly AccessRecord[]): AccessRe
+ // Scope wins first, personal assignment wins within that scope, then group
+ // assignments combine by maximum while all contributing group rules stay active.
+ // A rule scoped to /Groups/:id never contributes Permission.View to a user resolution.
+-export const resolveAssignments = (records: readonly AccessRecord[], scope: ResolveScope, evaluation: AccessEvaluation): AccessResolution =>
+-  createAccessResolver(records).resolve(scope, evaluation);
++export const resolveAssignments = (records: readonly AccessRecord[], scope: ResolveScope, evaluation: AccessEvaluation, groupsOfUpstreams?: UpstreamGroups): AccessResolution =>
++  createAccessResolver(records, groupsOfUpstreams).resolve(scope, evaluation);
+ 
+-export const resolveEffectiveAssignments = ({ records, scope, targetGroups, isAdmin, subjectUserId }: {
++export const resolveEffectiveAssignments = ({ groupsOfUpstreams, records, scope, targetGroups, isAdmin, subjectUserId }: {
++  groupsOfUpstreams?: UpstreamGroups | undefined;
+   records: readonly AccessRecord[];
+   scope: ResolveScope;
+   targetGroups: ReadonlySet<number>;
+   isAdmin: boolean;
+   subjectUserId?: number | undefined;
+ }): AccessResolution => {
+-  const resolution = resolveAssignments(records, scope, { targetGroups, subjectUserId });
++  const resolution = resolveAssignments(records, scope, { targetGroups, subjectUserId }, groupsOfUpstreams);
+   if (isAdmin) return { ...resolution, values: administratorAccessValues(scope), decisions: [] };
+   if (!isSelfUserScope(scope, subjectUserId)) return resolution;
+   return {
+diff --git a/gateway/access-control/src/schemas.ts b/gateway/access-control/src/schemas.ts
+index 6f66a1a..84fbe95 100644
+--- a/gateway/access-control/src/schemas.ts
++++ b/gateway/access-control/src/schemas.ts
+@@ -21,6 +21,8 @@ export const accessScopeSchema = z.discriminatedUnion('kind', [
+   z.object({ kind: z.literal('upstreams') }),
+   z.object({ kind: z.literal('upstream'), upstreamId: z.string().min(1) }),
+   z.object({ kind: z.literal('upstreamModel'), upstreamId: z.string().min(1), model: modelPatternSchema }),
++  z.object({ kind: z.literal('upstreamGroup'), upstreamGroupId: z.string().min(1) }),
++  z.object({ kind: z.literal('upstreamGroupModel'), upstreamGroupId: z.string().min(1), model: modelPatternSchema }),
+   z.object({ kind: z.literal('users') }),
+   z.object({ kind: z.literal('user'), userId: positiveInteger }),
+   z.object({ kind: z.literal('groups') }),
+@@ -31,6 +33,8 @@ export const accessTargetScopeSchema = z.discriminatedUnion('kind', [
+   z.object({ kind: z.literal('upstreams') }),
+   z.object({ kind: z.literal('upstream'), upstreamId: z.string().min(1) }),
+   z.object({ kind: z.literal('upstreamModel'), upstreamId: z.string().min(1), model: modelPatternSchema }),
++  z.object({ kind: z.literal('upstreamGroup'), upstreamGroupId: z.string().min(1) }),
++  z.object({ kind: z.literal('upstreamGroupModel'), upstreamGroupId: z.string().min(1), model: modelPatternSchema }),
+   z.object({ kind: z.literal('users') }),
+   z.object({ kind: z.literal('user'), userId: positiveInteger }),
+   z.object({ kind: z.literal('groups') }),
+diff --git a/gateway/access-control/src/types.ts b/gateway/access-control/src/types.ts
+index d3b2666..105ea70 100644
+--- a/gateway/access-control/src/types.ts
++++ b/gateway/access-control/src/types.ts
+@@ -11,6 +11,8 @@ export type AccessScope =
+   | { kind: 'upstreams' }
+   | { kind: 'upstream'; upstreamId: string }
+   | { kind: 'upstreamModel'; upstreamId: string; model: ModelPattern }
++  | { kind: 'upstreamGroup'; upstreamGroupId: string }
++  | { kind: 'upstreamGroupModel'; upstreamGroupId: string; model: ModelPattern }
+   | { kind: 'users' }
+   | { kind: 'user'; userId: number }
+   | { kind: 'groups' }
+@@ -86,8 +88,8 @@ export class AccessRecordConflictError extends Error {
+ }
+ 
+ export const sameModelOrderBoundary = (left: AccessRecordInput, right: AccessRecordInput): boolean =>
+-  left.scope.kind === 'upstreamModel' && right.scope.kind === 'upstreamModel'
+-  && left.scope.upstreamId === right.scope.upstreamId
++  'model' in left.scope && 'model' in right.scope
++  && accessScopeOrderGroup(left.scope) === accessScopeOrderGroup(right.scope)
+   && left.principal.kind === right.principal.kind && left.principal.id === right.principal.id;
+ 
+ export type AccessRequirement =
+@@ -103,6 +105,8 @@ export const accessScopeKey = (scope: AccessScope): string => {
+   switch (scope.kind) {
+   case 'upstream': return JSON.stringify([scope.kind, scope.upstreamId]);
+   case 'upstreamModel': return JSON.stringify([scope.kind, scope.upstreamId, scope.model.kind, scope.model.value]);
++  case 'upstreamGroup': return JSON.stringify([scope.kind, scope.upstreamGroupId]);
++  case 'upstreamGroupModel': return JSON.stringify([scope.kind, scope.upstreamGroupId, scope.model.kind, scope.model.value]);
+   case 'user': return JSON.stringify([scope.kind, scope.userId]);
+   case 'group': return JSON.stringify([scope.kind, scope.groupId]);
+   case 'self':
+@@ -116,6 +120,8 @@ export const canonicalAccessScope = (scope: AccessScope): AccessScope => {
+   switch (scope.kind) {
+   case 'upstream': return { kind: scope.kind, upstreamId: scope.upstreamId };
+   case 'upstreamModel': return { kind: scope.kind, upstreamId: scope.upstreamId, model: { kind: scope.model.kind, value: scope.model.value } };
++  case 'upstreamGroup': return { kind: scope.kind, upstreamGroupId: scope.upstreamGroupId };
++  case 'upstreamGroupModel': return { kind: scope.kind, upstreamGroupId: scope.upstreamGroupId, model: { kind: scope.model.kind, value: scope.model.value } };
+   case 'user': return { kind: scope.kind, userId: scope.userId };
+   case 'group': return { kind: scope.kind, groupId: scope.groupId };
+   case 'self':
+@@ -132,9 +138,11 @@ export const accessScopeDepth = (scope: AccessScope): number => {
+   case 'users':
+   case 'groups': return 1;
+   case 'upstream':
++  case 'upstreamGroup':
+   case 'user':
+   case 'group': return 2;
+-  case 'upstreamModel': return 3;
++  case 'upstreamModel':
++  case 'upstreamGroupModel': return 3;
+   }
+ };
+ 
+@@ -142,8 +150,10 @@ export const accessScopeOrderGroup = (scope: AccessScope): string => {
+   switch (scope.kind) {
+   case 'self': return 'self';
+   case 'upstreams':
+-  case 'upstream': return 'upstream';
++  case 'upstream':
++  case 'upstreamGroup': return 'upstream';
+   case 'upstreamModel': return `upstream:${scope.upstreamId}`;
++  case 'upstreamGroupModel': return `upstreamGroup:${scope.upstreamGroupId}`;
+   case 'users':
+   case 'user': return 'user';
+   case 'groups':
+@@ -155,8 +165,10 @@ export const permissionsForScope = (scope: AccessScope): readonly AccessPermissi
+   switch (scope.kind) {
+   case 'self': return ['Permission.View'];
+   case 'upstreams':
+-  case 'upstream': return ['Model.Use', 'Upstream.View', 'Upstream.Edit'];
+-  case 'upstreamModel': return ['Model.Use'];
++  case 'upstream':
++  case 'upstreamGroup': return ['Model.Use', 'Upstream.View', 'Upstream.Edit'];
++  case 'upstreamModel':
++  case 'upstreamGroupModel': return ['Model.Use'];
+   case 'users':
+   case 'user':
+   case 'group': return ['User.ViewStats', 'Permission.View'];
+@@ -194,7 +206,7 @@ export const validateAccessRecordInput = (input: AccessRecordInput): void => {
+       throw new Error(`${permission} must be a boolean`);
+     }
+   }
+-  if (input.scope.kind === 'upstreamModel') {
++  if ('model' in input.scope) {
+     if (input.scope.model.value.length === 0) throw new Error('Model pattern must not be empty');
+     if (input.scope.model.kind === 'regex') new RegExp(input.scope.model.value);
+   }
 diff --git a/web/app/__tests__/components/sidebar/nav_test.tsx b/web/app/__tests__/components/sidebar/nav_test.tsx
 index 71cc620..c41fd2c 100644
 --- a/web/app/__tests__/components/sidebar/nav_test.tsx
@@ -42,14 +290,130 @@ index 71cc620..c41fd2c 100644
  test('brand title links back to overview and closes mobile drawer when clicked', () => {
    const onNavigate = vi.fn();
    const router = createMemoryRouter([
+diff --git a/web/app/__tests__/components/upstream-groups/dialog_test.tsx b/web/app/__tests__/components/upstream-groups/dialog_test.tsx
+new file mode 100644
+index 0000000..56a7de4
+--- /dev/null
++++ b/web/app/__tests__/components/upstream-groups/dialog_test.tsx
+@@ -0,0 +1,59 @@
++import { fireEvent, screen, waitFor } from '@testing-library/react';
++import { createMemoryRouter, RouterProvider } from 'react-router';
++import { afterEach, expect, it, vi } from 'vitest';
++
++import type { ListedUpstreamRecord } from '../../../src/api/types';
++import type { UpstreamGroup, UpstreamGroupSettings } from '../../../src/api/upstream-groups';
++import { UpstreamGroupDialog } from '../../../src/components/upstream-groups/dialog';
++import { i18n } from '../../../src/i18n';
++import { upstreamRecord } from '../../api/upstream-fixture';
++import { OutcomeToastProvider } from '@floway-dev/web-ui';
++import { renderInApp } from '@floway-dev/web-winui/testing';
++
++afterEach(() => vi.unstubAllGlobals());
++
++const listed = (id: string, kind: string) =>
++  ({ ...upstreamRecord(id, { name: id, kind } as never), view: true, editLevel: 'full', reorderGroup: null }) as unknown as ListedUpstreamRecord;
++const upstreams = [listed('a', 'custom'), listed('b', 'custom'), listed('c', 'copilot')];
++const group: UpstreamGroup = {
++  id: 'g', name: 'Relays', hue: 10, kind: null, sections: [], routing: 'ordered', createdAt: '', updatedAt: '',
++  members: ['a', 'b', 'c'].map(upstreamId => ({ upstreamId, ownSections: [] })),
++};
++
++const saved = async (edit: () => void) => {
++  const bodies: UpstreamGroupSettings[] = [];
++  vi.stubGlobal('fetch', vi.fn(async (_: unknown, init?: RequestInit) => {
++    bodies.push(JSON.parse(init!.body as string));
++    return Response.json(group);
++  }));
++  const dialog = <OutcomeToastProvider><UpstreamGroupDialog group={group} groups={[group]} onOpenChange={() => undefined} onSaved={async () => undefined} open upstreams={upstreams} /></OutcomeToastProvider>;
++  renderInApp(<RouterProvider router={createMemoryRouter([{ path: '/', element: dialog }])} />);
++  await screen.findByRole('dialog');
++  edit();
++  fireEvent.click(screen.getByRole('button', { name: i18n.t('upstreams.groups.actions.save') }));
++  await waitFor(() => expect(bodies).toHaveLength(1));
++  return bodies[0]!;
++};
++
++it('gives requests to the upstreams at random', async () => {
++  const body = await saved(() => fireEvent.click(screen.getByRole('radio', { name: i18n.t('upstreams.groups.routing.random.label') })));
++  expect(body).toMatchObject({ name: 'Relays', routing: 'random', sections: [] });
++  expect(body.sourceUpstreamId).toBeUndefined();
++});
++
++it('shares a part from the first upstream, which one of its kind may leave', async () => {
++  const models = i18n.t('upstreams.groups.sections.models.label');
++  const body = await saved(() => {
++    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(`^${models}`) }));
++    // The Copilot upstream takes no part in it.
++    const follows = (name: string) => screen.queryByRole('checkbox', { name: i18n.t('upstreams.groups.followers.follows', { name, section: models }) });
++    expect(follows('c')).toBeNull();
++    fireEvent.click(follows('b')!);
++  });
++  expect(body).toMatchObject({ routing: 'ordered', sections: ['models'], sourceUpstreamId: 'a' });
++  expect(body.members).toEqual([
++    { upstreamId: 'a', ownSections: [] },
++    { upstreamId: 'b', ownSections: ['models'] },
++    { upstreamId: 'c', ownSections: [] },
++  ]);
++});
+diff --git a/web/app/__tests__/routes/dashboard-admin-permissions_test.tsx b/web/app/__tests__/routes/dashboard-admin-permissions_test.tsx
+index 27b3dfd..b41b579 100644
+--- a/web/app/__tests__/routes/dashboard-admin-permissions_test.tsx
++++ b/web/app/__tests__/routes/dashboard-admin-permissions_test.tsx
+@@ -27,7 +27,7 @@ const initial: PermissionsData = {
+     { id: 2, principal: { kind: 'group', id: 1 }, scope, sortOrder: 0, values: { 'Model.Use': false, 'Upstream.View': true }, createdAt: '', updatedAt: '' },
+     { id: 3, principal: { kind: 'user', id: 2 }, scope, sortOrder: 0, values: { 'Model.Use': true }, createdAt: '', updatedAt: '' },
+   ],
+-  models: [], upstreams: [{ id: 'a', name: 'Copilot', kind: 'copilot', hue: 210, enabled: true, modelCount: 0 }], error: null,
++  models: [], upstreams: [{ id: 'a', name: 'Copilot', kind: 'copilot', hue: 210, enabled: true, modelCount: 0 }], upstreamGroups: [], error: null,
+ };
+ 
+ beforeEach(() => {
+diff --git a/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx b/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
+index 00ea4e5..22938ce 100644
+--- a/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
++++ b/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
+@@ -50,6 +50,7 @@ const toListed = (
+ const listedRecords = (source: readonly UpstreamRecord[]): ListedUpstreamRecord[] => source.map(record => toListed(record));
+ const loaderData = {
+   upstreams: listedRecords(records),
++  groups: [],
+   loadError: null,
+ };
+ const withAccess = (view: boolean, edit: 'off' | 'models' | 'full'): typeof loaderData => ({
+@@ -95,6 +96,7 @@ const stubGateway = (
+ ) => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+   const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
+   if (url.pathname === '/api/upstreams') return Response.json(pageData.upstreams);
++  if (url.pathname === '/api/upstream-groups') return Response.json(pageData.groups);
+   return await handler(url, init?.signal as AbortSignal | undefined);
+ }));
+ 
+@@ -203,6 +205,7 @@ it('formats Vertex and ChatGPT summaries cleanly and labels zero-model fetched u
+   }));
+   const pageData = {
+     upstreams: [vertex, chatgpt],
++    groups: [],
+     loadError: null,
+   };
+   renderPage(user, pageData);
+@@ -281,7 +284,7 @@ it('disables Copy for non-creatable plugin kinds and pluginUnavailable rows whil
+     pluginUnavailable: true,
+   } as unknown as UpstreamRecord);
+ 
+-  renderPage(user, { upstreams: [healthyRow, failedServerRow, unavailableRow], loadError: null });
++  renderPage(user, { upstreams: [healthyRow, failedServerRow, unavailableRow], groups: [], loadError: null });
+ 
+   const healthyCopy = await screen.findByRole('link', { name: 'Copy upstream Healthy Plugin' });
+   expect(healthyCopy.getAttribute('aria-disabled')).toBeNull();
 diff --git a/web/app/src/api/invitation-codes.ts b/web/app/src/api/invitation-codes.ts
 new file mode 100644
-index 0000000..cfef0c2
+index 0000000..d7529ff
 --- /dev/null
 +++ b/web/app/src/api/invitation-codes.ts
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,139 @@
 +import type { LoginResponse, LoginStartResponse } from './auth';
-+import { abortOptions, authFetch, callApi, type ApiResult, type GlobalError } from './client';
++import type { ApiResult, GlobalError } from './client';
++import { request } from './own-routes';
 +import type { AccessRecord } from './types';
 +
 +/** What an account that registers starts with. */
@@ -108,15 +472,6 @@ index 0000000..cfef0c2
 +}
 +
 +const LIST_PATH = '/api/invitation-codes';
-+
-+// The routes of registration and invitation codes are this server's own, so the typed client
-+// does not know them.
-+const request = <T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult<T>> =>
-+  callApi(() => authFetch(path, {
-+    method,
-+    ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
-+    ...abortOptions(signal).init,
-+  }) as Promise<Response & { status: 200; json(): Promise<T> }>);
 +
 +export const listInvitationCodes = (signal?: AbortSignal): Promise<ApiResult<InvitationCode[]>> =>
 +  request(LIST_PATH, 'GET', undefined, signal);
@@ -239,21 +594,125 @@ index 0000000..ff4154f
 +// This server's own, so the typed client does not know it.
 +export const getModelAvailability = (range: AvailabilityRange, signal?: AbortSignal): Promise<ApiResult<AvailabilityOverview>> =>
 +  callApi(() => authFetch(`/api/models/availability?range=${range}`, { ...abortOptions(signal).init }) as Promise<Response & { status: 200; json(): Promise<AvailabilityOverview> }>);
+diff --git a/web/app/src/api/own-routes.ts b/web/app/src/api/own-routes.ts
+new file mode 100644
+index 0000000..9aef0cc
+--- /dev/null
++++ b/web/app/src/api/own-routes.ts
+@@ -0,0 +1,9 @@
++import { abortOptions, authFetch, callApi, type ApiResult } from './client';
++
++// For the routes that only this server has, which the typed client does not know.
++export const request = <T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult<T>> =>
++  callApi(() => authFetch(path, {
++    method,
++    ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
++    ...abortOptions(signal).init,
++  }) as Promise<Response & { status: 200; json(): Promise<T> }>);
 diff --git a/web/app/src/api/types.ts b/web/app/src/api/types.ts
-index 1e59c40..828bf37 100644
+index 1e59c40..d2b5be7 100644
 --- a/web/app/src/api/types.ts
 +++ b/web/app/src/api/types.ts
-@@ -24,7 +24,9 @@ export type ControlPlaneUser = ControlPlaneUserDirectory['users'][number];
+@@ -1,6 +1,7 @@
+ import type { InferResponseType } from 'hono/client';
+ 
+ import type { api } from './client';
++import type { UpstreamGroupOfUpstream } from './upstream-groups';
+ import type { SerializedBackoffRow, SerializedProxyRecord } from '@floway-dev/gateway-contracts';
+ 
+ export type {
+@@ -24,7 +25,9 @@ export type ControlPlaneUser = ControlPlaneUserDirectory['users'][number];
  export type ControlPlaneGroup = ControlPlaneUserDirectory['groups'][number];
  export type UpstreamOption = InferResponseType<typeof api.api['upstream-options']['$get'], 200>[number];
  
 -export type ControlPlaneModel = InferResponseType<typeof api.api.models.$get, 200>['data'][number];
+-export type ListedUpstreamRecord = InferResponseType<typeof api.api.upstreams.$get, 200>[number];
 +// `hiddenUpstreamIds` are those of its upstreams that the caller may use but
 +// not see. Nothing but the id is told of them.
 +export type ControlPlaneModel = InferResponseType<typeof api.api.models.$get, 200>['data'][number] & { hiddenUpstreamIds?: string[] };
- export type ListedUpstreamRecord = InferResponseType<typeof api.api.upstreams.$get, 200>[number];
++export type ListedUpstreamRecord = InferResponseType<typeof api.api.upstreams.$get, 200>[number] & { group?: UpstreamGroupOfUpstream };
  export type SearchConfig = InferResponseType<typeof api.api['search-config']['$get'], 200>;
  export type BackupImportCounts = InferResponseType<typeof api.api.import.$post, 200>['imported'];
+diff --git a/web/app/src/api/upstream-groups.ts b/web/app/src/api/upstream-groups.ts
+new file mode 100644
+index 0000000..f78aa95
+--- /dev/null
++++ b/web/app/src/api/upstream-groups.ts
+@@ -0,0 +1,74 @@
++import type { ApiResult } from './client';
++import { request } from './own-routes';
++
++/** What the upstreams of a group may have in common. */
++export const SHARED_SECTIONS = ['config', 'models', 'prefix', 'options', 'proxies'] as const;
++export type SharedSection = (typeof SHARED_SECTIONS)[number];
++
++/** How a request is given to the upstreams of a group: by priority, or in an order drawn anew. */
++export const GROUP_ROUTINGS = ['ordered', 'random'] as const;
++export type GroupRouting = (typeof GROUP_ROUTINGS)[number];
++
++export interface UpstreamGroupMember {
++  upstreamId: string;
++  /** The shared parts that this upstream does not take. */
++  ownSections: SharedSection[];
++}
++
++export interface UpstreamGroup {
++  id: string;
++  name: string;
++  hue: number;
++  /** The kind of the upstreams that take what is shared; `null` while nothing is. */
++  kind: string | null;
++  sections: SharedSection[];
++  routing: GroupRouting;
++  members: UpstreamGroupMember[];
++  createdAt: string;
++  updatedAt: string;
++}
++
++export interface UpstreamGroupSettings {
++  name: string;
++  hue: number;
++  members: UpstreamGroupMember[];
++  sections: SharedSection[];
++  routing: GroupRouting;
++  /** Whose configuration the parts begin with that are shared from now on. */
++  sourceUpstreamId?: string;
++}
++
++/** What a record of an upstream tells of the group it is in. */
++export interface UpstreamGroupOfUpstream {
++  id: string;
++  name: string;
++  hue: number;
++  /** The parts it takes from the group. */
++  sharedSections: SharedSection[];
++}
++
++/** What the permissions page is told of a group. */
++export interface UpstreamGroupOption {
++  id: string;
++  name: string;
++  hue: number;
++  upstreamIds: string[];
++}
++
++const LIST_PATH = '/api/upstream-groups';
++const pathOf = (id: string) => `${LIST_PATH}/${encodeURIComponent(id)}`;
++
++export const listUpstreamGroups = (signal?: AbortSignal): Promise<ApiResult<UpstreamGroup[]>> =>
++  request(LIST_PATH, 'GET', undefined, signal);
++
++export const createUpstreamGroup = (body: UpstreamGroupSettings): Promise<ApiResult<UpstreamGroup>> =>
++  request(LIST_PATH, 'POST', body);
++
++export const updateUpstreamGroup = (id: string, body: UpstreamGroupSettings): Promise<ApiResult<UpstreamGroup>> =>
++  request(pathOf(id), 'PATCH', body);
++
++export const deleteUpstreamGroup = (id: string): Promise<ApiResult<{ ok: true }>> =>
++  request(pathOf(id), 'DELETE');
++
++export const joinUpstreamGroup = (id: string, upstreamId: string): Promise<ApiResult<UpstreamGroup>> =>
++  request(`${pathOf(id)}/members/${encodeURIComponent(upstreamId)}`, 'PUT');
 diff --git a/web/app/src/api/upstream-trials.ts b/web/app/src/api/upstream-trials.ts
 new file mode 100644
 index 0000000..0778911
@@ -311,12 +770,90 @@ index 0000000..0778911
 +    headers: { 'content-type': 'application/json' },
 +    ...abortOptions(signal).init,
 +  });
+diff --git a/web/app/src/components/access-control/data.ts b/web/app/src/components/access-control/data.ts
+index 2398cfe..0244826 100644
+--- a/web/app/src/components/access-control/data.ts
++++ b/web/app/src/components/access-control/data.ts
+@@ -1,16 +1,18 @@
+ import { abortOptions, api, callApi } from '../../api/client';
+ import { mapResult, mergeResults } from '../../api/partial-results';
+ import type { AccessRecord, ControlPlaneModel, PermissionsDirectory, UpstreamOption } from '../../api/types';
++import type { UpstreamGroupOption } from '../../api/upstream-groups';
+ 
+ export interface PermissionsData {
+   records: AccessRecord[] | null;
+   directory: PermissionsDirectory | null;
+   models: ControlPlaneModel[] | null;
+   upstreams: UpstreamOption[] | null;
++  upstreamGroups: UpstreamGroupOption[] | null;
+   error: string | null;
+ }
+ 
+-export const unloadedPermissionsData: Omit<PermissionsData, 'error'> = { records: null, directory: null, models: null, upstreams: null };
++export const unloadedPermissionsData: Omit<PermissionsData, 'error'> = { records: null, directory: null, models: null, upstreams: null, upstreamGroups: null };
+ 
+ export const loadPermissionsData = async (current: Omit<PermissionsData, 'error'>, signal?: AbortSignal): Promise<PermissionsData> => {
+   const [permissions, models] = await Promise.all([
+@@ -21,6 +23,8 @@ export const loadPermissionsData = async (current: Omit<PermissionsData, 'error'
+     records: mapResult(permissions, body => body.records),
+     directory: mapResult(permissions, body => body.directory),
+     upstreams: mapResult(permissions, body => body.upstreams),
++    // Left out by a server that has none.
++    upstreamGroups: mapResult(permissions, body => (body as { upstreamGroups?: UpstreamGroupOption[] }).upstreamGroups ?? []),
+     models: mapResult(models, body => body.data),
+   });
+   return { ...merged.values, error: merged.error };
+diff --git a/web/app/src/components/access-control/effective.ts b/web/app/src/components/access-control/effective.ts
+index 7e6cd6f..cfe8e74 100644
+--- a/web/app/src/components/access-control/effective.ts
++++ b/web/app/src/components/access-control/effective.ts
+@@ -34,7 +34,7 @@ export const permissionSearchText = (record: AccessRecord, data: ScopeExpression
+   return [
+     principalName(record.principal, data), scope.kind, accessScopeKey(scope), scopeResourceName(scope, data) ?? '',
+     t(`permissions.scope.kinds.${kind}`),
+-    scope.kind === 'upstreamModel' ? scope.model.value : '',
++    'model' in scope ? scope.model.value : '',
+     ...Object.keys(record.values).flatMap(key => {
+       const permission = key as AccessPermission;
+       const value = record.values[permission];
+diff --git a/web/app/src/components/access-control/order.ts b/web/app/src/components/access-control/order.ts
+index 52f153e..13e0401 100644
+--- a/web/app/src/components/access-control/order.ts
++++ b/web/app/src/components/access-control/order.ts
+@@ -2,7 +2,7 @@ import type { AccessRecord } from '../../api/types';
+ import { scopeKind, scopeResourceId, type ScopeKind } from './scope';
+ import { accessScopeDepth, type AccessScope } from '@floway-dev/gateway-access-control';
+ 
+-const FAMILY_ORDER: Record<ScopeKind, number> = { upstream: 0, self: 1, user: 2, group: 3 };
++const FAMILY_ORDER: Record<ScopeKind, number> = { upstreamGroup: 0, upstream: 1, self: 2, user: 3, group: 4 };
+ const family = (scope: AccessScope) => FAMILY_ORDER[scopeKind(scope)!];
+ 
+ // Model patterns share the resolver's depth and order group: exact matches do
+@@ -18,12 +18,12 @@ export interface RecordSegment { key: string; movable: boolean; records: AccessR
+ export const recordSegments = (records: readonly AccessRecord[]): RecordSegment[] => {
+   const segments: RecordSegment[] = [];
+   for (const record of orderedRecords(records)) {
+-    const movable = record.scope.kind === 'upstreamModel';
+-    // Model-pattern priority is a single ordered list per upstream: the
++    const movable = 'model' in record.scope;
++    // Model-pattern priority is a single ordered list per upstream or group: the
+     // resolver compares the stored sort order across every principal, so the
+     // editor must expose the same list as one draggable segment.
+     const resource = scopeResourceId(record.scope);
+-    const key = movable ? `upstream:${resource}` : `fixed:${record.scope.kind}:${resource}`;
++    const key = movable ? `${scopeKind(record.scope)!}:${resource}` : `fixed:${record.scope.kind}:${resource}`;
+     const previous = segments.at(-1);
+     if (previous?.key === key) previous.records.push(record);
+     else segments.push({ key, movable, records: [record] });
 diff --git a/web/app/src/components/access-control/record-dialog.tsx b/web/app/src/components/access-control/record-dialog.tsx
-index d03e8df..7554512 100644
+index d03e8df..e5fbc72 100644
 --- a/web/app/src/components/access-control/record-dialog.tsx
 +++ b/web/app/src/components/access-control/record-dialog.tsx
-@@ -14,7 +14,7 @@ import { parsePrincipal, principalKey } from './principals';
+@@ -12,9 +12,10 @@ import { PermissionFields } from './permission-fields';
+ import { PrincipalPicker } from './principal';
+ import { parsePrincipal, principalKey } from './principals';
  import { resolveAccess } from './resolution';
++import { scopeKind, scopeResourceId } from './scope';
  import { ScopeEditor, type ScopeExpressionData } from './scope-expression';
  import { filterScopeValues, scopePermissions } from './values';
 -import { accessScopeSchema, type AccessPrincipal, type AccessScope, type AccessValues } from '@floway-dev/gateway-access-control';
@@ -324,7 +861,7 @@ index d03e8df..7554512 100644
  import { DialogShell, OutcomeMessageBar, useOutcomeToasts, useDiscardGuard } from '@floway-dev/web-ui';
  import { Button, DialogActions, DialogTitle, Field, type Label, Spinner, Tab, TabList } from '@floway-dev/web-winui';
  
-@@ -22,14 +22,21 @@ const JsonEditor = lazy(() => import('@floway-dev/web-ui/json-editor'));
+@@ -22,14 +23,21 @@ const JsonEditor = lazy(() => import('@floway-dev/web-ui/json-editor'));
  
  interface FormValues { principal: string }
  
@@ -348,7 +885,7 @@ index d03e8df..7554512 100644
    open: boolean;
    record?: AccessRecord | undefined;
    suggestedSortOrder?: number | undefined;
-@@ -47,7 +54,7 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+@@ -47,7 +55,7 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
    const defaultUser = principalData.users.find(user => !user.isAdmin) ?? principalData.users[0];
    const defaultPrincipal = record?.principal ?? initialPrincipal ?? (defaultUser ? { kind: 'user' as const, id: defaultUser.id } : principalData.groups[0] ? { kind: 'group' as const, id: principalData.groups[0].id } : null);
    const { control, handleSubmit } = useForm<FormValues>({
@@ -357,7 +894,7 @@ index d03e8df..7554512 100644
      defaultValues: {
        principal: defaultPrincipal === null ? '' : principalKey(defaultPrincipal),
      },
-@@ -55,7 +62,8 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+@@ -55,7 +63,8 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
  
    const formValues = useWatch({ control }) as FormValues;
    const selectedPrincipal = formValues.principal;
@@ -367,7 +904,7 @@ index d03e8df..7554512 100644
    const inherited = useMemo(
      () => resolveAccess({ data, excludeRecordId: record?.id, principal, records, scope })?.values,
      [data, principal, record?.id, records, scope],
-@@ -122,6 +130,16 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+@@ -122,13 +131,24 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
        setError(t('permissions.validation.emptyRecord'));
        return;
      }
@@ -384,7 +921,18 @@ index d03e8df..7554512 100644
      const finalPrincipal = parsePrincipal(form.principal);
      if (finalPrincipal === null) return;
      setSaving(true);
-@@ -142,7 +160,7 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+     setError(null);
+-    const sameModelBoundary = record?.scope.kind === 'upstreamModel' && finalScope.kind === 'upstreamModel'
+-      && record.scope.upstreamId === finalScope.upstreamId && principalKey(record.principal) === principalKey(finalPrincipal);
+-    const sortOrder = record && (finalScope.kind !== 'upstreamModel' || sameModelBoundary) ? record.sortOrder : suggestedSortOrder;
++    const sameModelBoundary = record !== undefined && 'model' in record.scope && 'model' in finalScope
++      && scopeKind(record.scope) === scopeKind(finalScope) && scopeResourceId(record.scope) === scopeResourceId(finalScope)
++      && principalKey(record.principal) === principalKey(finalPrincipal);
++    const sortOrder = record && (!('model' in finalScope) || sameModelBoundary) ? record.sortOrder : suggestedSortOrder;
+     const payload = { principal: finalPrincipal, scope: finalScope, sortOrder, values: finalValues };
+     const handle = toasts.start(t(`permissions.toast.${record ? 'edit' : 'create'}.pending`));
+     const result = record
+@@ -142,7 +162,7 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
      }
      handle.succeed(t(`permissions.toast.${record ? 'edit' : 'create'}.success`));
      onOpenChange(false);
@@ -393,7 +941,7 @@ index d03e8df..7554512 100644
    };
  
    const renderScopeHeader: SlotRenderFunction<ComponentProps<typeof Label>> = (Component, labelProps) => <div className="floway-scope-editor-header" data-scope-editor-header="">
-@@ -164,9 +182,9 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
+@@ -164,9 +184,9 @@ export function AccessRecordDialog({ data, principalData, records, initialPrinci
      title={<DialogTitle>{t(record ? 'permissions.dialog.editTitle' : 'permissions.dialog.createTitle')}</DialogTitle>}
      width="editor"
    >
@@ -405,6 +953,358 @@ index d03e8df..7554512 100644
      {administratorBypass && <OutcomeMessageBar intent="info">{t('permissions.administratorBypass')}</OutcomeMessageBar>}
  
      <Field className="min-w-0" label={{ children: renderScopeHeader }} validationMessage={scopeError ?? undefined} validationState={scopeError ? 'error' : 'none'}>
+diff --git a/web/app/src/components/access-control/resolution.ts b/web/app/src/components/access-control/resolution.ts
+index 4271ce2..2c76957 100644
+--- a/web/app/src/components/access-control/resolution.ts
++++ b/web/app/src/components/access-control/resolution.ts
+@@ -9,7 +9,7 @@ import {
+ } from '@floway-dev/gateway-access-control';
+ 
+ export const resolveAccess = ({ data, excludeRecordId, principal, records, scope }: {
+-  data: Pick<ScopeExpressionData, 'users'>;
++  data: Pick<ScopeExpressionData, 'users' | 'upstreamGroups'>;
+   excludeRecordId?: number | undefined;
+   principal: AccessPrincipal | null;
+   records: readonly AccessRecord[];
+@@ -26,6 +26,7 @@ export const resolveAccess = ({ data, excludeRecordId, principal, records, scope
+   return resolveEffectiveAssignments({
+     records: principalRecords,
+     scope,
++    groupsOfUpstreams: new Map((data.upstreamGroups ?? []).flatMap(group => group.upstreamIds.map(id => [id, group.id] as const))),
+     targetGroups,
+     isAdmin: Boolean(user?.isAdmin),
+     subjectUserId: principal.kind === 'user' ? principal.id : undefined,
+diff --git a/web/app/src/components/access-control/scope-expression.tsx b/web/app/src/components/access-control/scope-expression.tsx
+index 2e57436..1f9bc74 100644
+--- a/web/app/src/components/access-control/scope-expression.tsx
++++ b/web/app/src/components/access-control/scope-expression.tsx
+@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
+ import type { ComponentProps, ReactNode, Ref, RefObject } from 'react';
+ 
+ import type { ControlPlaneModel, PermissionsGroup, PermissionsUser, UpstreamOption } from '../../api/types';
++import type { UpstreamGroupOption } from '../../api/upstream-groups';
+ import { type TFunction, useTranslation } from '../../i18n/translation';
+ import { GroupIdentity } from '../groups/identity';
+ import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
+@@ -31,6 +32,7 @@ export interface ScopeExpressionData {
+   groups: PermissionsGroup[];
+   models: ControlPlaneModel[];
+   upstreams: UpstreamOption[];
++  upstreamGroups?: UpstreamGroupOption[] | undefined;
+   users: PermissionsUser[];
+ }
+ 
+@@ -94,7 +96,9 @@ export function ScopeExpression({ className, data, framed = false, onChange, onN
+     setQuery('');
+     setDirty(false);
+   }
+-  const kind = (purpose === 'scope' ? pendingKind : null) ?? scopeKind(value);
++  // A filter shows what it filters by, but there is no scope yet for upstream
++  // groups while none of them is chosen.
++  const kind = (purpose === 'scope' || value === null ? pendingKind : null) ?? scopeKind(value);
+   const interactive = !readOnly || onNavigate !== undefined;
+ 
+   const resetInput = (nextActive: Part | null, nextQuery = '') => {
+@@ -107,12 +111,13 @@ export function ScopeExpression({ className, data, framed = false, onChange, onN
+   };
+   const closeInput = () => {
+     resetInput(null);
+-    if (value !== null) setPendingKind(null);
++    if (value !== null || purpose === 'filter') setPendingKind(null);
+   };
+   const activate = (part: Part) => {
+     if (onNavigate) {
+-      if (part === 'kind') onNavigate(collectionScope(kind));
+-      else if (part === 'instance' && hasUpstreamInstance(value)) onNavigate({ kind: 'upstream', upstreamId: value.upstreamId });
++      const whole = modelOwner(value) ?? value;
++      if (part === 'kind') onNavigate(collectionScope(kind) ?? whole);
++      else if (part === 'instance') onNavigate(whole);
+       else onNavigate(value);
+       return;
+     }
+@@ -136,11 +141,9 @@ export function ScopeExpression({ className, data, framed = false, onChange, onN
+     resetInput('instance');
+   };
+   const commitInstance = (id: string, advance = true) => {
+-    if (kind === 'upstream') {
+-      const next = value?.kind === 'upstreamModel' && purpose !== 'filter'
+-        ? { ...value, upstreamId: id }
+-        : { kind: 'upstream' as const, upstreamId: id };
+-      onChange?.(next);
++    if (kind === 'upstream' || kind === 'upstreamGroup') {
++      const owner: ModelOwner = kind === 'upstream' ? { kind, upstreamId: id } : { kind, upstreamGroupId: id };
++      onChange?.(value !== null && 'model' in value && scopeKind(value) === kind && purpose !== 'filter' ? scopeOfModel(owner, value.model) : owner);
+       setPendingKind(null);
+       if (advance) resetInput('model');
+       else resetInput(null);
+@@ -152,11 +155,12 @@ export function ScopeExpression({ className, data, framed = false, onChange, onN
+     closeInput();
+   };
+   const commitModel = (option: string) => {
+-    if (!hasUpstreamInstance(value)) return;
++    const owner = modelOwner(value);
++    if (owner === null) return;
+     const [patternKind, pattern] = option.startsWith('regex:')
+       ? ['regex', option.slice(6)] as const
+       : ['exact', option.slice(6)] as const;
+-    onChange?.({ kind: 'upstreamModel', upstreamId: value.upstreamId, model: { kind: patternKind, value: pattern } });
++    onChange?.(scopeOfModel(owner, { kind: patternKind, value: pattern }));
+     closeInput();
+   };
+   const commitOption = (part: Part, option: string, advance = true) => {
+@@ -203,6 +207,7 @@ export function ScopeExpression({ className, data, framed = false, onChange, onN
+     if (candidate !== null) commitOption(active, candidate.value);
+     else closeInput();
+   };
++  const model = value !== null && 'model' in value ? value.model : null;
+   const input = active === null ? null : <PartInput
+     ariaLabel={t(`permissions.scope.${active === 'kind' ? 'kind' : active === 'instance' ? 'instance' : 'model'}`)}
+     emptyMessage={t('permissions.scope.noMatches')}
+@@ -218,14 +223,14 @@ export function ScopeExpression({ className, data, framed = false, onChange, onN
+     options={options}
+     part={active}
+     query={query}
+-    regex={active === 'model' && value?.kind === 'upstreamModel' && value.model.kind === 'regex'}
++    regex={active === 'model' && model?.kind === 'regex'}
+   />;
+-  const hasInstance = instanceMatchesKind(kind, value);
++  const hasInstance = value !== null && kind === scopeKind(value) && scopeResourceId(value) !== '';
+   const showInstance = kind !== null && kind !== 'self' && (active === 'instance' || hasInstance || (!readOnly && active === null));
+-  const showModel = kind === 'upstream' && hasUpstreamInstance(value) && (active === 'model' || value.kind === 'upstreamModel' || (!readOnly && active === null));
++  const showModel = kind === scopeKind(value) && modelOwner(value) !== null && (active === 'model' || model !== null || (!readOnly && active === null));
+   const lastPart = showModel ? 'model' : showInstance ? 'instance' : 'kind';
+   const editable = !readOnly && !onNavigate;
+-  const deepestPart: Part | null = value?.kind === 'upstreamModel' || active === 'model'
++  const deepestPart: Part | null = model !== null || active === 'model'
+     ? 'model'
+     : hasInstance || active === 'instance'
+       ? 'instance'
+@@ -235,7 +240,7 @@ export function ScopeExpression({ className, data, framed = false, onChange, onN
+   const discardSegment = (part: Part, reason: 'remove' | 'backspace') => {
+     setPendingKind(null);
+     if (part === 'model') {
+-      const next = value?.kind === 'upstreamModel' ? { kind: 'upstream' as const, upstreamId: value.upstreamId } : value;
++      const next = model !== null ? modelOwner(value) : value;
+       resetInput('instance', partValue('instance', kind, next, data, t));
+       if (next !== value) onChange?.(next);
+       inputRef.current?.focus();
+@@ -268,8 +273,8 @@ export function ScopeExpression({ className, data, framed = false, onChange, onN
+       : <AppendTrigger label={t('permissions.scope.instance')} />}
+     </Segment>}
+ 
+-    {showModel && <Segment active={active === 'model'} dirty={dirty} input={input} interactive={interactive} keyboardNavigatedRef={keyboardNavigatedRef} onActivate={() => activate('model')} onBackspace={editable && (active === 'model' ? query === '' : value.kind !== 'upstreamModel') ? () => discardSegment('model', 'backspace') : undefined} onCancel={closeInput} onEnter={commitEnter} part="model">{value.kind === 'upstreamModel'
+-      ? <ModelPart scope={value} />
++    {showModel && <Segment active={active === 'model'} dirty={dirty} input={input} interactive={interactive} keyboardNavigatedRef={keyboardNavigatedRef} onActivate={() => activate('model')} onBackspace={editable && (active === 'model' ? query === '' : model === null) ? () => discardSegment('model', 'backspace') : undefined} onCancel={closeInput} onEnter={commitEnter} part="model">{model !== null
++      ? <ModelPart model={model} />
+       : <AppendTrigger label={t('permissions.scope.model')} />}
+     </Segment>}
+   </div>;
+@@ -409,11 +414,9 @@ interface ScopeOption { key: string; value: string; text: string; content: React
+ const currentOptionValue = (part: Part | null, kind: ScopeKind | null, value: AccessScope | null): string | null => {
+   if (part === 'kind') return kind;
+   if (part === 'instance') {
+-    if (hasUpstreamInstance(value)) return value.upstreamId;
+-    if (value?.kind === 'user') return String(value.userId);
+-    if (value?.kind === 'group') return String(value.groupId);
++    if (value !== null && scopeResourceId(value) !== '') return scopeResourceId(value);
+   }
+-  if (part === 'model' && value?.kind === 'upstreamModel') return `${value.model.kind}:${value.model.value}`;
++  if (part === 'model' && value !== null && 'model' in value) return `${value.model.kind}:${value.model.value}`;
+   return null;
+ };
+ 
+@@ -434,7 +437,7 @@ const optionsFor = (
+   const add = (option: Omit<ScopeOption, 'matched'>, matches: boolean) =>
+     (matches ? matching : unmatched).push({ ...option, matched: matches });
+   if (active === 'kind') {
+-    for (const candidate of ['self', 'user', 'upstream', 'group'] as const) {
++    for (const candidate of ['self', 'user', 'upstream', 'group', ...((data.upstreamGroups ?? []).length > 0 ? ['upstreamGroup'] as const : [])] as const) {
+       const label = kindLabel(candidate, t);
+       add({ key: candidate, value: candidate, text: label, content: label }, candidate.startsWith(needle) || label.toLowerCase().startsWith(needle));
+     }
+@@ -442,6 +445,10 @@ const optionsFor = (
+     for (const upstream of data.upstreams) {
+       add({ key: upstream.id, value: upstream.id, text: upstream.name, content: <UpstreamBadge label={upstream.name} upstream={upstream} /> }, upstream.name.toLowerCase().includes(needle) || upstream.id.toLowerCase().includes(needle));
+     }
++  } else if (active === 'instance' && kind === 'upstreamGroup') {
++    for (const group of data.upstreamGroups ?? []) {
++      add({ key: group.id, value: group.id, text: group.name, content: <GroupIdentity group={group} /> }, group.name.toLowerCase().includes(needle));
++    }
+   } else if (active === 'instance' && kind === 'user') {
+     for (const user of data.users) {
+       add({ key: String(user.id), value: String(user.id), text: user.username, content: <UserIdentity isAdmin={user.isAdmin} username={user.username} /> }, user.username.toLowerCase().includes(needle));
+@@ -450,10 +457,14 @@ const optionsFor = (
+     for (const group of data.groups) {
+       add({ key: String(group.id), value: String(group.id), text: group.name, content: <GroupIdentity group={group} /> }, group.name.toLowerCase().includes(needle));
+     }
+-  } else if (active === 'model' && hasUpstreamInstance(value)) {
+-    const ids = [...new Set(data.models.filter(model => model.upstreams.some(upstream => upstream.id === value.upstreamId)).map(model => model.id))]
++  } else if (active === 'model' && modelOwner(value) !== null) {
++    const owner = modelOwner(value)!;
++    const upstreamIds = owner.kind === 'upstream'
++      ? [owner.upstreamId]
++      : data.upstreamGroups?.find(group => group.id === owner.upstreamGroupId)?.upstreamIds ?? [];
++    const ids = [...new Set(data.models.filter(model => model.upstreams.some(upstream => upstreamIds.includes(upstream.id))).map(model => model.id))]
+       .sort((a, b) => a.localeCompare(b));
+-    const editingRegex = value.kind === 'upstreamModel' && value.model.kind === 'regex';
++    const editingRegex = value !== null && 'model' in value && value.model.kind === 'regex';
+     const pattern = trimmed ? draftPattern(trimmed) : null;
+     for (const id of ids) {
+       add({ key: id, value: `exact:${id}`, text: id, content: <><CubeRegular className="floway-scope-expression-model-icon" /><span className="floway-control-label font-mono" translate="no">{id}</span></> }, id.toLowerCase().includes(needle) || pattern?.test(id) === true);
+@@ -501,12 +512,18 @@ function InstancePart({ data, kind, t, value }: {
+   t: TFunction;
+   value: AccessScope | null;
+ }) {
+-  if (kind === 'upstream' && hasUpstreamInstance(value)) {
++  if (kind === 'upstream' && (value?.kind === 'upstream' || value?.kind === 'upstreamModel')) {
+     const upstream = data.upstreams.find(candidate => candidate.id === value.upstreamId);
+     return upstream
+       ? <PartToken><UpstreamBadge label={upstream.name} upstream={upstream} /></PartToken>
+       : <UnknownPart description={t('permissions.scope.unknownUpstreamId', { id: value.upstreamId })} />;
+   }
++  if (kind === 'upstreamGroup' && (value?.kind === 'upstreamGroup' || value?.kind === 'upstreamGroupModel')) {
++    const group = data.upstreamGroups?.find(candidate => candidate.id === value.upstreamGroupId);
++    return group
++      ? <PartToken><GroupIdentity group={group} /></PartToken>
++      : <UnknownPart description={t('permissions.scope.unknownUpstreamGroupId', { id: value.upstreamGroupId })} />;
++  }
+   if (kind === 'user' && value?.kind === 'user') {
+     const user = data.users.find(candidate => candidate.id === value.userId);
+     return user
+@@ -522,11 +539,9 @@ function InstancePart({ data, kind, t, value }: {
+   return null;
+ }
+ 
+-function ModelPart({ scope }: {
+-  scope: Extract<AccessScope, { kind: 'upstreamModel' }>;
+-}) {
++function ModelPart({ model }: { model: ScopeModel }) {
+   return <PartToken>
+-    {scope.model.kind === 'regex' ? <><TextAsteriskRegular className="floway-scope-expression-model-icon" /><RegexPattern pattern={scope.model.value} /></> : <><CubeRegular className="floway-scope-expression-model-icon" /><span className="floway-control-label font-mono" translate="no">{scope.model.value}</span></>}
++    {model.kind === 'regex' ? <><TextAsteriskRegular className="floway-scope-expression-model-icon" /><RegexPattern pattern={model.value} /></> : <><CubeRegular className="floway-scope-expression-model-icon" /><span className="floway-control-label font-mono" translate="no">{model.value}</span></>}
+   </PartToken>;
+ }
+ 
+@@ -555,6 +570,8 @@ function UnknownPart({ description, icon }: {
+ const collectionScope = (kind: ScopeKind | null): AccessScope | null => {
+   switch (kind) {
+   case 'upstream': return { kind: 'upstreams' };
++  // Rules are about one group of upstreams at a time.
++  case 'upstreamGroup': return null;
+   case 'user': return { kind: 'users' };
+   case 'group': return { kind: 'groups' };
+   case 'self': return { kind: 'self' };
+@@ -562,13 +579,24 @@ const collectionScope = (kind: ScopeKind | null): AccessScope | null => {
+   }
+ };
+ const kindLabel = (kind: ScopeKind, t: TFunction) => t(`permissions.scope.kinds.${kind}`);
+-const hasUpstreamInstance = (scope: AccessScope | null): scope is Extract<AccessScope, { kind: 'upstream' | 'upstreamModel' }> => scope?.kind === 'upstream' || scope?.kind === 'upstreamModel';
+-const instanceMatchesKind = (kind: ScopeKind | null, scope: AccessScope | null) => kind === 'upstream'
+-  ? hasUpstreamInstance(scope)
+-  : kind === 'user' ? scope?.kind === 'user' : kind === 'group' && scope?.kind === 'group';
++type ScopeModel = Extract<AccessScope, { kind: 'upstreamModel' }>['model'];
++type ModelOwner = Extract<AccessScope, { kind: 'upstream' | 'upstreamGroup' }>;
++/** The upstream, or the group of them, whose models a scope is or could be about. */
++const modelOwner = (scope: AccessScope | null): ModelOwner | null => {
++  switch (scope?.kind) {
++  case 'upstream':
++  case 'upstreamModel': return { kind: 'upstream', upstreamId: scope.upstreamId };
++  case 'upstreamGroup':
++  case 'upstreamGroupModel': return { kind: 'upstreamGroup', upstreamGroupId: scope.upstreamGroupId };
++  default: return null;
++  }
++};
++const scopeOfModel = (owner: ModelOwner, model: ScopeModel): AccessScope => owner.kind === 'upstream'
++  ? { kind: 'upstreamModel', upstreamId: owner.upstreamId, model }
++  : { kind: 'upstreamGroupModel', upstreamGroupId: owner.upstreamGroupId, model };
+ const partValue = (part: Part, kind: ScopeKind | null, value: AccessScope | null, data: ScopeExpressionData, t: TFunction): string => {
+   if (part === 'kind' && kind !== null) return kindLabel(kind, t);
+-  if (part === 'model' && value?.kind === 'upstreamModel') return value.model.value;
++  if (part === 'model' && value !== null && 'model' in value) return value.model.value;
+   if (part === 'instance' && value !== null) return scopeResourceName(value, data) ?? scopeResourceId(value);
+   return '';
+ };
+diff --git a/web/app/src/components/access-control/scope.ts b/web/app/src/components/access-control/scope.ts
+index 6109066..0a12c25 100644
+--- a/web/app/src/components/access-control/scope.ts
++++ b/web/app/src/components/access-control/scope.ts
+@@ -5,7 +5,7 @@ import {
+   type AccessScope,
+ } from '@floway-dev/gateway-access-control';
+ 
+-export type ScopeKind = 'self' | 'upstream' | 'user' | 'group';
++export type ScopeKind = 'self' | 'upstreamGroup' | 'upstream' | 'user' | 'group';
+ 
+ export const parseScope = (value: string | null): AccessScope | null => value === null ? null : accessScopeSchema.parse(JSON.parse(value));
+ export const scopeKind = (scope: AccessScope | null): ScopeKind | null => {
+@@ -14,6 +14,8 @@ export const scopeKind = (scope: AccessScope | null): ScopeKind | null => {
+   case 'upstreams':
+   case 'upstream':
+   case 'upstreamModel': return 'upstream';
++  case 'upstreamGroup':
++  case 'upstreamGroupModel': return 'upstreamGroup';
+   case 'users':
+   case 'user': return 'user';
+   case 'groups':
+@@ -25,6 +27,8 @@ export const scopeResourceId = (scope: AccessScope): string => {
+   switch (scope.kind) {
+   case 'upstreamModel':
+   case 'upstream': return scope.upstreamId;
++  case 'upstreamGroupModel':
++  case 'upstreamGroup': return scope.upstreamGroupId;
+   case 'user': return String(scope.userId);
+   case 'group': return String(scope.groupId);
+   case 'self':
+@@ -33,8 +37,9 @@ export const scopeResourceId = (scope: AccessScope): string => {
+   case 'groups': return '';
+   }
+ };
+-export const scopeResourceName = (scope: AccessScope, data: Pick<ScopeExpressionData, 'groups' | 'upstreams' | 'users'>): string | undefined => {
++export const scopeResourceName = (scope: AccessScope, data: Pick<ScopeExpressionData, 'groups' | 'upstreamGroups' | 'upstreams' | 'users'>): string | undefined => {
+   if (scope.kind === 'upstream' || scope.kind === 'upstreamModel') return data.upstreams.find(upstream => upstream.id === scope.upstreamId)?.name;
++  if (scope.kind === 'upstreamGroup' || scope.kind === 'upstreamGroupModel') return data.upstreamGroups?.find(group => group.id === scope.upstreamGroupId)?.name;
+   if (scope.kind === 'user') return data.users.find(user => user.id === scope.userId)?.username;
+   if (scope.kind === 'group') return data.groups.find(group => group.id === scope.groupId)?.name;
+   return undefined;
+@@ -42,17 +47,21 @@ export const scopeResourceName = (scope: AccessScope, data: Pick<ScopeExpression
+ 
+ export const scopeCoversTarget = (outer: AccessScope, inner: AccessScope): boolean => {
+   if (accessScopeKey(outer) === accessScopeKey(inner)) return true;
+-  if (outer.kind === 'upstreams') return inner.kind === 'upstream' || inner.kind === 'upstreamModel';
++  if (outer.kind === 'upstreams') return scopeKind(inner) === 'upstream' || scopeKind(inner) === 'upstreamGroup';
++  if (outer.kind === 'upstreamGroup') return inner.kind === 'upstreamGroupModel' && outer.upstreamGroupId === inner.upstreamGroupId;
+   if (outer.kind === 'upstream') return inner.kind === 'upstreamModel' && outer.upstreamId === inner.upstreamId;
+-  if (outer.kind === 'upstreamModel') return outer.model.kind === 'regex' && inner.kind === 'upstreamModel'
+-    && inner.model.kind === 'exact' && inner.upstreamId === outer.upstreamId && new RegExp(outer.model.value).test(inner.model.value);
++  if ('model' in outer) return outer.model.kind === 'regex' && inner.kind === outer.kind
++    && inner.model.kind === 'exact' && scopeResourceId(inner) === scopeResourceId(outer) && new RegExp(outer.model.value).test(inner.model.value);
+   if (outer.kind === 'users') return inner.kind === 'user';
+   if (outer.kind === 'groups') return inner.kind === 'group';
+   return false;
+ };
+ 
+-export const scopeContains = (outer: AccessScope | null, inner: AccessScope, data: Pick<ScopeExpressionData, 'groups'>): boolean => {
++export const scopeContains = (outer: AccessScope | null, inner: AccessScope, data: Pick<ScopeExpressionData, 'groups' | 'upstreamGroups'>): boolean => {
+   if (outer === null || scopeCoversTarget(outer, inner)) return true;
+   if (outer.kind === 'group' && inner.kind === 'user') return data.groups.some(group => group.id === outer.groupId && group.memberIds.includes(inner.userId));
++  if (outer.kind === 'upstreamGroup' && (inner.kind === 'upstream' || inner.kind === 'upstreamModel')) {
++    return data.upstreamGroups?.some(group => group.id === outer.upstreamGroupId && group.upstreamIds.includes(inner.upstreamId)) === true;
++  }
+   return false;
+ };
+diff --git a/web/app/src/components/access-control/workspace.tsx b/web/app/src/components/access-control/workspace.tsx
+index 732e21a..39dd36e 100644
+--- a/web/app/src/components/access-control/workspace.tsx
++++ b/web/app/src/components/access-control/workspace.tsx
+@@ -51,7 +51,7 @@ export function PermissionsWorkspace({ admin, initial }: { admin: boolean; initi
+   const query = params.get('q') ?? '';
+   const scopeData = useMemo<ScopeExpressionData>(() => ({
+     users: data.directory?.users ?? [], groups: data.directory?.groups ?? [],
+-    models: data.models ?? [], upstreams: data.upstreams ?? [],
++    models: data.models ?? [], upstreams: data.upstreams ?? [], upstreamGroups: data.upstreamGroups ?? [],
+   }), [data]);
+   const principalData = useMemo<ScopeExpressionData>(() => ({
+     ...scopeData,
 diff --git a/web/app/src/components/api-keys/detail-page.tsx b/web/app/src/components/api-keys/detail-page.tsx
 index 3afad3c..48133c9 100644
 --- a/web/app/src/components/api-keys/detail-page.tsx
@@ -2295,6 +3195,98 @@ index 0000000..03470cb
 +    },
 +  };
 +};
+diff --git a/web/app/src/components/upstream-editor/data.ts b/web/app/src/components/upstream-editor/data.ts
+index cc81b76..8b90b88 100644
+--- a/web/app/src/components/upstream-editor/data.ts
++++ b/web/app/src/components/upstream-editor/data.ts
+@@ -5,6 +5,7 @@ import type {
+   UpstreamModelsFailureResponse,
+   UpstreamRecord,
+ } from '../../api/types';
++import type { UpstreamGroupOfUpstream } from '../../api/upstream-groups';
+ import { i18n } from '../../i18n';
+ import { upstreamWebRegistry } from '../../upstreams';
+ import type { UpstreamEditLevel } from '@floway-dev/gateway-access-control';
+@@ -39,10 +40,13 @@ interface UpstreamEditorLoaderDataBase extends EditorAuxData {
+ }
+ 
+ export type UpstreamEditorLoaderData = UpstreamEditorLoaderDataBase & (
+-  | { mode: 'create'; origin: 'new' | 'copy' }
++  | { mode: 'create'; origin: 'new' | 'copy'; joins?: Pick<UpstreamGroupOfUpstream, 'id' | 'name'> | undefined }
+   | { mode: 'edit' }
+ );
+ 
++export const groupOfUpstream = (record: UpstreamRecord): UpstreamGroupOfUpstream | undefined =>
++  (record as { group?: UpstreamGroupOfUpstream }).group;
++
+ // The create form opens on a blueprint the gateway hands out with an empty id,
+ // which the first save replaces with the stored record. So this asks whether
+ // the record has a row, not whether the page is the create page: after a
+diff --git a/web/app/src/components/upstream-editor/page.tsx b/web/app/src/components/upstream-editor/page.tsx
+index ff085b1..3fa7ff7 100644
+--- a/web/app/src/components/upstream-editor/page.tsx
++++ b/web/app/src/components/upstream-editor/page.tsx
+@@ -7,6 +7,7 @@ import { z } from 'zod';
+ 
+ import { api, callApi } from '../../api/client';
+ import type { UpstreamRecord } from '../../api/types';
++import { joinUpstreamGroup } from '../../api/upstream-groups';
+ import { useTranslation } from '../../i18n/translation';
+ import { useRequiredUpstreamWebRegistration } from '../../upstreams';
+ import { UpstreamConfigSidebar } from './config-sidebar';
+@@ -14,6 +15,7 @@ import {
+   canFetchModelCatalog,
+   createBody,
+   fetchSavedModelCatalog,
++  groupOfUpstream,
+   hasUnsavedDiscoveryInputs,
+   isPersisted,
+   isOAuthUpstream,
+@@ -30,7 +32,7 @@ import { modelsAreValid } from './model-validation';
+ import { configSectionSearch, isConfigSectionError, UpstreamWorkspace, type ModelsYamlDraft } from './workspace';
+ import { canonicalJson, useEntryRewrite, useMediaQuery } from '@floway-dev/web-lib';
+ import { ConfirmDialog, PANE_GAP_CLASS, PINNED_CARD_FILL_CLASS, OutcomeMessageBar, PageHeader, useOutcomeToasts, Panel, useDialogInvocation, useRefresh } from '@floway-dev/web-ui';
+-import { Button, Spinner, Text } from '@floway-dev/web-winui';
++import { Button, MessageBar, MessageBarBody, Spinner, Text } from '@floway-dev/web-winui';
+ 
+ // Where the editor's two panes stop sitting side by side, which every
+ // max-[1050px] class below restates: UnoCSS reads class names from the source
+@@ -244,6 +246,10 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+       // `saving` stays set during the route handoff; the old form is still
+       // mounted until navigation commits, and another Save would create twice.
+       if (data.mode === 'create') {
++        if (data.joins) {
++          const joined = await joinUpstreamGroup(data.joins.id, saved.id);
++          if (joined.error) toasts.fail(t('upstreams.groups.joinFailed', { name: data.joins.name, message: joined.error.message }));
++        }
+         setCreatedUpstreamId(saved.id);
+       } else {
+         setSaving(false);
+@@ -278,6 +284,16 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+         {saveButton}
+       </>
+     : undefined;
++  const joins = data.mode === 'create' ? data.joins : undefined;
++  const group = groupOfUpstream(record);
++  const groupNote = joins !== undefined
++    ? t('upstreams.groups.editor.joins', { name: joins.name })
++    : group !== undefined && group.sharedSections.length > 0 && !readOnly
++      ? t('upstreams.groups.editor.shared', {
++          name: group.name,
++          sections: group.sharedSections.map(section => t(`upstreams.groups.sections.${section}.label`)).join(t('upstreams.groups.separator')),
++        })
++      : null;
+   const configSidebar = <UpstreamConfigSidebar
+     catalogAvailable={catalogAvailable}
+     discovered={discovered ?? []}
+@@ -305,6 +321,7 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+         ]}
+       />
+       {saveError && <OutcomeMessageBar onDismiss={() => setSaveError(null)}>{saveError}</OutcomeMessageBar>}
++      {groupNote !== null && <MessageBar className="flex-none" intent="info" layout="multiline"><MessageBarBody>{groupNote}</MessageBarBody></MessageBar>}
+       {singleColumn
+         ? workspace
+         : <div className={`grid grid-cols-[380px_minmax(0,1fr)] ${PANE_GAP_CLASS} min-h-0 min-w-0 flex-1 max-[1050px]:grid-cols-1 max-[1050px]:flex-none`}>
 diff --git a/web/app/src/components/upstream-editor/workspace.tsx b/web/app/src/components/upstream-editor/workspace.tsx
 index b90e5b7..ea14116 100644
 --- a/web/app/src/components/upstream-editor/workspace.tsx
@@ -2379,6 +3371,336 @@ index b90e5b7..ea14116 100644
  }
  
  function ModelsCacheStatus({ cache }: { cache: UpstreamRecord['modelsCache'] }) {
+diff --git a/web/app/src/components/upstream-groups/dialog.tsx b/web/app/src/components/upstream-groups/dialog.tsx
+new file mode 100644
+index 0000000..559fe94
+--- /dev/null
++++ b/web/app/src/components/upstream-groups/dialog.tsx
+@@ -0,0 +1,249 @@
++import { zodResolver } from '@hookform/resolvers/zod';
++import { useCallback, useMemo, useState } from 'react';
++import { Controller, useForm, useWatch } from 'react-hook-form';
++import { z } from 'zod';
++
++import type { ListedUpstreamRecord } from '../../api/types';
++import { createUpstreamGroup, GROUP_ROUTINGS, SHARED_SECTIONS, updateUpstreamGroup, type GroupRouting, type SharedSection, type UpstreamGroup, type UpstreamGroupSettings } from '../../api/upstream-groups';
++import { useTranslation } from '../../i18n/translation';
++import { GroupIdentity } from '../groups/identity';
++import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
++import { UpstreamKindIcon } from '@floway-dev/upstream-web';
++import { HUE_RAIL_GRADIENT, pickDistinctHue } from '@floway-dev/web-lib';
++import { ChoiceGroup, DialogShell, Dropdown, FieldClearIcon, Input, OutcomeMessageBar, TableColumns, TagCombobox, TIGHT_STACK_CLASS, useDiscardGuard, useOutcomeToasts } from '@floway-dev/web-ui';
++import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
++import {
++  Button,
++  Checkbox,
++  ColorSlider,
++  DialogActions,
++  DialogTitle,
++  Field,
++  Label,
++  MessageBar,
++  MessageBarBody,
++  Option,
++  Table,
++  TableBody,
++  TableCell,
++  TableHeader,
++  TableHeaderCell,
++  TableRow,
++  Tag,
++  Text,
++} from '@floway-dev/web-winui';
++
++// The kinds whose connection has more to it than the account, which is what
++// `shared_config` of their control planes tells the server.
++const SHARES_CONNECTION: ReadonlySet<string> = new Set(['azure', 'custom', 'kimi-code', 'ollama', 'vertex']);
++
++interface GroupForm {
++  name: string;
++  hue: number;
++  upstreamIds: string[];
++  routing: GroupRouting;
++  sections: SharedSection[];
++  sourceUpstreamId: string | null;
++  ownSections: Record<string, SharedSection[]>;
++}
++
++export function UpstreamGroupDialog({ group, groups, onOpenChange, onSaved, open, upstreams }: {
++  group?: UpstreamGroup | undefined;
++  groups: readonly UpstreamGroup[];
++  onOpenChange: (open: boolean) => void;
++  onSaved: () => Promise<void>;
++  open: boolean;
++  upstreams: readonly ListedUpstreamRecord[];
++}) {
++  const { t } = useTranslation();
++  const toasts = useOutcomeToasts();
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const { control, formState: { errors }, handleSubmit, setValue } = useForm<GroupForm>({
++    resolver: zodResolver(z.object({
++      name: z.string().trim().min(1).max(64),
++      hue: z.number(),
++      upstreamIds: z.array(z.string()),
++      routing: z.enum(GROUP_ROUTINGS),
++      sections: z.array(z.enum(SHARED_SECTIONS)),
++      sourceUpstreamId: z.string().nullable(),
++      ownSections: z.record(z.string(), z.array(z.enum(SHARED_SECTIONS))),
++    })),
++    defaultValues: {
++      name: group?.name ?? '',
++      hue: group?.hue ?? pickDistinctHue(groups.map(candidate => candidate.hue)),
++      upstreamIds: group?.members.map(member => member.upstreamId) ?? [],
++      routing: group?.routing ?? 'ordered',
++      sections: group?.sections ?? [],
++      sourceUpstreamId: null,
++      ownSections: Object.fromEntries((group?.members ?? []).map(member => [member.upstreamId, member.ownSections])),
++    },
++  });
++  const values = useWatch({ control }) as GroupForm;
++  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
++  const { discardConfirmation, requestClose } = useDiscardGuard({ onClose: close, values });
++
++  const byId = useMemo(() => new Map(upstreams.map(upstream => [upstream.id, upstream])), [upstreams]);
++  const elsewhere = useMemo(() => new Map(groups.filter(other => other.id !== group?.id)
++    .flatMap(other => other.members.map(member => [member.upstreamId, other.name] as const))), [group?.id, groups]);
++  const members = values.upstreamIds.flatMap(id => byId.get(id) ?? []);
++
++  // What the group states already binds it to one kind of upstream; without
++  // that, the upstream does whose configuration the group begins with.
++  const isKept = group?.sections.some(section => values.sections.includes(section)) === true;
++  const sources = isKept ? members.filter(member => member.kind === group.kind) : members;
++  const source = sources.find(member => member.id === values.sourceUpstreamId) ?? sources[0];
++  const kind = isKept ? group.kind : source?.kind ?? null;
++  const canShare = (section: SharedSection) => kind !== null && (section !== 'config' || SHARES_CONNECTION.has(kind));
++  const sections = SHARED_SECTIONS.filter(section => values.sections.includes(section) && canShare(section));
++  const added = sections.filter(section => !group?.sections.includes(section));
++  const sharing = members.filter(member => member.kind === kind);
++  const apart = members.filter(member => member.kind !== kind);
++  const sectionLabel = (section: SharedSection) => t(`upstreams.groups.sections.${section}.label`);
++
++  const save = async (form: GroupForm) => {
++    if (saving) return;
++    setSaving(true);
++    setError(null);
++    const name = form.name.trim();
++    const body: UpstreamGroupSettings = {
++      name,
++      hue: form.hue,
++      members: members.map(({ id }) => ({ upstreamId: id, ownSections: (form.ownSections[id] ?? []).filter(section => sections.includes(section)) })),
++      sections,
++      routing: form.routing,
++      ...(added.length > 0 && source !== undefined ? { sourceUpstreamId: source.id } : {}),
++    };
++    const action = group ? 'edit' : 'create';
++    const handle = toasts.start(t(`upstreams.groups.toast.${action}.pending`, { name }));
++    const result = group ? await updateUpstreamGroup(group.id, body) : await createUpstreamGroup(body);
++    setSaving(false);
++    if (result.error) {
++      handle.settle();
++      setError(result.error.message);
++      return;
++    }
++    handle.succeed(t(`upstreams.groups.toast.${action}.success`, { name }));
++    onOpenChange(false);
++    await onSaved();
++  };
++
++  return <>{discardConfirmation}<DialogShell
++    actions={<DialogActions>
++      <Button disabled={saving} onClick={requestClose}>{t('ui.cancel')}</Button>
++      <Button appearance="primary" disabledFocusable={saving} type="submit">{t(group ? 'upstreams.groups.actions.save' : 'upstreams.groups.actions.create')}</Button>
++    </DialogActions>}
++    onOpenChange={(_, event) => !event.open && !saving && requestClose()}
++    onSubmit={() => void handleSubmit(save)()}
++    open={open}
++    title={<DialogTitle>{t(group ? 'upstreams.groups.dialog.editTitle' : 'upstreams.groups.dialog.createTitle', { name: group?.name ?? '' })}</DialogTitle>}
++    width="editor"
++  >
++    <Controller control={control} name="name" render={({ field }) => <Field label={t('upstreams.groups.fields.name')} validationState={errors.name ? 'error' : 'none'} validationMessage={errors.name ? t('upstreams.groups.invalidName') : undefined}><Input {...field} autoComplete="off" disabled={saving} maxLength={64} spellCheck={false} /></Field>} />
++    <Controller control={control} name="hue" render={({ field }) => <Field label={t('upstreams.groups.fields.hue')}>
++      <ColorSlider
++        aria-label={t('upstreams.groups.fields.hue')}
++        channel="hue"
++        className="!w-full"
++        color={{ h: field.value, s: 1, v: 1 }}
++        disabled={saving}
++        onChange={(_, data) => field.onChange(Math.round(data.color.h) % 360)}
++        rail={{ style: { backgroundImage: HUE_RAIL_GRADIENT } }}
++      />
++      <div className="inline-flex min-w-0 mt-2"><GroupIdentity group={{ name: values.name.trim() || t('upstreams.groups.dialog.createTitle'), hue: values.hue }} /></div>
++    </Field>} />
++    <Field hint={t('upstreams.groups.members.hint')} label={t('upstreams.groups.fields.members')}><TagCombobox
++      disabled={saving}
++      emptyMessage={t('upstreams.groups.members.noMatches')}
++      label={t('upstreams.groups.fields.members')}
++      onChange={ids => setValue('upstreamIds', ids, { shouldDirty: true })}
++      options={upstreams.map(upstream => ({ value: upstream.id, label: upstream.name }))}
++      placeholder={t('upstreams.groups.members.search')}
++      renderOption={option => {
++        const other = elsewhere.get(option.value);
++        return <span className="flex flex-1 items-center justify-between gap-3 min-w-0">
++          <UpstreamBadge label={option.label} upstream={byId.get(option.value)!} />
++          {other !== undefined && <Text className="text-fui-fg2 flex-none" size={200}>{t('upstreams.groups.members.elsewhere', { name: other })}</Text>}
++        </span>;
++      }}
++      renderTag={option => <Tag
++        appearance="outline"
++        className="floway-identity-token max-w-full"
++        disabled={saving}
++        dismissIcon={{ 'aria-label': t('upstreams.groups.members.remove', { name: option.label }), children: <FieldClearIcon /> }}
++        key={option.value}
++        size="small"
++        value={option.value}
++      ><span className="inline-flex items-center gap-1.5 min-w-0"><UpstreamKindIcon className="flex-none h-4 w-4" kind={byId.get(option.value)!.kind} /><span className="truncate">{option.label}</span></span></Tag>}
++      value={members.map(member => member.id)}
++    /></Field>
++
++    <Controller control={control} name="routing" render={({ field }) => <Field hint={t(`upstreams.groups.routing.${field.value}.hint`)} label={t('upstreams.groups.fields.routing')}><ChoiceGroup
++      ariaLabel={t('upstreams.groups.fields.routing')}
++      disabled={saving}
++      items={GROUP_ROUTINGS.map(routing => ({ value: routing, label: t(`upstreams.groups.routing.${routing}.label`) }))}
++      onChange={value => field.onChange(value)}
++      value={field.value}
++    /></Field>} />
++
++    <div aria-label={t('upstreams.groups.fields.sections')} className={TIGHT_STACK_CLASS} role="group">
++      <Label>{t('upstreams.groups.fields.sections')}</Label>
++      <Text className="text-fui-fg2" size={200}>{t(members.length === 0 ? 'upstreams.groups.sections.noMembers' : 'upstreams.groups.sections.hint')}</Text>
++      <div className="grid gap-1">
++        {SHARED_SECTIONS.map(section => <Checkbox
++          checked={sections.includes(section)}
++          disabled={saving || !canShare(section)}
++          key={section}
++          label={<span className="grid">
++            <span>{sectionLabel(section)}</span>
++            <Text className="text-fui-fg2" size={200}>{t(kind !== null && !canShare(section) ? 'upstreams.groups.sections.accountOnly' : `upstreams.groups.sections.${section}.hint`)}</Text>
++          </span>}
++          onChange={(_, data) => setValue('sections', data.checked ? [...sections, section] : sections.filter(other => other !== section), { shouldDirty: true })}
++        />)}
++      </div>
++    </div>
++
++    {added.length > 0 && source !== undefined && <Field hint={t('upstreams.groups.source.hint', { sections: added.map(sectionLabel).join(t('upstreams.groups.separator')) })} label={t('upstreams.groups.fields.source')}>
++      <Dropdown
++        disabled={saving}
++        onOptionSelect={(_, data) => data.optionValue !== undefined && setValue('sourceUpstreamId', data.optionValue, { shouldDirty: true })}
++        selectedOptions={[source.id]}
++        value={source.name}
++      >{sources.map(candidate => <Option key={candidate.id} text={candidate.name} value={candidate.id}><UpstreamBadge label={candidate.name} upstream={candidate} /></Option>)}</Dropdown>
++    </Field>}
++
++    {sections.length > 0 && sharing.length > 1 && <div className={TIGHT_STACK_CLASS}>
++      <Label>{t('upstreams.groups.fields.followers')}</Label>
++      <Text className="text-fui-fg2" size={200}>{t('upstreams.groups.followers.hint')}</Text>
++      <ScrollArea axes="horizontal" className="min-w-0">
++        <Table aria-label={t('upstreams.groups.fields.followers')} className="whitespace-nowrap" style={{ tableLayout: 'auto' }}>
++          <TableColumns widths={['100%', ...sections.map(() => null)]} />
++          <TableHeader><TableRow>
++            <TableHeaderCell>{t('upstreams.table.upstream')}</TableHeaderCell>
++            {sections.map(section => <TableHeaderCell key={section}>{sectionLabel(section)}</TableHeaderCell>)}
++          </TableRow></TableHeader>
++          <TableBody>{sharing.map(member => {
++            const own = values.ownSections[member.id] ?? [];
++            return <TableRow key={member.id}>
++              <TableCell><UpstreamBadge label={member.name} upstream={member} /></TableCell>
++              {sections.map(section => <TableCell key={section}><Checkbox
++                aria-label={t('upstreams.groups.followers.follows', { name: member.name, section: sectionLabel(section) })}
++                checked={!own.includes(section)}
++                disabled={saving}
++                onChange={(_, data) => setValue('ownSections', {
++                  ...values.ownSections,
++                  [member.id]: data.checked ? own.filter(other => other !== section) : [...own, section],
++                }, { shouldDirty: true })}
++              /></TableCell>)}
++            </TableRow>;
++          })}</TableBody>
++        </Table>
++      </ScrollArea>
++    </div>}
++    {sections.length > 0 && apart.length > 0 && <Text className="text-fui-fg2" size={200}>{t('upstreams.groups.followers.apart', { names: apart.map(member => member.name).join(t('upstreams.groups.separator')) })}</Text>}
++    {added.length > 0 && source !== undefined && sharing.length > 1 && <MessageBar intent="warning" layout="multiline">
++      <MessageBarBody>{t('upstreams.groups.source.overwrites', { name: source.name, sections: added.map(sectionLabel).join(t('upstreams.groups.separator')) })}</MessageBarBody>
++    </MessageBar>}
++    {error && <OutcomeMessageBar onDismiss={() => setError(null)}>{error}</OutcomeMessageBar>}
++  </DialogShell></>;
++}
+diff --git a/web/app/src/components/upstream-groups/table.tsx b/web/app/src/components/upstream-groups/table.tsx
+new file mode 100644
+index 0000000..592fefd
+--- /dev/null
++++ b/web/app/src/components/upstream-groups/table.tsx
+@@ -0,0 +1,69 @@
++import { DeleteRegular, EditRegular, PersonAddRegular, ShieldKeyholeRegular } from '@fluentui/react-icons';
++
++import type { ListedUpstreamRecord } from '../../api/types';
++import type { UpstreamGroup } from '../../api/upstream-groups';
++import { useTranslation } from '../../i18n/translation';
++import { GroupIdentity } from '../groups/identity';
++import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
++import type { AccessScope } from '@floway-dev/gateway-access-control';
++import { TableActions, TableActionsHeader, tableActionsWidth, TableColumns, TooltipIconButton } from '@floway-dev/web-ui';
++import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
++import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text } from '@floway-dev/web-winui';
++
++const rulesPath = (group: UpstreamGroup) => {
++  const scope: AccessScope = { kind: 'upstreamGroup', upstreamGroupId: group.id };
++  return `/dashboard/admin/permissions?scope=${encodeURIComponent(JSON.stringify(scope))}`;
++};
++
++/** A copy of an upstream of the group that shares the most, to put another account into. */
++const newAccountPath = (group: UpstreamGroup) => {
++  const [model] = group.members.toSorted((left, right) => left.ownSections.length - right.ownSections.length);
++  return model === undefined
++    ? undefined
++    : `/dashboard/providers/upstreams/${encodeURIComponent(model.upstreamId)}/copy?group=${encodeURIComponent(group.id)}`;
++};
++
++export function UpstreamGroupsTable({ disabled, groups, onDelete, onEdit, upstreams }: {
++  disabled: boolean;
++  groups: readonly UpstreamGroup[];
++  onDelete: (group: UpstreamGroup) => void;
++  onEdit: (group: UpstreamGroup) => void;
++  upstreams: readonly ListedUpstreamRecord[];
++}) {
++  const { t } = useTranslation();
++  const byId = new Map(upstreams.map(upstream => [upstream.id, upstream]));
++  return <ScrollArea axes="horizontal" className="min-w-0">
++    <Table aria-label={t('upstreams.groups.title')} className="min-w-[840px]">
++      <TableColumns widths={['200px', null, '110px', '200px', tableActionsWidth(4)]} />
++      <TableHeader><TableRow>
++        <TableHeaderCell>{t('upstreams.groups.table.group')}</TableHeaderCell>
++        <TableHeaderCell>{t('upstreams.groups.fields.members')}</TableHeaderCell>
++        <TableHeaderCell>{t('upstreams.groups.fields.routing')}</TableHeaderCell>
++        <TableHeaderCell>{t('upstreams.groups.fields.sections')}</TableHeaderCell>
++        <TableActionsHeader />
++      </TableRow></TableHeader>
++      <TableBody>{groups.map(group => {
++        const members = group.members.flatMap(member => byId.get(member.upstreamId) ?? []);
++        const accountPath = newAccountPath(group);
++        return <TableRow key={group.id}>
++          <TableCell className="overflow-hidden"><GroupIdentity group={group} /></TableCell>
++          <TableCell className="!py-2 !h-auto">
++            {members.length === 0
++              ? <Text className="text-fui-fg2">{t('upstreams.groups.members.empty')}</Text>
++              : <div className="flex flex-wrap gap-1 min-w-0">{members.map(member => <UpstreamBadge key={member.id} label={member.name} to={`/dashboard/providers/upstreams/${encodeURIComponent(member.id)}`} upstream={member} />)}</div>}
++          </TableCell>
++          <TableCell>{t(`upstreams.groups.routing.${group.routing}.label`)}</TableCell>
++          <TableCell className="!py-2 !h-auto"><Text className={group.sections.length === 0 ? 'text-fui-fg2' : undefined}>{group.sections.length === 0
++            ? t('upstreams.groups.sections.none')
++            : group.sections.map(section => t(`upstreams.groups.sections.${section}.label`)).join(t('upstreams.groups.separator'))}</Text></TableCell>
++          <TableCell><TableActions>
++            {accountPath !== undefined && <TooltipIconButton disabled={disabled} icon={<PersonAddRegular />} label={t('upstreams.groups.actions.addAccount', { name: group.name })} to={accountPath} />}
++            <TooltipIconButton disabled={disabled} icon={<ShieldKeyholeRegular />} label={t('upstreams.groups.actions.rules', { name: group.name })} to={rulesPath(group)} />
++            <TooltipIconButton disabled={disabled} icon={<EditRegular />} label={t('upstreams.groups.actions.edit', { name: group.name })} onClick={() => onEdit(group)} />
++            <TooltipIconButton danger disabled={disabled} icon={<DeleteRegular />} label={t('upstreams.groups.actions.delete', { name: group.name })} onClick={() => onDelete(group)} />
++          </TableActions></TableCell>
++        </TableRow>;
++      })}</TableBody>
++    </Table>
++  </ScrollArea>;
++}
 diff --git a/web/app/src/components/upstream-trials/dialog.tsx b/web/app/src/components/upstream-trials/dialog.tsx
 new file mode 100644
 index 0000000..114c5f3
@@ -2843,7 +4165,7 @@ index 0000000..7440bb3
 +  return count;
 +};
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index 7c628be..b5b50cc 100644
+index 7c628be..a507255 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,38 @@ const en = {
@@ -2885,7 +4207,7 @@ index 7c628be..b5b50cc 100644
        adminKeyHint: 'Sign in as the default administrator with a blank username and <adminKey>ADMIN_KEY</adminKey> as the password.',
        login: {
          title: 'Sign in',
-@@ -83,6 +115,40 @@ const en = {
+@@ -83,6 +115,147 @@ const en = {
      },
      upstreams: {
        title: 'Upstreams',
@@ -2923,10 +4245,117 @@ index 7c628be..b5b50cc 100644
 +        okCount: '{{count, number}} working',
 +        onlyFailed: 'Failed only ({{count, number}})',
 +      },
++      groups: {
++        title: 'Upstream groups',
++        separator: ', ',
++        memberOf: 'In upstream group {{name}}',
++        empty: 'No upstream groups. Group upstreams to grant access to all of them at once and, if you like, to share their configuration.',
++        invalidName: 'Enter a name of 1 to 64 characters.',
++        joinFailed: 'The upstream was created but could not join {{name}}: {{message}}',
++        table: {
++          group: 'Group',
++        },
++        actions: {
++          create: 'New upstream group',
++          save: 'Save changes',
++          edit: 'Edit {{name}}',
++          delete: 'Delete {{name}}',
++          rules: 'Permission rules for {{name}}',
++          addAccount: 'Add an account to {{name}}',
++        },
++        fields: {
++          name: 'Name',
++          hue: 'Color',
++          members: 'Upstreams',
++          routing: 'Request order',
++          sections: 'Shared configuration',
++          source: 'Start from',
++          followers: 'Who follows what is shared',
++        },
++        members: {
++          hint: 'An upstream is in one group at a time.',
++          search: 'Search and add upstreams',
++          noMatches: 'No matching upstreams',
++          elsewhere: 'In {{name}}',
++          remove: 'Remove {{name}}',
++          empty: 'No upstreams yet',
++        },
++        routing: {
++          ordered: {
++            label: 'In order',
++            hint: 'Tries them by routing priority; the next one takes over when one fails.',
++          },
++          random: {
++            label: 'Random',
++            hint: 'Picks one at random for each new conversation, while follow-up turns stay on the same upstream. The rest still take over when it fails, and the group keeps its place among other upstreams.',
++          },
++        },
++        sections: {
++          hint: 'Keys and account IDs always belong to each upstream. Editing a shared part of any upstream here changes it for all of them.',
++          noMembers: 'Add upstreams first, then choose what they share.',
++          none: 'Permissions only',
++          accountOnly: 'The connection of this kind of upstream is all account and cannot be shared',
++          config: {
++            label: 'Connection settings',
++            hint: 'Address, API paths, client identity and the like, without keys or account IDs',
++          },
++          models: {
++            label: 'Models',
++            hint: 'Manual models and which models are disabled',
++          },
++          prefix: {
++            label: 'Model name prefix',
++            hint: 'The prefix and where it is shown',
++          },
++          options: {
++            label: 'Upstream options',
++            hint: 'Every switch under upstream options',
++          },
++          proxies: {
++            label: 'Proxy routing',
++            hint: 'The proxies and their order',
++          },
++        },
++        source: {
++          hint: 'The group begins with what this upstream has for: {{sections}}.',
++          overwrites: 'Saving writes {{sections}} of {{name}} into the other upstreams of the group, over what they have now.',
++        },
++        followers: {
++          hint: 'Clear a box to let one upstream keep a setting of its own.',
++          follows: '{{name}} follows {{section}}',
++          apart: 'Of another kind, so only permissions are shared: {{names}}',
++        },
++        editor: {
++          shared: 'This upstream is in {{name}}. Changes to these parts apply to the other upstreams of the group as well: {{sections}}.',
++          joins: 'This new upstream will join {{name}} with the configuration of the group. Enter the key or account details of the new account.',
++        },
++        dialog: {
++          createTitle: 'New upstream group',
++          editTitle: 'Edit {{name}}',
++        },
++        delete: {
++          title: 'Delete upstream group',
++          message: 'Delete {{name}}? Permission rules for this group are deleted too. Its upstreams stay, each with its current configuration.',
++        },
++        toast: {
++          create: {
++            pending: 'Creating upstream group {{name}}',
++            success: 'Created upstream group {{name}}',
++          },
++          edit: {
++            pending: 'Saving upstream group {{name}}',
++            success: 'Saved upstream group {{name}}',
++          },
++          delete: {
++            pending: 'Deleting upstream group {{name}}',
++            success: 'Deleted upstream group {{name}}',
++          },
++        },
++      },
        breadcrumbLabel: 'Upstreams navigation',
        empty: 'No upstreams configured. Add an upstream to serve models.',
        actions: {
-@@ -477,6 +543,53 @@ const en = {
+@@ -477,6 +650,53 @@ const en = {
            serviceTier: 'service tier',
          },
        },
@@ -2980,7 +4409,7 @@ index 7c628be..b5b50cc 100644
        aliases: {
          title: 'Model aliases',
          listTitle: 'Aliases',
-@@ -1852,6 +1965,143 @@ const en = {
+@@ -1852,6 +2072,143 @@ const en = {
            },
          },
        },
@@ -3124,7 +4553,22 @@ index 7c628be..b5b50cc 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -1971,6 +2221,7 @@ const en = {
+@@ -1914,12 +2271,14 @@ const en = {
+         unknown: 'Unknown {{id}}',
+         unknownLabel: 'Unknown',
+         unknownUpstreamId: 'Unknown upstream ID “{{id}}”',
++        unknownUpstreamGroupId: 'Unknown upstream group ID “{{id}}”',
+         unknownUserId: 'Unknown user ID “{{id}}”',
+         unknownGroupId: 'Unknown group ID “{{id}}”',
+         noMatches: 'No matching resources',
+         kinds: {
+           self: 'Self',
+           upstream: 'Upstream',
++          upstreamGroup: 'Upstream group',
+           user: 'User',
+           group: 'Group',
+         },
+@@ -1971,6 +2330,7 @@ const en = {
          emptyRecord: 'Set at least one permission explicitly (including Off).',
          invalidJson: 'Enter valid JSON for the scope.',
          invalidScope: 'Enter a valid scope object.',
@@ -3132,7 +4576,7 @@ index 7c628be..b5b50cc 100644
          invalidModelRegex: 'Invalid model regular expression: {{error}}',
        },
        delete: {
-@@ -2159,12 +2410,12 @@ const en = {
+@@ -2159,12 +2519,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -3150,7 +4594,7 @@ index 7c628be..b5b50cc 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index 3eabffe..2748cfb 100644
+index 3eabffe..f371d13 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,38 @@ const zhHansCN = {
@@ -3192,7 +4636,7 @@ index 3eabffe..2748cfb 100644
        adminKeyHint: '使用空用户名和 <adminKey>ADMIN_KEY</adminKey> 作为密码来登录默认管理员。',
        login: {
          title: '登录',
-@@ -82,6 +114,40 @@ const zhHansCN = {
+@@ -82,6 +114,147 @@ const zhHansCN = {
      },
      upstreams: {
        title: '上游',
@@ -3230,10 +4674,117 @@ index 3eabffe..2748cfb 100644
 +        okCount: '正常 {{count, number}}',
 +        onlyFailed: '只看失败的（{{count, number}}）',
 +      },
++      groups: {
++        title: '上游组',
++        separator: '、',
++        memberOf: '属于上游组 {{name}}',
++        empty: '没有上游组。把上游编成一组，就能统一授权，还可以共用配置。',
++        invalidName: '请输入 1 至 64 个字符的名称。',
++        joinFailed: '上游已创建，但未能加入 {{name}}：{{message}}',
++        table: {
++          group: '组',
++        },
++        actions: {
++          create: '新建上游组',
++          save: '保存更改',
++          edit: '编辑 {{name}}',
++          delete: '删除 {{name}}',
++          rules: '{{name}} 的权限规则',
++          addAccount: '向 {{name}} 添加账户',
++        },
++        fields: {
++          name: '名称',
++          hue: '颜色',
++          members: '上游',
++          routing: '分配方式',
++          sections: '共用配置',
++          source: '初始配置取自',
++          followers: '各上游是否跟随共用配置',
++        },
++        members: {
++          hint: '一个上游同时只能属于一个组。',
++          search: '搜索并添加上游',
++          noMatches: '没有匹配的上游',
++          elsewhere: '目前在 {{name}}',
++          remove: '移除 {{name}}',
++          empty: '还没有上游',
++        },
++        routing: {
++          ordered: {
++            label: '按顺序',
++            hint: '按路由优先级依次尝试，前一个失败再换下一个。',
++          },
++          random: {
++            label: '随机',
++            hint: '每次新对话在组内随机选择上游，同一对话的后续请求继续使用该上游；失败时仍会换用组内其他上游。整组相对其他上游的优先级不变。',
++          },
++        },
++        sections: {
++          hint: '密钥和账户 ID 始终各自独立。在任意一个上游里修改共用的部分，组内其他上游会一起更新。',
++          noMembers: '先添加上游，再选择要共用的配置。',
++          none: '仅共用权限',
++          accountOnly: '这类上游的连接信息全部属于账户，无法共用',
++          config: {
++            label: '连接设置',
++            hint: '地址、API 路径、客户端身份等，不含密钥和账户 ID',
++          },
++          models: {
++            label: '模型',
++            hint: '手动添加的模型，以及停用了哪些模型',
++          },
++          prefix: {
++            label: '模型名称前缀',
++            hint: '前缀及其显示方式',
++          },
++          options: {
++            label: '上游选项',
++            hint: '“上游选项”中的全部开关',
++          },
++          proxies: {
++            label: '代理路由',
++            hint: '使用的代理及其顺序',
++          },
++        },
++        source: {
++          hint: '以该上游现有的内容作为组的初始配置：{{sections}}。',
++          overwrites: '保存后，{{name}} 的{{sections}}会写入组内其他上游，覆盖它们现有的设置。',
++        },
++        followers: {
++          hint: '取消勾选后，该上游的这项设置由它自己决定。',
++          follows: '{{name}} 跟随{{section}}',
++          apart: '以下上游类型不同，只共用权限：{{names}}',
++        },
++        editor: {
++          shared: '此上游属于 {{name}}。修改以下部分会同时更新组内其他上游：{{sections}}。',
++          joins: '新上游会加入 {{name}} 并使用该组的配置，请填入新账户的密钥或账户信息。',
++        },
++        dialog: {
++          createTitle: '新建上游组',
++          editTitle: '编辑 {{name}}',
++        },
++        delete: {
++          title: '删除上游组',
++          message: '删除 {{name}}？该组的权限规则会一并删除；组内上游会保留，并沿用各自当前的配置。',
++        },
++        toast: {
++          create: {
++            pending: '正在创建上游组 {{name}}',
++            success: '已创建上游组 {{name}}',
++          },
++          edit: {
++            pending: '正在保存上游组 {{name}}',
++            success: '已保存上游组 {{name}}',
++          },
++          delete: {
++            pending: '正在删除上游组 {{name}}',
++            success: '已删除上游组 {{name}}',
++          },
++        },
++      },
        breadcrumbLabel: '上游导航',
        empty: '尚未配置上游。添加上游后即可提供模型服务。',
        actions: {
-@@ -472,6 +538,53 @@ const zhHansCN = {
+@@ -472,6 +645,53 @@ const zhHansCN = {
            serviceTier: '服务层级',
          },
        },
@@ -3287,7 +4838,7 @@ index 3eabffe..2748cfb 100644
        aliases: {
          title: '模型别名',
          listTitle: '别名',
-@@ -1839,6 +1952,141 @@ const zhHansCN = {
+@@ -1839,6 +2059,141 @@ const zhHansCN = {
            },
          },
        },
@@ -3429,7 +4980,22 @@ index 3eabffe..2748cfb 100644
      },
      permissions: {
        title: '权限',
-@@ -1958,6 +2206,7 @@ const zhHansCN = {
+@@ -1901,12 +2256,14 @@ const zhHansCN = {
+         unknown: '未知 {{id}}',
+         unknownLabel: '未知',
+         unknownUpstreamId: '未知上游 ID “{{id}}”',
++        unknownUpstreamGroupId: '未知上游组 ID “{{id}}”',
+         unknownUserId: '未知用户 ID “{{id}}”',
+         unknownGroupId: '未知用户组 ID “{{id}}”',
+         noMatches: '没有匹配的资源',
+         kinds: {
+           self: '自己',
+           upstream: '上游',
++          upstreamGroup: '上游组',
+           user: '用户',
+           group: '用户组',
+         },
+@@ -1958,6 +2315,7 @@ const zhHansCN = {
          emptyRecord: '至少显式设置一项权限（包括“关”）。',
          invalidJson: '请输入有效的范围 JSON。',
          invalidScope: '请输入有效的范围对象。',
@@ -3437,7 +5003,7 @@ index 3eabffe..2748cfb 100644
          invalidModelRegex: '模型正则表达式无效：{{error}}',
        },
        delete: {
-@@ -2132,12 +2381,12 @@ const zhHansCN = {
+@@ -2132,12 +2490,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -3553,7 +5119,7 @@ index 4a45156..1a7fc62 100644
      route('settings', 'routes/dashboard-settings.tsx'),
 diff --git a/web/app/src/routes/dashboard-admin-invitation-codes.tsx b/web/app/src/routes/dashboard-admin-invitation-codes.tsx
 new file mode 100644
-index 0000000..ba3754c
+index 0000000..2170013
 --- /dev/null
 +++ b/web/app/src/routes/dashboard-admin-invitation-codes.tsx
 @@ -0,0 +1,232 @@
@@ -3636,9 +5202,9 @@ index 0000000..ba3754c
 +  const [values, setValues] = useSeededState(pageData.values);
 +  const { codes, registration, openAccess, permissions } = values;
 +  const accessOptions = useMemo<AccessOptions | null>(() => {
-+    const { directory, models, upstreams } = permissions;
-+    if (openAccess === null || directory === null || models === null || upstreams === null) return null;
-+    return { defaultGroupId: openAccess.defaultGroupId, groups: directory.groups, models, upstreams, users: directory.users };
++    const { directory, models, upstreams, upstreamGroups } = permissions;
++    if (openAccess === null || directory === null || models === null || upstreams === null || upstreamGroups === null) return null;
++    return { defaultGroupId: openAccess.defaultGroupId, groups: directory.groups, models, upstreams, upstreamGroups, users: directory.users };
 +  }, [openAccess, permissions]);
 +  const [error, setError] = useSeededState(pageData.error);
 +  const editorDialog = useDialogInvocation<{ record: InvitationCode | null }>();
@@ -3999,11 +5565,62 @@ index da9ce0e..c7cfe4e 100644
              membersByGroup={tableView.membersByGroup}
              onSortChange={setSort} percentile={percentile} rows={tableView.rows} sort={sort} />}
          </Panel>
+diff --git a/web/app/src/routes/dashboard-providers-upstreams-copy.tsx b/web/app/src/routes/dashboard-providers-upstreams-copy.tsx
+index 68938c6..8d60452 100644
+--- a/web/app/src/routes/dashboard-providers-upstreams-copy.tsx
++++ b/web/app/src/routes/dashboard-providers-upstreams-copy.tsx
+@@ -2,6 +2,7 @@ import { redirect } from 'react-router';
+ 
+ import { api, callApi } from '../api/client';
+ import type { UpstreamRecord } from '../api/types';
++import { listUpstreamGroups } from '../api/upstream-groups';
+ import { loadEditorAux } from '../components/upstream-editor/data';
+ import { UpstreamEditorPage } from '../components/upstream-editor/page';
+ import { i18n } from '../i18n';
+@@ -44,17 +45,19 @@ const copyableRecord = (source: UpstreamRecord, name: string, hue: number): Upst
+   return upstreamWebRegistry.get(source.kind).cloneForCopy(source, base) as UpstreamRecord;
+ };
+ 
+-const loadPageData = async (id: string) => {
+-  const [sourceResult, aux, upstreamsResult] = await Promise.all([
++const loadPageData = async (id: string, groupId: string | null) => {
++  const [sourceResult, aux, upstreamsResult, groupsResult] = await Promise.all([
+     callApi(() => api.api.upstreams[':id'].$get({ param: { id } })),
+     loadEditorAux(),
+     callApi(() => api.api.upstreams.$get()),
++    groupId === null ? null : listUpstreamGroups(),
+   ]);
+   if (sourceResult.error?.status === 404) {
+     throw redirect('/dashboard/providers/upstreams?missing=1');
+   }
+   if (sourceResult.error) throw new Error(sourceResult.error.message);
+   if (upstreamsResult.error) throw new Error(upstreamsResult.error.message);
++  if (groupsResult?.error) throw new Error(groupsResult.error.message);
+   const source = sourceResult.data;
+   if (source.pluginUnavailable === true) {
+     throw redirect('/dashboard/providers/upstreams');
+@@ -76,6 +79,7 @@ const loadPageData = async (id: string) => {
+     editLevel: 'full' as const,
+     mode: 'create' as const,
+     origin: 'copy' as const,
++    joins: groupsResult?.data.find(group => group.id === groupId),
+     record,
+     discovered: null,
+   };
+@@ -83,7 +87,7 @@ const loadPageData = async (id: string) => {
+ 
+ export async function clientLoader({ params, request }: Pick<Route.ClientLoaderArgs, 'params' | 'request'>) {
+   await requireDashboardAdmin();
+-  return await loadPage(request, () => loadPageData(params.id), { settledWithinMs: BLANK_FORM_MS });
++  return await loadPage(request, () => loadPageData(params.id, new URL(request.url).searchParams.get('group')), { settledWithinMs: BLANK_FORM_MS });
+ }
+ 
+ export const shouldRevalidate = revalidateOnPathnameChange;
 diff --git a/web/app/src/routes/dashboard-providers-upstreams.tsx b/web/app/src/routes/dashboard-providers-upstreams.tsx
-index 514c6eb..7e33bc0 100644
+index 514c6eb..b0ae2b8 100644
 --- a/web/app/src/routes/dashboard-providers-upstreams.tsx
 +++ b/web/app/src/routes/dashboard-providers-upstreams.tsx
-@@ -6,6 +6,7 @@ import {
+@@ -6,15 +6,22 @@ import {
    DataTrendingRegular,
    DismissCircleRegular,
    EditRegular,
@@ -4011,16 +5628,23 @@ index 514c6eb..7e33bc0 100644
    ProhibitedRegular,
    WarningRegular,
  } from '@fluentui/react-icons';
-@@ -15,6 +16,8 @@ import { useLocation, useNavigate } from 'react-router';
+ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import { flushSync } from 'react-dom';
+-import { useLocation, useNavigate } from 'react-router';
++import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
  
  import { abortOptions, api, callApi } from '../api/client';
  import type { ListedUpstreamRecord } from '../api/types';
++import { deleteUpstreamGroup, listUpstreamGroups, type UpstreamGroup } from '../api/upstream-groups';
++import { GroupAvatar } from '../components/groups/identity';
++import { UpstreamGroupDialog } from '../components/upstream-groups/dialog';
++import { UpstreamGroupsTable } from '../components/upstream-groups/table';
 +import { UpstreamTrialDialog } from '../components/upstream-trials/dialog';
 +import type { TrialScope } from '../components/upstream-trials/targets';
  import { UpstreamMetricsRow, loadUpstreamMetricsPanel, type UpstreamMetricsData, type UpstreamMetricsQuery } from '../components/upstreams/metrics';
  import { MODEL_ERROR_TOOLTIP_LENGTH, modelErrorExcerpt } from '../components/upstreams/model-error';
  import { UpstreamSignals } from '../components/upstreams/signals';
-@@ -49,13 +52,13 @@ import {
+@@ -49,13 +56,13 @@ import {
    ResourceListEmptyState,
    ResourceListPanel,
    RouteMenuItem,
@@ -4035,7 +5659,7 @@ index 514c6eb..7e33bc0 100644
    TruncationTooltip,
    useDialogInvocation,
    useOutcomeToasts,
-@@ -65,6 +68,7 @@ import {
+@@ -65,12 +72,15 @@ import {
  } from '@floway-dev/web-ui';
  import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
  import {
@@ -4043,7 +5667,70 @@ index 514c6eb..7e33bc0 100644
    Menu,
    MenuList,
    MenuPopover,
-@@ -254,6 +258,9 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+   MenuTrigger,
+   Spinner,
+   Switch,
++  Tab,
++  TabList,
+   Table,
+   TableBody,
+   TableCell,
+@@ -145,6 +155,8 @@ const useStyles = makeStyles({
+ interface LoaderData {
+   /** `null` when the fetch failed, not the same as none configured. */
+   upstreams: ListedUpstreamRecord[] | null;
++  /** Empty for who may not manage them. */
++  groups: UpstreamGroup[] | null;
+   loadError: string | null;
+ }
+ 
+@@ -167,23 +179,27 @@ interface ReorderPlan {
+ const upstreamEditorPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}`;
+ const upstreamCopyPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}/copy`;
+ 
+-const loadPageData = async (signal?: AbortSignal): Promise<LoaderData> => {
+-  const upstreamsResult = await callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal)));
++const loadPageData = async (isAdmin: boolean, signal?: AbortSignal): Promise<LoaderData> => {
++  const [upstreamsResult, groupsResult] = await Promise.all([
++    callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal))),
++    isAdmin ? listUpstreamGroups(signal) : null,
++  ]);
+   const upstreams = upstreamsResult.data?.sort(compareUpstreams) ?? null;
+   if (upstreams !== null) {
+     await ensureUpstreamKindsResolved(upstreams.map(record => record.kind));
+   }
+   return {
+     upstreams,
+-    loadError: upstreamsResult.error?.message ?? null,
++    groups: groupsResult === null ? [] : groupsResult.data ?? null,
++    loadError: upstreamsResult.error?.message ?? groupsResult?.error?.message ?? null,
+   };
+ };
+ 
+ export const handle = dashboardSubpageHandle('/dashboard/providers/upstreams');
+ 
+ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
+-  await requireDashboardUser();
+-  return await loadPage(request, loadPageData);
++  const { isAdmin } = await requireDashboardUser();
++  return await loadPage(request, () => loadPageData(isAdmin));
+ }
+ 
+ // The page strips the missing-upstream flag from the search after announcing
+@@ -205,6 +221,12 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+   const location = useLocation();
+   const rewrite = useEntryRewrite();
+   const toasts = useOutcomeToasts();
++  const [searchParams, setSearchParams] = useSearchParams();
++  const tab = user.isAdmin && searchParams.get('tab') === 'groups' ? 'groups' : 'upstreams';
++  const groupDialog = useDialogInvocation<{ group?: UpstreamGroup }>();
++  const deleteGroupDialog = useDialogInvocation<UpstreamGroup>();
++  const [deletingGroup, setDeletingGroup] = useState(false);
++  const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
+   // Seeded from the loader, then owned by the page: every refresh and every
+   // optimistic mutation writes here, so the loader payload is only first paint.
+   const [data, setData] = useSeededState(usePageData(loaderData));
+@@ -254,18 +276,22 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
      return () => handle.settle();
    }, [mutationKind, t, toasts]);
  
@@ -4053,7 +5740,49 @@ index 514c6eb..7e33bc0 100644
    const editorPaths = data.upstreams?.filter(record => user.isAdmin || record.view || record.editLevel !== 'off').map(upstreamEditorPath).join('\n') ?? '';
    useEffect(() => editorPaths === '' ? undefined : keepPagesReady(editorPaths.split('\n')), [editorPaths]);
  
-@@ -424,44 +431,47 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+   const { cancel, poll, refresh: reload, refreshing } = useRefresh(useCallback(async (signal: AbortSignal) => {
+     const requested = queryRef.current;
+     const [next, readings] = await Promise.all([
+-      loadPageData(signal),
++      loadPageData(user.isAdmin, signal),
+       requested.upstreamId === null ? Promise.resolve(null) : loadUpstreamMetricsPanel(requested, Date.now(), signal, loadUsageOverview),
+     ]);
+     if (signal.aborted) return;
+     setData(current => ({
+       upstreams: pendingReorder.current === null ? next.upstreams ?? current.upstreams : current.upstreams,
++      groups: next.groups ?? current.groups,
+       loadError: next.loadError,
+     }));
+     lastLoadError.current = next.loadError;
+@@ -280,7 +306,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+       setMetrics(readings.data);
+     }
+     loadedQueryRef.current = requested;
+-  }, [loadUsageOverview, setData]));
++  }, [loadUsageOverview, setData, user.isAdmin]));
+ 
+   const reorderBusy = mutation !== null || refreshing;
+   const surfaceBusy = refreshing;
+@@ -421,50 +447,89 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+     handle.succeed(t('upstreams.toast.delete.success', { name: record.name }));
+   };
+ 
++  const deleteGroup = async (group: UpstreamGroup) => {
++    setDeletingGroup(true);
++    setDeleteGroupError(null);
++    const handle = toasts.start(t('upstreams.groups.toast.delete.pending', { name: group.name }));
++    const result = await deleteUpstreamGroup(group.id);
++    setDeletingGroup(false);
++    if (result.error) {
++      handle.settle();
++      setDeleteGroupError(result.error.message);
++      return;
++    }
++    deleteGroupDialog.close();
++    handle.succeed(t('upstreams.groups.toast.delete.success', { name: group.name }));
++    await reload();
++  };
++
    return (
      <section aria-busy={surfaceBusy} className="dashboard-page">
        <PageHeader
@@ -4097,7 +5826,7 @@ index 514c6eb..7e33bc0 100644
 -        />}
 +        actions={<>
 +          {canTest && <Button className="flex-none whitespace-nowrap" icon={<HeartPulseRegular />} onClick={() => trialDialog.open({})}>{t('upstreams.trial.action')}</Button>}
-+          {user.isAdmin ? <ResourceListActions
++          {user.isAdmin && tab === 'upstreams' ? <ResourceListActions
 +            createLabel={t('upstreams.actions.create')}
 +            createTrailingIcon={<ChevronDownRegular className="ml-1.5" />}
 +            createTrigger={button => (
@@ -4130,6 +5859,11 @@ index 514c6eb..7e33bc0 100644
 +            refreshLabel={t('upstreams.actions.refresh')}
 +            refreshing={refreshing}
 +          /> : <ResourceListActions
++            {...(user.isAdmin ? {
++              createDisabled: data.groups === null || data.upstreams === null,
++              createLabel: t('upstreams.groups.actions.create'),
++              onCreate: () => groupDialog.open({}),
++            } : {})}
 +            disabled={surfaceBusy}
 +            onRefresh={() => void handleRefresh()}
 +            refreshLabel={t('upstreams.actions.refresh')}
@@ -4139,7 +5873,46 @@ index 514c6eb..7e33bc0 100644
          title={t('upstreams.title')}
        />
  
-@@ -488,6 +498,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
++      {user.isAdmin && <div className="-mb-1">
++        <TabList
++          aria-label={t('upstreams.title')}
++          onTabSelect={(_, event) => setSearchParams(current => {
++            const params = new URLSearchParams(current);
++            if (event.value === 'groups') params.set('tab', 'groups'); else params.delete('tab');
++            return params;
++          })}
++          selectedValue={tab}
++        >
++          <Tab value="upstreams"><span className="inline-flex items-baseline gap-1.5"><span className="floway-control-label">{t('upstreams.title')}</span>{data.upstreams && <Text className="floway-control-label text-fui-fg3 proportional-nums">{data.upstreams.length}</Text>}</span></Tab>
++          <Tab value="groups"><span className="inline-flex items-baseline gap-1.5"><span className="floway-control-label">{t('upstreams.groups.title')}</span>{data.groups && <Text className="floway-control-label text-fui-fg3 proportional-nums">{data.groups.length}</Text>}</span></Tab>
++        </TabList>
++      </div>}
++
+       {pageError && (
+         <OutcomeMessageBar onDismiss={() => setPageError(null)}>{pageError}</OutcomeMessageBar>
+       )}
+@@ -475,7 +540,19 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+         </OutcomeMessageBar>
+       )}
+ 
+-      <ResourceListPanel inert={surfaceBusy} rowHeight="56px">
++      {tab === 'groups' && data.groups !== null && data.upstreams !== null && <ResourceListPanel inert={surfaceBusy} rowHeight="56px">
++        {data.groups.length === 0
++          ? <ResourceListEmptyState>{t('upstreams.groups.empty')}</ResourceListEmptyState>
++          : <UpstreamGroupsTable
++              disabled={surfaceBusy || deletingGroup}
++              groups={data.groups}
++              onDelete={group => { setDeleteGroupError(null); deleteGroupDialog.open(group); }}
++              onEdit={group => groupDialog.open({ group })}
++              upstreams={data.upstreams}
++            />}
++      </ResourceListPanel>}
++
++      {tab === 'upstreams' && <ResourceListPanel inert={surfaceBusy} rowHeight="56px">
+         <UpstreamsTable
+           administrator={user.isAdmin}
+           data={data}
+@@ -488,6 +565,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
            onMetrics={toggleMetrics}
            onMetricsQueryChange={changeMetricsQuery}
            onRangeEditingChange={setEditingRange}
@@ -4147,21 +5920,46 @@ index 514c6eb..7e33bc0 100644
            mutation={mutation}
            onDelete={openDeleteDialog}
            onDrop={persistDroppedMove}
-@@ -499,6 +510,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -497,7 +575,37 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+           onToggle={(record, enabled) => void setEnabled(record, enabled)}
+           pendingEnabled={pendingEnabled}
          />
-       </ResourceListPanel>
- 
+-      </ResourceListPanel>
++      </ResourceListPanel>}
++
++      {groupDialog.invocation && data.groups !== null && data.upstreams !== null && <UpstreamGroupDialog
++        group={groupDialog.invocation.value.group}
++        groups={data.groups}
++        key={groupDialog.invocation.key}
++        onOpenChange={open => { if (!open) groupDialog.close(); }}
++        onSaved={reload}
++        open={groupDialog.isOpen}
++        upstreams={data.upstreams}
++      />}
++
++      {deleteGroupDialog.invocation && <ConfirmDialog
++        actionLabel={t('upstreams.groups.delete.title')}
++        busy={deletingGroup}
++        error={deleteGroupError}
++        key={deleteGroupDialog.invocation.key}
++        message={t('upstreams.groups.delete.message', { name: deleteGroupDialog.invocation.value.name })}
++        onConfirm={() => void deleteGroup(deleteGroupDialog.invocation!.value)}
++        onDismissError={() => setDeleteGroupError(null)}
++        onOpenChange={open => { if (!open) deleteGroupDialog.close(); }}
++        open={deleteGroupDialog.isOpen}
++        title={t('upstreams.groups.delete.title')}
++      />}
++
 +      {trialDialog.invocation && <UpstreamTrialDialog
 +        key={trialDialog.invocation.key}
 +        onOpenChange={open => { if (!open) trialDialog.close(); }}
 +        open={trialDialog.isOpen}
 +        scope={trialDialog.invocation.value}
 +      />}
-+
+ 
        {deleteDialog.invocation && <ConfirmDialog
          open={deleteDialog.isOpen}
-         actionLabel={t('upstreams.actions.delete')}
-@@ -557,7 +575,7 @@ function UpstreamsTable({
+@@ -557,7 +665,7 @@ function UpstreamsTable({
    onToggle,
    pendingEnabled,
    reorderBusy,
@@ -4170,7 +5968,7 @@ index 514c6eb..7e33bc0 100644
  }: {
    administrator: boolean;
    busy: boolean;
-@@ -578,6 +596,7 @@ function UpstreamsTable({
+@@ -578,6 +686,7 @@ function UpstreamsTable({
    onMetrics: (record: ListedUpstreamRecord) => void;
    onMetricsQueryChange: (query: UpstreamMetricsQuery) => void;
    onRangeEditingChange: (editing: boolean) => void;
@@ -4178,7 +5976,7 @@ index 514c6eb..7e33bc0 100644
  }) {
    const { t } = useTranslation();
    const styles = useStyles();
-@@ -592,7 +611,7 @@ function UpstreamsTable({
+@@ -592,7 +701,7 @@ function UpstreamsTable({
    return (
      <ScrollArea axes="horizontal" className="min-w-0">
        <Table aria-label={t('upstreams.table.title')} className={mergeClasses('min-w-[900px]', styles.narrowTable)}>
@@ -4187,7 +5985,7 @@ index 514c6eb..7e33bc0 100644
          <TableHeader>
            <TableRow>
              <TableHeaderCell>{t('upstreams.table.priority')}</TableHeaderCell>
-@@ -617,6 +636,7 @@ function UpstreamsTable({
+@@ -617,6 +726,7 @@ function UpstreamsTable({
            onDropError={onDropError}
            onMove={onMove}
            onRangeEditingChange={onRangeEditingChange}
@@ -4195,7 +5993,7 @@ index 514c6eb..7e33bc0 100644
            onMetrics={onMetrics}
            onMetricsQueryChange={onMetricsQueryChange}
            onToggle={onToggle}
-@@ -648,7 +668,7 @@ const upstreamSegments = (upstreams: readonly ListedUpstreamRecord[]): UpstreamS
+@@ -648,7 +758,7 @@ const upstreamSegments = (upstreams: readonly ListedUpstreamRecord[]): UpstreamS
  
  function UpstreamSegment({
    administrator, busy, currentUserId, expandedId, immediateCollapse, mutation, onDelete, onDragStart, onDrop, onDropError, onMove,
@@ -4204,7 +6002,7 @@ index 514c6eb..7e33bc0 100644
  }: {
    administrator: boolean;
    busy: boolean;
-@@ -662,6 +682,7 @@ function UpstreamSegment({
+@@ -662,6 +772,7 @@ function UpstreamSegment({
    onDropError: (error: unknown, from: number, to: number) => void | Promise<void>;
    onMove: (from: number, to: number) => void;
    onRangeEditingChange: (editing: boolean) => void;
@@ -4212,7 +6010,19 @@ index 514c6eb..7e33bc0 100644
    onMetrics: (record: ListedUpstreamRecord) => void;
    onMetricsQueryChange: (query: UpstreamMetricsQuery) => void;
    onToggle: (record: ListedUpstreamRecord, enabled: boolean) => void;
-@@ -725,6 +746,7 @@ function UpstreamSegment({
+@@ -713,7 +824,10 @@ function UpstreamSegment({
+           </div>
+         </TableCell>
+         <TableCell className="overflow-hidden">
+-          <UpstreamBadge label={record.name} to={canView || canEdit ? upstreamEditorPath(record) : undefined} upstream={record} />
++          <div className="flex items-center gap-1.5 min-w-0">
++            <UpstreamBadge label={record.name} to={canView || canEdit ? upstreamEditorPath(record) : undefined} upstream={record} />
++            {record.group && <UpstreamGroupMark administrator={administrator} group={record.group} />}
++          </div>
+         </TableCell>
+         <TableCell className="overflow-hidden"><UpstreamDetailsCell record={record} /></TableCell>
+         <TableCell><ModelStatus count={record.modelsCache.modelCount} record={record} /></TableCell>
+@@ -725,6 +839,7 @@ function UpstreamSegment({
            <TableActions leading={<TooltipIconButton aria-controls={canView ? `upstream-metrics-${encodeURIComponent(record.id)}` : undefined} aria-expanded={canView ? expandedId === record.id : undefined}
              disabled={reorderBusy || !canView} icon={<DataTrendingRegular />} label={t('upstreams.actions.metricsNamed', { name: record.name })} onClick={() => onMetrics(record)} />}>
              <TooltipIconButton disabled={busy} icon={<EditRegular />} label={t('upstreams.actions.editNamed', { name: record.name })} to={upstreamEditorPath(record)} />
@@ -4220,6 +6030,23 @@ index 514c6eb..7e33bc0 100644
              {administrator && <TooltipIconButton disabled={busy || record.pluginUnavailable === true || !creatableKinds.has(record.kind)} icon={<CopyRegular />} label={t('upstreams.actions.copyNamed', { name: record.name })} to={upstreamCopyPath(record)} />}
              {administrator && <TooltipIconButton danger disabled={busy && !deleting} disabledFocusable={deleting} icon={deleting ? <Spinner size="tiny" /> : <DeleteRegular />}
                label={t('upstreams.actions.deleteNamed', { name: record.name })} onClick={() => onDelete(record)} />}
+@@ -738,6 +853,16 @@ function UpstreamSegment({
+   </TableBody>;
+ }
+ 
++function UpstreamGroupMark({ administrator, group }: { administrator: boolean; group: NonNullable<ListedUpstreamRecord['group']> }) {
++  const { t } = useTranslation();
++  const label = t('upstreams.groups.memberOf', { name: group.name });
++  return <Tooltip content={label} relationship="label">
++    {administrator
++      ? <Link className="winui-focus-rect inline-flex flex-none no-underline" to="?tab=groups"><GroupAvatar group={group} /></Link>
++      : <span className="winui-focus-rect inline-flex flex-none" role="img" tabIndex={0}><GroupAvatar group={group} /></span>}
++  </Tooltip>;
++}
++
+ function ModelStatus({
+   count,
+   record,
 diff --git a/web/app/src/routes/dashboard.tsx b/web/app/src/routes/dashboard.tsx
 index f6fdae9..b8fda6a 100644
 --- a/web/app/src/routes/dashboard.tsx

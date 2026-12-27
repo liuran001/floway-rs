@@ -64,6 +64,21 @@ fn target_scopes() -> Members {
                 ("model", model_pattern()),
             ]),
         ),
+        (
+            "upstreamGroup",
+            object(vec![
+                ("kind", one_of(&["upstreamGroup"])),
+                ("upstreamGroupId", string().min_length(1)),
+            ]),
+        ),
+        (
+            "upstreamGroupModel",
+            object(vec![
+                ("kind", one_of(&["upstreamGroupModel"])),
+                ("upstreamGroupId", string().min_length(1)),
+                ("model", model_pattern()),
+            ]),
+        ),
         ("users", object(vec![("kind", one_of(&["users"]))])),
         (
             "user",

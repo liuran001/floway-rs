@@ -23,6 +23,7 @@ mod request_logs;
 pub mod schemas;
 mod shared;
 mod site_settings;
+mod upstream_groups;
 mod upstreams;
 mod usage;
 mod users;
@@ -171,6 +172,18 @@ fn admin_routes() -> Router<ControlPlane> {
         .route("/api/upstreams/blueprint", get(upstreams::blueprint))
         .route("/api/upstreams", post(upstreams::create))
         .route("/api/upstreams/{id}", delete(upstreams::delete))
+        .route(
+            "/api/upstream-groups",
+            get(upstream_groups::list).post(upstream_groups::create),
+        )
+        .route(
+            "/api/upstream-groups/{id}",
+            patch(upstream_groups::update).delete(upstream_groups::delete),
+        )
+        .route(
+            "/api/upstream-groups/{id}/members/{upstreamId}",
+            put(upstream_groups::add_member),
+        )
         .route("/api/proxies", get(proxies::list).post(proxies::create))
         .route("/api/proxies/backoffs", get(proxies::all_backoffs))
         .route("/api/proxies/test", post(proxies::test))

@@ -3,13 +3,15 @@
 use anyhow::Result;
 use floway_schema::{Shape, array, object, string};
 use floway_upstream_control_plane::schemas::upstream_model;
-use floway_upstream_control_plane::{ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret};
+use floway_upstream_control_plane::{
+    ManualModelsValidator, Secrets, Serialized, UpstreamControlPlane, has_secret, picked,
+};
 use floway_upstream_shared::record::UpstreamRecord;
 use floway_upstream_vertex::{
     KIND, VertexUpstreamState, parse_vertex_upstream_config, state_survives_config_change,
     validate_vertex_manual_models, vertex_config,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub struct VertexControlPlane;
 
@@ -44,6 +46,10 @@ impl UpstreamControlPlane for VertexControlPlane {
 
     fn manual_models_validator(&self) -> Option<ManualModelsValidator> {
         Some(validate_vertex_manual_models)
+    }
+
+    fn shared_config(&self, config: &Map<String, Value>) -> Option<Map<String, Value>> {
+        Some(picked(config, &["location"]))
     }
 
     fn serialize(&self, record: &UpstreamRecord, secrets: Secrets) -> Result<Serialized> {

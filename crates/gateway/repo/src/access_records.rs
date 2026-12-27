@@ -1,8 +1,8 @@
 //! Access records. Port of `SqlAccessRecordsRepo` in `gateway/repo/src/sql.ts`.
 
 use floway_gateway_access_control::{
-    AccessPrincipal, AccessRecord, AccessRecordConflictError, AccessRecordInput, AccessScope, access_scope_depth,
-    access_scope_key, access_scope_order_group, canonical_access_scope, parse_access_values, same_model_order_boundary,
+    AccessPrincipal, AccessRecord, AccessRecordConflictError, AccessRecordInput, AccessResolver, AccessScope,
+    UpstreamGroups, access_scope_key, canonical_access_scope, parse_access_values, same_model_order_boundary,
     validate_access_record_input,
 };
 use rusqlite::params;
@@ -82,13 +82,9 @@ impl AccessRecords<'_> {
                 "Access record already exists for this principal and scope".to_owned(),
             ));
         }
-        if !matches!(input.scope, AccessScope::UpstreamModel { .. }) {
-            return Ok(());
-        }
         let duplicate_order = existing.iter().any(|record| {
             Some(record.id) != excluding_id
-                && access_scope_depth(&record.scope) == access_scope_depth(&input.scope)
-                && access_scope_order_group(&record.scope) == access_scope_order_group(&input.scope)
+                && record.scope.is_ordered_with(&input.scope)
                 && record.sort_order == input.sort_order
         });
         if duplicate_order {
@@ -98,6 +94,28 @@ impl AccessRecords<'_> {
             )));
         }
         Ok(())
+    }
+
+    /// The rules of a user and of the groups they are in.
+    pub fn list_by_user(&self, user_id: i64) -> anyhow::Result<Vec<AccessRecord>> {
+        let groups = self.0.groups().list_ids_by_user_id(user_id)?;
+        let mut principals = vec![AccessPrincipal::User { id: user_id }];
+        principals.extend(groups.into_iter().map(|id| AccessPrincipal::Group { id }));
+        self.list_by_principals(&principals)
+    }
+
+    /// The groups of upstreams, if one of `records` is about such a group.
+    pub fn upstream_groups_for(&self, records: &[AccessRecord]) -> anyhow::Result<UpstreamGroups> {
+        let is_needed = records.iter().any(|record| record.scope.upstream_group_id().is_some());
+        match is_needed {
+            true => self.0.upstream_groups().by_upstream(),
+            false => Ok(UpstreamGroups::new()),
+        }
+    }
+
+    pub fn resolver(&self, records: Vec<AccessRecord>) -> anyhow::Result<AccessResolver> {
+        let groups = self.upstream_groups_for(&records)?;
+        Ok(AccessResolver::new(records, groups)?)
     }
 
     pub fn list(&self) -> anyhow::Result<Vec<AccessRecord>> {
@@ -219,9 +237,12 @@ impl AccessRecords<'_> {
             &self.list_by_principal(&input.principal)?,
             Some(id),
         )?;
-        let model_upstream = match &input.scope {
-            AccessScope::UpstreamModel { upstream_id, .. } => Some(upstream_id.as_str()),
-            _ => None,
+        let (model_kind, model_owner) = match &input.scope {
+            AccessScope::UpstreamModel { upstream_id, .. } => (Some("upstreamModel"), Some(upstream_id)),
+            AccessScope::UpstreamGroupModel { upstream_group_id, .. } => {
+                (Some("upstreamGroupModel"), Some(upstream_group_id))
+            }
+            _ => (None, None),
         };
         // An edit must not undo a drag committed while its dialog was open:
         // the surviving rank is read from the row again at the write.
@@ -232,8 +253,8 @@ impl AccessRecords<'_> {
          principal_type = ?, principal_id = ?, scope_json = ?, scope_key = ?,
          sort_order = CASE
            WHEN principal_type = ? AND principal_id = ?
-             AND json_extract(scope_json, '$.kind') = 'upstreamModel'
-             AND json_extract(scope_json, '$.upstreamId') = ?
+             AND json_extract(scope_json, '$.kind') = ?
+             AND coalesce(json_extract(scope_json, '$.upstreamId'), json_extract(scope_json, '$.upstreamGroupId')) = ?
            THEN sort_order ELSE ? END,
          values_json = ?, updated_at = ?
        WHERE id = ?
@@ -246,7 +267,8 @@ impl AccessRecords<'_> {
                     access_scope_key(&next.scope),
                     input.principal.kind(),
                     input.principal.id(),
-                    model_upstream,
+                    model_kind,
+                    model_owner,
                     sort_order,
                     serde_json::to_string(&input.values)?,
                     self.0.now_iso(),
@@ -258,20 +280,26 @@ impl AccessRecords<'_> {
             .transpose()
     }
 
-    /// One guarded statement rewrites every rank of the model boundary, or
-    /// none when `expected_ids` is no longer its current order.
+    /// One guarded statement rewrites every rank of the rules about models of
+    /// the upstream or group that `boundary` is about, or none when
+    /// `expected_ids` is no longer their current order.
     pub fn reorder_model(
         &self,
-        upstream_id: &str,
+        boundary: &AccessScope,
         expected_ids: &[i64],
         ids: &[i64],
     ) -> anyhow::Result<Option<Vec<AccessRecord>>> {
+        let owner = match boundary {
+            AccessScope::UpstreamModel { upstream_id, .. } => upstream_id,
+            AccessScope::UpstreamGroupModel { upstream_group_id, .. } => upstream_group_id,
+            _ => return Ok(None),
+        };
         let rows = self.0.all(
             &format!(
                 "WITH current_ids AS MATERIALIZED (
          SELECT id FROM access_records
-         WHERE json_extract(scope_json, '$.kind') = 'upstreamModel'
-           AND json_extract(scope_json, '$.upstreamId') = ?
+         WHERE json_extract(scope_json, '$.kind') = ?
+           AND coalesce(json_extract(scope_json, '$.upstreamId'), json_extract(scope_json, '$.upstreamGroupId')) = ?
          ORDER BY sort_order, id
        ), valid_order AS MATERIALIZED (
          SELECT json_group_array(id) = ? AS valid FROM current_ids
@@ -284,7 +312,8 @@ impl AccessRecords<'_> {
        RETURNING {ACCESS_RECORD_COLUMNS}"
             ),
             params![
-                upstream_id,
+                boundary.kind(),
+                owner,
                 serde_json::to_string(expected_ids)?,
                 serde_json::to_string(ids)?,
                 self.0.now_iso()
@@ -305,6 +334,14 @@ impl AccessRecords<'_> {
         self.0.run(
             "DELETE FROM access_records WHERE principal_type = ? AND principal_id = ?",
             params![principal.kind(), principal.id()],
+        )
+    }
+
+    /// Forgets the rules about a group of upstreams that is no more.
+    pub fn delete_by_upstream_group(&self, upstream_group_id: &str) -> anyhow::Result<i64> {
+        self.0.run(
+            "DELETE FROM access_records WHERE json_extract(scope_json, '$.upstreamGroupId') = ?",
+            [upstream_group_id],
         )
     }
 

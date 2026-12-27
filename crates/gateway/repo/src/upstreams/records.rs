@@ -647,7 +647,10 @@ impl Upstreams<'_> {
     }
 
     pub fn delete(&self, id: &str) -> anyhow::Result<bool> {
-        Ok(self.0.run("DELETE FROM upstreams WHERE id = ?", [id])? > 0)
+        self.0.atomic(|| {
+            self.0.upstream_groups().remove_member(id)?;
+            Ok(self.0.run("DELETE FROM upstreams WHERE id = ?", [id])? > 0)
+        })
     }
 
     pub fn delete_all(&self) -> anyhow::Result<()> {

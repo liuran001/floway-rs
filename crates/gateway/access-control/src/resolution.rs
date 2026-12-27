@@ -6,11 +6,18 @@
 //! assignments combine by maximum while every contributing group rule stays
 //! active. A rule scoped to one group never contributes `Permission.View` to
 //! the resolution of a user.
+//!
+//! This server also has rules about groups of upstreams. A rule about one
+//! upstream outranks those of its group, also those about models of the group,
+//! so that an upstream can be taken out of what its group is allowed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::types::*;
+
+/// The group of each upstream that is in one.
+pub type UpstreamGroups = HashMap<String, String>;
 
 /// What a resolution knows about its target.
 #[derive(Debug, Clone, Default)]
@@ -66,6 +73,10 @@ pub struct AccessResolver {
     upstream: HashMap<String, usize>,
     /// In the operator's order.
     models: HashMap<String, Vec<usize>>,
+    groups_of_upstreams: UpstreamGroups,
+    upstream_group: HashMap<String, usize>,
+    /// In the operator's order.
+    upstream_group_models: HashMap<String, Vec<usize>>,
     users: Option<usize>,
     user: HashMap<i64, usize>,
     groups: Option<usize>,
@@ -86,7 +97,9 @@ struct Selection {
 }
 
 impl AccessResolver {
-    pub fn new(records: Vec<AccessRecord>) -> Result<Self, InvalidAccessRecord> {
+    /// `groups_of_upstreams` is needed only where one of the rules is about a
+    /// group of upstreams.
+    pub fn new(records: Vec<AccessRecord>, groups_of_upstreams: UpstreamGroups) -> Result<Self, InvalidAccessRecord> {
         let mut resolver = Self {
             records: records.into_iter().map(Arc::new).collect(),
             buckets: Vec::new(),
@@ -94,6 +107,9 @@ impl AccessResolver {
             upstreams: None,
             upstream: HashMap::new(),
             models: HashMap::new(),
+            groups_of_upstreams,
+            upstream_group: HashMap::new(),
+            upstream_group_models: HashMap::new(),
             users: None,
             user: HashMap::new(),
             groups: None,
@@ -106,13 +122,14 @@ impl AccessResolver {
             records,
             buckets,
             models,
+            upstream_group_models,
             ..
         } = &mut resolver;
         let least = |bucket: usize, key: fn(&AccessRecord) -> i64| {
             let rows = buckets[bucket].rows.iter();
             rows.map(|&row| key(&records[row])).min()
         };
-        for buckets in models.values_mut() {
+        for buckets in models.values_mut().chain(upstream_group_models.values_mut()) {
             buckets.sort_by_key(|&bucket| {
                 (
                     least(bucket, |record| record.sort_order),
@@ -133,6 +150,15 @@ impl AccessResolver {
                 let mut buckets = self.models.get(upstream_id).into_iter().flatten().copied();
                 buckets.find(|&bucket| self.model(bucket) == model)
             }
+            AccessScope::UpstreamGroup { upstream_group_id } => self.upstream_group.get(upstream_group_id).copied(),
+            AccessScope::UpstreamGroupModel {
+                upstream_group_id,
+                model,
+            } => {
+                let buckets = self.upstream_group_models.get(upstream_group_id);
+                let mut buckets = buckets.into_iter().flatten().copied();
+                buckets.find(|&bucket| self.model(bucket) == model)
+            }
             AccessScope::Users => self.users,
             AccessScope::User { user_id } => self.user.get(user_id).copied(),
             AccessScope::Groups => self.groups,
@@ -143,11 +169,8 @@ impl AccessResolver {
             return Ok(());
         }
         let bucket = self.buckets.len();
-        let regex = match &record.scope {
-            AccessScope::UpstreamModel {
-                model: ModelPattern::Regex { value },
-                ..
-            } => Some(compile_model_regex(value)?),
+        let regex = match record.scope.model() {
+            Some(ModelPattern::Regex { value }) => Some(compile_model_regex(value)?),
             _ => None,
         };
         self.buckets.push(Bucket { regex, rows: vec![row] });
@@ -159,6 +182,13 @@ impl AccessResolver {
             }
             AccessScope::UpstreamModel { upstream_id, .. } => {
                 self.models.entry(upstream_id.clone()).or_default().push(bucket);
+            }
+            AccessScope::UpstreamGroup { upstream_group_id } => {
+                self.upstream_group.insert(upstream_group_id.clone(), bucket);
+            }
+            AccessScope::UpstreamGroupModel { upstream_group_id, .. } => {
+                let buckets = self.upstream_group_models.entry(upstream_group_id.clone());
+                buckets.or_default().push(bucket);
             }
             AccessScope::Users => self.users = Some(bucket),
             AccessScope::User { user_id } => {
@@ -173,10 +203,24 @@ impl AccessResolver {
     }
 
     fn model(&self, bucket: usize) -> &ModelPattern {
-        match &self.records[self.buckets[bucket].rows[0]].scope {
-            AccessScope::UpstreamModel { model, .. } => model,
-            scope => unreachable!("a model bucket holds {}", scope.kind()),
-        }
+        let scope = &self.records[self.buckets[bucket].rows[0]].scope;
+        scope.model().expect("a model bucket holds rules about models")
+    }
+
+    /// Those of `buckets` whose pattern speaks for `model`.
+    fn matching<'b>(
+        &'b self,
+        buckets: Option<&'b Vec<usize>>,
+        model: &'b ModelPattern,
+    ) -> impl Iterator<Item = usize> + 'b {
+        let buckets = buckets.into_iter().flatten().copied();
+        buckets.filter(move |&bucket| match model {
+            ModelPattern::Regex { .. } => self.model(bucket) == model,
+            ModelPattern::Exact { value } => match &self.buckets[bucket].regex {
+                Some(regex) => regex.find(value).is_some(),
+                None => self.model(bucket) == model,
+            },
+        })
     }
 
     /// The buckets that speak for a target, the strongest first. A concrete
@@ -190,19 +234,31 @@ impl AccessResolver {
             AccessScope::Groups => self.groups.into_iter().collect(),
             AccessScope::Upstream { upstream_id } => {
                 let upstream = self.upstream.get(upstream_id).copied();
-                upstream.into_iter().chain(self.upstreams).collect()
+                let group = self.groups_of_upstreams.get(upstream_id);
+                let group = group.and_then(|group| self.upstream_group.get(group).copied());
+                upstream.into_iter().chain(group).chain(self.upstreams).collect()
             }
             AccessScope::UpstreamModel { upstream_id, model } => {
-                let buckets = self.models.get(upstream_id).into_iter().flatten().copied();
-                let models = buckets.filter(|&bucket| match model {
-                    ModelPattern::Regex { .. } => self.model(bucket) == model,
-                    ModelPattern::Exact { value } => match &self.buckets[bucket].regex {
-                        Some(regex) => regex.find(value).is_some(),
-                        None => self.model(bucket) == model,
-                    },
-                });
-                let upstream = self.upstream.get(upstream_id).copied();
-                models.chain(upstream).chain(self.upstreams).collect()
+                let models = self.matching(self.models.get(upstream_id), model);
+                let models = models.chain(self.upstream.get(upstream_id).copied());
+                let Some(group) = self.groups_of_upstreams.get(upstream_id) else {
+                    return models.chain(self.upstreams).collect();
+                };
+                let of_group = self.matching(self.upstream_group_models.get(group), model);
+                let of_group = of_group.chain(self.upstream_group.get(group).copied());
+                models.chain(of_group).chain(self.upstreams).collect()
+            }
+            AccessScope::UpstreamGroup { upstream_group_id } => {
+                let group = self.upstream_group.get(upstream_group_id).copied();
+                group.into_iter().chain(self.upstreams).collect()
+            }
+            AccessScope::UpstreamGroupModel {
+                upstream_group_id,
+                model,
+            } => {
+                let models = self.matching(self.upstream_group_models.get(upstream_group_id), model);
+                let group = self.upstream_group.get(upstream_group_id).copied();
+                models.chain(group).chain(self.upstreams).collect()
             }
             AccessScope::Group { group_id } => {
                 let group = self.group.get(group_id).copied();
@@ -327,7 +383,7 @@ impl AccessResolver {
             global_allowed: may_use(&AccessScope::Upstreams),
             ..ModelUsePlan::default()
         };
-        for (upstream_id, buckets) in &self.models {
+        let mut note_models = |upstream_id: &String, buckets: &[usize]| {
             let rows = buckets.iter().flat_map(|&bucket| &self.buckets[bucket].rows);
             let uses: Vec<bool> = rows.filter_map(|&row| self.records[row].values.model_use).collect();
             if !uses.is_empty() {
@@ -336,8 +392,21 @@ impl AccessResolver {
             if uses.contains(&true) {
                 plan.upstreams_with_model_grants.insert(upstream_id.clone());
             }
+        };
+        for (upstream_id, buckets) in &self.models {
+            note_models(upstream_id, buckets);
         }
-        for upstream_id in self.upstream.keys() {
+        // What the rules of a group say holds for each of its upstreams.
+        let mut spoken_of: HashSet<&String> = self.upstream.keys().collect();
+        for (upstream_id, group) in &self.groups_of_upstreams {
+            if let Some(buckets) = self.upstream_group_models.get(group) {
+                note_models(upstream_id, buckets);
+            }
+            if self.upstream_group.contains_key(group) {
+                spoken_of.insert(upstream_id);
+            }
+        }
+        for upstream_id in spoken_of {
             let is_allowed = may_use(&AccessScope::Upstream {
                 upstream_id: upstream_id.clone(),
             });
@@ -360,11 +429,12 @@ impl AccessResolver {
 /// everyone sees their own statistics.
 pub fn resolve_effective_assignments(
     records: Vec<AccessRecord>,
+    groups_of_upstreams: UpstreamGroups,
     scope: &AccessScope,
     evaluation: &AccessEvaluation,
     is_admin: bool,
 ) -> Result<AccessResolution, InvalidAccessRecord> {
-    let mut resolution = AccessResolver::new(records)?.resolve(scope, evaluation);
+    let mut resolution = AccessResolver::new(records, groups_of_upstreams)?.resolve(scope, evaluation);
     if is_admin {
         resolution.values = administrator_access_values(scope);
         resolution.decisions = Vec::new();

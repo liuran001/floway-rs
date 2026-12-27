@@ -4,22 +4,14 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::bail;
 use floway_gateway_access_control::{
-    AccessEvaluation, AccessPermission, AccessPrincipal, AccessRecord, AccessRequirement, AccessResolver, AccessScope,
-    permissions_for_scope,
+    AccessEvaluation, AccessPermission, AccessRequirement, AccessResolver, AccessScope, permissions_for_scope,
 };
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::users::User;
 
-/// The rules of an account and of its groups.
-pub fn records_of(repo: Ctx<'_>, user_id: i64) -> anyhow::Result<Vec<AccessRecord>> {
-    let groups = repo.groups().list_ids_by_user_id(user_id)?;
-    let mut principals = vec![AccessPrincipal::User { id: user_id }];
-    principals.extend(groups.into_iter().map(|id| AccessPrincipal::Group { id }));
-    repo.access_records().list_by_principals(&principals)
-}
-
 pub fn load_subject_access_resolver(repo: Ctx<'_>, subject: &User) -> anyhow::Result<AccessResolver> {
-    Ok(AccessResolver::new(records_of(repo, subject.id)?)?)
+    let records = repo.access_records();
+    records.resolver(records.list_by_user(subject.id)?)
 }
 
 /// Whether `subject` may do each of `checks`.

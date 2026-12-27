@@ -272,6 +272,53 @@ pub fn update_group_body() -> Schema {
     )
 }
 
+const SHARED_SECTIONS: [&str; 5] = ["config", "models", "prefix", "options", "proxies"];
+
+fn shared_sections() -> Schema {
+    array(one_of(&SHARED_SECTIONS)).refine(all_different, "contains duplicates")
+}
+
+fn group_routing() -> Schema {
+    one_of(&["ordered", "random"])
+}
+
+fn upstream_group_members() -> Schema {
+    let member = object(vec![
+        ("upstreamId", string().min_length(1)),
+        ("ownSections", shared_sections().optional()),
+    ]);
+    array(member).refine(
+        |members| {
+            let mut seen = HashSet::new();
+            let mut members = members.as_array().into_iter().flatten();
+            members.all(|member| seen.insert(member["upstreamId"].as_str()))
+        },
+        "members contains duplicates",
+    )
+}
+
+pub fn create_upstream_group_body() -> Schema {
+    object(vec![
+        ("name", short_name()),
+        ("hue", group_hue()),
+        ("members", upstream_group_members().optional()),
+        ("sections", shared_sections().optional()),
+        ("routing", group_routing().optional()),
+        ("sourceUpstreamId", string().min_length(1).optional()),
+    ])
+}
+
+pub fn update_upstream_group_body() -> Schema {
+    object(vec![
+        ("name", short_name().optional()),
+        ("hue", group_hue().optional()),
+        ("members", upstream_group_members().optional()),
+        ("sections", shared_sections().optional()),
+        ("routing", group_routing().optional()),
+        ("sourceUpstreamId", string().min_length(1).optional()),
+    ])
+}
+
 pub fn access_record_body() -> Schema {
     access_record_input()
 }

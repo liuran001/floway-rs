@@ -25,6 +25,7 @@ use floway_gateway_repo::api_keys::ApiKey;
 use floway_gateway_repo::proxies::ProxyInput;
 use floway_gateway_repo::server_secret::parse_server_secret;
 use floway_gateway_repo::settings::{ClientSettingsRecord, RequestLogSettings, SiteSettings, WebSearchConfig};
+use floway_gateway_repo::upstream_groups::UpstreamGroupWithMembers;
 use floway_gateway_repo::upstreams::UpstreamMetricRecord;
 use floway_gateway_repo::users::{GroupWithMembers, SEED_ADMIN_USER_ID, User};
 use floway_gateway_web_search::config::parse_web_search_config;
@@ -70,6 +71,7 @@ pub struct ImportData {
     pub user_preferences: Vec<StoredUserPreferences>,
     pub groups: Vec<GroupWithMembers>,
     pub access_records: Vec<AccessRecordInput>,
+    pub upstream_groups: Vec<UpstreamGroupWithMembers>,
     pub api_keys: Vec<ApiKey>,
     pub upstreams: Vec<ImportedUpstream>,
     pub proxies: Vec<ProxyInput>,
@@ -901,6 +903,19 @@ pub fn parse_import_data(value: Option<Value>, vendors: &UpstreamControlPlanes) 
     }
     let group_ids: HashSet<i64> = groups.iter().map(|group| group.group.id).collect();
 
+    let mut names = HashSet::new();
+    let upstream_groups: Vec<UpstreamGroupWithMembers> = data.each_if_any("upstreamGroups", |record| {
+        let group: UpstreamGroupWithMembers = serde_json::from_value(record).map_err(told)?;
+        let name = group.group.name.to_ascii_lowercase();
+        once(&mut names, name, || format!("duplicate name {}", group.group.name))?;
+        Ok(group)
+    })?;
+    unique_ids(
+        "upstreamGroups",
+        "upstream group",
+        upstream_groups.iter().map(|group| &*group.group.id),
+    )?;
+
     let access_records: Vec<AccessRecordInput> =
         data.each("accessRecords", |record| read(&ACCESS_RECORD, Some(record)))?;
     for (index, record) in access_records.iter().enumerate() {
@@ -989,6 +1004,7 @@ pub fn parse_import_data(value: Option<Value>, vendors: &UpstreamControlPlanes) 
         user_preferences,
         groups,
         access_records,
+        upstream_groups,
         api_keys,
         upstreams,
         proxies,
