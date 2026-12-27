@@ -1,7 +1,7 @@
 //! Control-plane HTTP API. Mirrors `gateway/control-plane` in the Floway
 //! TypeScript tree; the routes are those of `gateway/control-plane/src/routes.ts`
-//! and, of this server only, those of registration, invitation codes, trials
-//! of models and their availability.
+//! and, of this server only, those of registration, invitation codes, accounts
+//! under others, groups of upstreams, trials of models and their availability.
 
 mod access_control;
 mod agent_setup;
@@ -9,9 +9,11 @@ mod api_keys;
 mod auth;
 mod client_settings;
 mod data_transfer;
+mod delegation;
 mod dump;
 mod groups;
 mod http;
+mod impact;
 mod invitation_codes;
 mod model_aliases;
 mod model_availability;
@@ -23,6 +25,7 @@ mod request_logs;
 pub mod schemas;
 mod shared;
 mod site_settings;
+mod team;
 mod upstream_groups;
 mod upstreams;
 mod usage;
@@ -88,6 +91,19 @@ fn account_routes() -> Router<ControlPlane> {
         )
         .route("/api/users/me/preferences", patch(users::update_own_preferences))
         .route("/api/users/me/client-settings", put(client_settings::put_own))
+        .route("/api/team", get(team::get))
+        .route("/api/team/members/{id}", patch(team::update_member))
+        .route("/api/team/groups", post(team::create_group))
+        .route(
+            "/api/team/groups/{id}",
+            patch(team::update_group).delete(team::delete_group),
+        )
+        .route("/api/team/invitation-codes", post(team::create_code))
+        .route(
+            "/api/team/invitation-codes/{id}",
+            patch(team::update_code).delete(team::delete_code),
+        )
+        .route("/api/team/invitation-codes/{id}/uses", get(team::list_uses))
         .route("/api/permissions", get(access_control::permissions))
         .route("/api/access-records", get(access_control::list))
         .route("/api/access-resolve", post(access_control::resolve))
@@ -123,6 +139,13 @@ fn admin_routes() -> Router<ControlPlane> {
         .route("/api/users", get(users::list).post(users::create))
         .route("/api/user-directory", get(users::directory))
         .route("/api/users/{id}", patch(users::update).delete(users::delete))
+        .route("/api/users/{id}/sponsor", put(delegation::put_sponsor))
+        .route("/api/users/{id}/move-members", post(delegation::move_members))
+        .route("/api/invitation-grants", get(delegation::list_grants))
+        .route(
+            "/api/invitation-grants/{kind}/{id}",
+            put(delegation::put_grant).delete(delegation::delete_grant),
+        )
         .route("/api/groups", get(groups::list).post(groups::create))
         .route("/api/groups/{id}", patch(groups::update).delete(groups::delete))
         .route(

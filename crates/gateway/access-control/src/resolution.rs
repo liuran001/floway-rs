@@ -57,6 +57,16 @@ pub struct ModelUsePlan {
     pub upstreams_with_model_grants: HashSet<String>,
 }
 
+impl ModelUsePlan {
+    /// Whether some rule can admit a model of the upstream.
+    pub fn admits(&self, upstream_id: &str) -> bool {
+        match self.global_allowed {
+            true => !self.denied_upstream_ids.contains(upstream_id),
+            false => self.candidate_upstream_ids.contains(upstream_id),
+        }
+    }
+}
+
 /// The rules of one scope.
 struct Bucket {
     regex: Option<regress::Regex>,
@@ -81,13 +91,6 @@ pub struct AccessResolver {
     user: HashMap<i64, usize>,
     groups: Option<usize>,
     group: HashMap<i64, usize>,
-}
-
-fn rank(value: AccessValue) -> u8 {
-    match value {
-        AccessValue::Flag(flag) => u8::from(flag),
-        AccessValue::Edit(level) => level.rank(),
-    }
 }
 
 struct Selection {
@@ -309,7 +312,7 @@ impl AccessResolver {
             let best = rows
                 .iter()
                 .copied()
-                .reduce(|best, row| if rank(row.1) > rank(best.1) { row } else { best });
+                .reduce(|best, row| if row.1.rank() > best.1.rank() { row } else { best });
             best.map(|(representative, value)| Selection {
                 winners: rows.iter().map(|(row, _)| *row).collect(),
                 representative,
@@ -434,11 +437,20 @@ pub fn resolve_effective_assignments(
     evaluation: &AccessEvaluation,
     is_admin: bool,
 ) -> Result<AccessResolution, InvalidAccessRecord> {
-    let mut resolution = AccessResolver::new(records, groups_of_upstreams)?.resolve(scope, evaluation);
+    let resolution = AccessResolver::new(records, groups_of_upstreams)?.resolve(scope, evaluation);
+    Ok(shown_assignments(resolution, scope, evaluation, is_admin))
+}
+
+pub fn shown_assignments(
+    mut resolution: AccessResolution,
+    scope: &AccessScope,
+    evaluation: &AccessEvaluation,
+    is_admin: bool,
+) -> AccessResolution {
     if is_admin {
         resolution.values = administrator_access_values(scope);
         resolution.decisions = Vec::new();
-        return Ok(resolution);
+        return resolution;
     }
     let is_own = matches!(scope, AccessScope::User { user_id } if evaluation.subject_user_id == Some(*user_id));
     if is_own {
@@ -448,5 +460,5 @@ pub fn resolve_effective_assignments(
             permissions.retain(|(permission, _)| *permission != AccessPermission::UserViewStats);
         }
     }
-    Ok(resolution)
+    resolution
 }

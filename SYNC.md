@@ -37,3 +37,4 @@ be ported before it moves on.
 | `593cc291b9f8f0fe713b07ade2948e668ae59e35` | 2026-12-26 | `gateway/repo/migrations/0131_registration_access.sql` | What a code is for, its note, and what the accounts made with it, or without one, start with. Only this server reads and writes it. |
 | `ee199943530eb0dca8edd47d3fd0445bef7cebe0` | 2026-12-26 | nothing (web) | A dialog gives the focus back as it closes, so the one it was opened from works on and the toast after it goes away. |
 | `4c626a49fc585fe11f348e17c67c784cf8b79a17` | 2026-12-28 | `gateway/repo/migrations/0132_upstream_groups.sql` | Groups of upstreams, what they share and how they take requests. Only this server reads and writes it. |
+| `d548ae3f8bf0216ae1841036238a7796afa77f35` | 2026-12-28 | `gateway/repo/migrations/0133_delegation.sql` | Who is under whom, who keeps which group and who may invite. Only this server reads and writes it. |

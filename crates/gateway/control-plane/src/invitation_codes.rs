@@ -7,6 +7,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use floway_gateway_access_control::{AccessPrincipal, AccessRecordInput};
 use floway_gateway_repo::Ctx;
+use floway_gateway_repo::delegation::{Hold, Sponsorship};
 use floway_gateway_repo::invitation_codes::{InvitationCode, InvitationUse, NewAccountAccess, RegistrationSettings};
 use floway_gateway_repo::users::{NewUser, User};
 use floway_json::date::{self, iso_string};
@@ -16,6 +17,7 @@ use serde_json::json;
 use crate::auth::DISABLED;
 use crate::auth::security::keep_challenge;
 use crate::auth::session::{complete_login_response, issue_session_response};
+use crate::delegation::{is_held_back, is_offered, resumed};
 use crate::http::{
     Answer, Body, Fault, Params, Service, atomically, bad_request, checked, created, done, not_found, ok, present,
     refused,
@@ -105,14 +107,14 @@ pub fn coded(status: StatusCode, code: &str, error: &str) -> Fault {
     Fault::Refused(status, json!({ "error": error, "code": code }))
 }
 
-fn draw_code(repo: Ctx<'_>) -> String {
+pub fn draw_code(repo: Ctx<'_>) -> String {
     let letters = repo.random_bytes::<12>();
     let letters = letters.map(|byte| char::from(CODE_LETTERS[usize::from(byte) % CODE_LETTERS.len()]));
     let groups: Vec<String> = letters.chunks(4).map(|group| group.iter().collect()).collect();
     groups.join("-")
 }
 
-fn expiry(created_at: &str, valid_for_seconds: Option<i64>) -> anyhow::Result<Option<String>> {
+pub fn expiry(created_at: &str, valid_for_seconds: Option<i64>) -> anyhow::Result<Option<String>> {
     let Some(seconds) = valid_for_seconds else {
         return Ok(None);
     };
@@ -195,6 +197,8 @@ pub async fn create(State(control_plane): Service, Body(body): Body<CreateCode>)
             created_at,
             use_count: 0,
             user_count: 0,
+            created_by: None,
+            group_id: None,
         };
         if repo.invitation_codes().find_by_code(&code.code)?.is_some() {
             return Err(coded(
@@ -213,6 +217,14 @@ pub async fn update(State(control_plane): Service, params: Params, Body(body): B
     let code = control_plane.call(move |repo| {
         let existing = repo.invitation_codes().get(&id)?;
         let mut code = existing.ok_or_else(|| not_found(NOT_FOUND))?;
+        let is_other = body.allows_registration == Some(false)
+            || body.allows_reactivation == Some(true)
+            || matches!(body.access, Some(Some(_)));
+        if code.created_by.is_some() && is_other {
+            return Err(bad_request(
+                "What a code of an account gives is what that account has. It cannot be changed.",
+            ));
+        }
         if let Some(max_uses) = body.max_uses {
             code.max_uses = max_uses;
         }
@@ -227,7 +239,9 @@ pub async fn update(State(control_plane): Service, params: Params, Body(body): B
         }
         if let Some(access) = body.access {
             check_access(repo, access.as_ref())?;
-            code.access = access;
+            if code.created_by.is_none() {
+                code.access = access;
+            }
         }
         if let Some(note) = body.note {
             code.note = note;
@@ -271,7 +285,25 @@ fn find_usable(repo: Ctx<'_>, typed: &str) -> Result<InvitationCode, Fault> {
             "This invitation code has been used up.",
         ));
     }
+    if !is_offered(repo, &code)? {
+        return Err(refuse(
+            "invitation_code_withdrawn",
+            "Whoever made this invitation code can invite nobody at the moment.",
+        ));
+    }
     Ok(code)
+}
+
+/// Whether there is any code that someone could register with.
+pub fn can_register(repo: Ctx<'_>) -> anyhow::Result<bool> {
+    let now = repo.now_iso();
+    for code in repo.invitation_codes().list()? {
+        let is_usable = code.allows_registration && !code.is_expired(&now) && !code.is_used_up();
+        if is_usable && is_offered(repo, &code)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a new account needs a code, if there may be new ones at all.
@@ -323,7 +355,24 @@ pub fn admit(repo: Ctx<'_>, typed: Option<&str>) -> Result<Admission, Fault> {
 impl Admission {
     /// Gives the new account what it starts with and counts the use of the code.
     pub fn settle(&self, repo: Ctx<'_>, user_id: i64, policy: &SignupPolicy) -> anyhow::Result<()> {
-        if let Some(access) = &self.access {
+        let sponsored = self
+            .code
+            .as_ref()
+            .and_then(|code| Some((code.created_by?, code.group_id)));
+        if let Some((sponsor_id, group_id)) = sponsored {
+            let groups = match group_id {
+                Some(group_id) => vec![group_id],
+                None => repo.groups().list_ids_by_user_id(sponsor_id)?,
+            };
+            repo.groups().replace_user_groups(user_id, &groups)?;
+            repo.delegation().save_sponsorship(&Sponsorship {
+                user_id,
+                sponsor_id,
+                hold: Hold::None,
+                limit: None,
+                created_at: repo.now_iso(),
+            })?;
+        } else if let Some(access) = &self.access {
             repo.groups().replace_user_groups(user_id, &access.group_ids)?;
             let first = repo.access_records().next_sort_order()?;
             for (rule, sort_order) in access.rules.iter().zip(first..) {
@@ -386,9 +435,12 @@ pub async fn register(State(control_plane): Service, Body(body): Body<Register>)
 }
 
 /// Whether a code could re-enable the account. Not that of an administrator: a
-/// code that goes around must not give anyone control of the server back.
+/// code that goes around must not give anyone control of the server back. Nor
+/// one that is under a disabled account.
 pub fn can_reactivate(repo: Ctx<'_>, user: &User) -> anyhow::Result<bool> {
-    Ok(!user.is_admin && repo.invitation_codes().can_reactivate(user.id, &repo.now_iso())?)
+    Ok(!user.is_admin
+        && !is_held_back(repo, user.id)?
+        && repo.invitation_codes().can_reactivate(user.id, &repo.now_iso())?)
 }
 
 /// What someone hears who has proved to be the owner of a disabled account: if
@@ -427,7 +479,7 @@ pub async fn reactivate(State(control_plane): Service, Body(body): Body<Reactiva
             let mut user = user.ok_or_else(sign_in_expired)?;
             // Someone else may have re-enabled it by now, which costs no use.
             if user.enabled == Some(false) {
-                if user.is_admin {
+                if user.is_admin || is_held_back(repo, user.id)? {
                     return Err(refused(StatusCode::FORBIDDEN, DISABLED));
                 }
                 let code = find_usable(repo, &body.invitation_code)?;
@@ -445,6 +497,7 @@ pub async fn reactivate(State(control_plane): Service, Body(body): Body<Reactiva
                 }
                 user.enabled = Some(true);
                 repo.users().save(&user, None)?;
+                resumed(repo, user.id)?;
                 repo.invitation_codes()
                     .record_use(&code.id, user.id, InvitationUse::Reactivation)?;
             }

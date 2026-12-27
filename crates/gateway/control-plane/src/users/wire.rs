@@ -4,12 +4,18 @@ use floway_gateway_contracts::preferences::UserPreferences;
 use floway_gateway_repo::users::User;
 use serde::Serialize;
 
+use crate::delegation::SponsorWire;
+
 /// The surfaces of the dashboard that an account may open.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCapabilities {
     pub can_view_permissions: bool,
     pub can_view_upstreams: bool,
+    /// Whether it may invite others or has accounts below it. Left out where it
+    /// is not so, as the TypeScript server does not know it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_manage_team: bool,
 }
 
 /// What an account learns about itself.
@@ -67,4 +73,7 @@ pub struct AdminWire {
     #[serde(flatten)]
     pub user: DirectoryWire,
     pub group_ids: Vec<i64>,
+    /// The account that it is under, if it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sponsor: Option<SponsorWire>,
 }

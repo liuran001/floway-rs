@@ -82,7 +82,7 @@ impl Site {
         answer
     }
 
-    async fn ask(&self, method: &str, path: &str, header: (&str, &str), body: Value) -> (u16, Value) {
+    pub(super) async fn ask(&self, method: &str, path: &str, header: (&str, &str), body: Value) -> (u16, Value) {
         let request = http::Request::builder()
             .method(method)
             .uri(path)
@@ -90,6 +90,10 @@ impl Site {
             .header(header.0, header.1)
             .body(Body::from(body.to_string()))
             .unwrap();
+        self.request(request).await
+    }
+
+    pub(super) async fn request(&self, request: http::Request<Body>) -> (u16, Value) {
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();

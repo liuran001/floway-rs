@@ -25,6 +25,7 @@ use crate::access_control::resolve_upstream_accesses;
 use crate::http::{
     Answer, Body, Fault, Params, Service, atomically, bad_request, checked, created, done, forbidden, not_found, ok,
 };
+use crate::impact::Impact;
 use crate::schemas;
 use crate::shared::ids::short_id;
 use crate::shared::save_upstreams::{Saved, replace_upstream};
@@ -289,11 +290,16 @@ pub async fn create(State(control_plane): Service, Body(body): Body<CreateGroup>
     created(&group)
 }
 
-pub async fn update(State(control_plane): Service, params: Params, Body(body): Body<UpdateGroup>) -> Answer {
+pub async fn update(
+    State(control_plane): Service,
+    params: Params,
+    impact: Impact,
+    Body(body): Body<UpdateGroup>,
+) -> Answer {
     let id = params.get("id").to_owned();
     let shared = control_plane.clone();
     let update = move |repo: Ctx<'_>| {
-        atomically(repo, || {
+        impact.watch(repo, || {
             let groups = repo.upstream_groups();
             let mut group = groups.get(&id)?.ok_or_else(|| not_found(NOT_FOUND))?;
             if let Some(name) = body.name {
@@ -328,12 +334,12 @@ pub async fn update(State(control_plane): Service, params: Params, Body(body): B
 }
 
 /// Puts one upstream into the group, out of the one it was in.
-pub async fn add_member(State(control_plane): Service, params: Params) -> Answer {
+pub async fn add_member(State(control_plane): Service, params: Params, impact: Impact) -> Answer {
     let id = params.get("id").to_owned();
     let upstream_id = params.get("upstreamId").to_owned();
     let shared = control_plane.clone();
     let add = move |repo: Ctx<'_>| {
-        atomically(repo, || {
+        impact.watch(repo, || {
             let groups = repo.upstream_groups();
             let mut group = groups.get(&id)?.ok_or_else(|| not_found(NOT_FOUND))?;
             let mut members = groups.list_members(&id)?;
@@ -355,9 +361,9 @@ pub async fn add_member(State(control_plane): Service, params: Params) -> Answer
     ok(&group)
 }
 
-pub async fn delete(State(control_plane): Service, params: Params) -> Answer {
+pub async fn delete(State(control_plane): Service, params: Params, impact: Impact) -> Answer {
     let id = params.get("id").to_owned();
-    let is_deleted = control_plane.call(move |repo| Ok(repo.upstream_groups().delete(&id)?));
+    let is_deleted = control_plane.call(move |repo| impact.watch(repo, || Ok(repo.upstream_groups().delete(&id)?)));
     if !is_deleted.await? {
         return Err(not_found(NOT_FOUND));
     }

@@ -8,8 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use floway_gateway_access_control::{
-    AccessEvaluation, AccessPermission, AccessRequirement, AccessResolver, AccessScope, ModelPattern, ModelUsePlan,
-    UpstreamEditLevel,
+    AccessPermission, AccessRequirement, AccessScope, Authority, ModelPattern, ModelUsePlan, UpstreamEditLevel,
 };
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::model_aliases::ModelAliasRecord;
@@ -48,25 +47,15 @@ pub fn listed_real_models(entries: &[AddressableIdEntry]) -> Vec<InternalModel> 
 }
 
 /// What a user may use, by the ids the models are addressed by.
-pub(crate) struct ModelUse {
-    resolver: AccessResolver,
-    evaluation: AccessEvaluation,
-}
+pub(crate) struct ModelUse(Authority);
 
 impl ModelUse {
     pub fn of(repo: Ctx<'_>, subject: &User) -> anyhow::Result<Self> {
-        let records = repo.access_records();
-        Ok(Self {
-            resolver: records.resolver(records.list_by_user(subject.id)?)?,
-            evaluation: AccessEvaluation {
-                target_groups: HashSet::new(),
-                subject_user_id: Some(subject.id),
-            },
-        })
+        Ok(Self(repo.delegation().authority(subject.id)?))
     }
 
     fn plan(&self) -> ModelUsePlan {
-        self.resolver.plan_model_use(&self.evaluation)
+        self.0.plan_model_use()
     }
 
     /// Whether the user may know which upstream it is.
@@ -78,7 +67,7 @@ impl ModelUse {
             AccessRequirement::Flag(AccessPermission::UpstreamView),
             AccessRequirement::Edit(UpstreamEditLevel::Models),
         ];
-        let satisfies = |requirement| self.resolver.satisfies(&scope, requirement, &self.evaluation);
+        let satisfies = |requirement| self.0.satisfies(&scope, requirement, HashSet::new());
         requirements.into_iter().any(satisfies)
     }
 
@@ -89,20 +78,14 @@ impl ModelUse {
                 value: model_id.to_owned(),
             },
         };
-        self.resolver.satisfies(
-            &scope,
-            AccessRequirement::Flag(AccessPermission::ModelUse),
-            &self.evaluation,
-        )
+        let requirement = AccessRequirement::Flag(AccessPermission::ModelUse);
+        self.0.satisfies(&scope, requirement, HashSet::new())
     }
 }
 
 /// `catalogFilterForModelUse`: leaves out the upstreams no rule can admit.
 fn filter_for(upstream_ids: Option<&[String]>, plan: &ModelUsePlan) -> UpstreamCatalogFilter {
-    let admitted = |id: &&String| match plan.global_allowed {
-        true => !plan.denied_upstream_ids.contains(*id),
-        false => plan.candidate_upstream_ids.contains(*id),
-    };
+    let admitted = |id: &&String| plan.admits(id);
     match (upstream_ids, plan.global_allowed) {
         (Some(ids), _) => UpstreamCatalogFilter {
             include: Some(ids.iter().filter(admitted).cloned().collect()),
@@ -182,7 +165,8 @@ fn assemble(catalog: UpstreamCatalog, rules: Option<(&ModelUse, &ModelUsePlan)>)
             model_prefix,
         } = upstream;
         let visible = rules.is_none_or(|(model_use, _)| model_use.sees(&id));
-        let rules = rules.filter(|(_, plan)| plan.upstreams_with_model_rules.contains(&id));
+        let rules = rules
+            .filter(|(model_use, plan)| model_use.0.narrows_models() || plan.upstreams_with_model_rules.contains(&id));
         let forms = match &model_prefix {
             None => &[AddressableForm::Unprefixed][..],
             Some(prefix) => &prefix.addressable,

@@ -10,15 +10,18 @@ use floway_gateway_access_control::AccessPrincipal;
 use floway_gateway_contracts::preferences::UserPreferences;
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::api_keys::ApiKey;
+use floway_gateway_repo::delegation::Hold;
 use floway_gateway_repo::server_secret::generate_server_secret;
 use floway_gateway_repo::users::{NewUser, SEED_ADMIN_USER_ID, User, read_user_directory};
 use floway_gateway_runtime::{AuthMethod, Caller};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::delegation::{is_enabled, is_held_back, resumed, sponsors, suspended};
 use crate::http::{
     Answer, Body, Fault, Params, Service, Statements, bad_request, checked, created, done, not_found, ok, refused,
 };
+use crate::impact::Impact;
 use crate::schemas;
 use crate::shared::ids::{generate_api_key_token, random_uuid};
 use crate::shared::passwords::{hash_password, verify_password};
@@ -75,6 +78,7 @@ fn admin_wire(repo: Ctx<'_>, user: User) -> anyhow::Result<AdminWire> {
     Ok(AdminWire {
         user: DirectoryWire::new(user, repo.user_preferences().get(id)?),
         group_ids: repo.groups().list_ids_by_user_id(id)?,
+        sponsor: sponsors(repo)?.remove(&id),
     })
 }
 
@@ -98,8 +102,10 @@ pub async fn list(State(control_plane): Service) -> Answer {
         let ids: Vec<i64> = users.iter().map(|user| user.id).collect();
         let mut groups: HashMap<i64, Vec<i64>> = repo.groups().list_ids_by_user_ids(&ids)?.into_iter().collect();
         let mut preferences = preferences_by_user(repo)?;
+        let mut sponsors = sponsors(repo)?;
         let wire = |user: User| AdminWire {
             group_ids: groups.remove(&user.id).unwrap_or_default(),
+            sponsor: sponsors.remove(&user.id),
             user: {
                 let preferences = preferences.remove(&user.id).unwrap_or_default();
                 DirectoryWire::new(user, preferences)
@@ -118,11 +124,21 @@ pub async fn directory(State(control_plane): Service) -> Answer {
             let preferences = preferences.remove(&user.id).unwrap_or_default();
             DirectoryWire::new(user, preferences)
         };
-        Ok(json!({
+        let mut told = json!({
             "users": directory.users.into_iter().map(wire).collect::<Vec<_>>(),
             "groups": directory.groups,
             "memberships": directory.memberships,
-        }))
+        });
+        // Of this server only, and left out where there is nothing to tell.
+        let sponsors = sponsors(repo)?;
+        if !sponsors.is_empty() {
+            told["sponsors"] = json!(sponsors.values().collect::<Vec<_>>());
+        }
+        let owners = repo.delegation().group_owners()?;
+        if !owners.is_empty() {
+            told["groupOwners"] = json!(owners);
+        }
+        Ok(told)
     });
     ok(&directory.await?)
 }
@@ -192,6 +208,8 @@ fn check_update(repo: Ctx<'_>, existing: &User, actor: i64, body: &UpdateUser) -
         "The primary administrator cannot be disabled."
     } else if id == actor && body.enabled == Some(false) {
         "You cannot disable your own account."
+    } else if body.enabled == Some(true) && !is_enabled(existing) && is_held_back(repo, id)? {
+        "The account above this one is disabled or deleted. Move this one away from it first."
     } else {
         let Some(username) = body.username.as_ref().filter(|name| **name != existing.username) else {
             return Ok(());
@@ -208,10 +226,10 @@ pub async fn update(
     State(control_plane): Service,
     caller: Caller,
     params: Params,
+    impact: Impact,
     Body(body): Body<UpdateUser>,
 ) -> Answer {
     let id = params.id("id").ok_or_else(|| bad_request("Invalid user ID"))?;
-    let dumps = control_plane.dumps.broker.clone();
     let user = control_plane.blocking(move |database: &Statements<'_>| {
         let existing = database.call(|repo| {
             let existing = repo.users().get_by_id(id)?;
@@ -219,7 +237,7 @@ pub async fn update(
             check_update(repo, &existing, caller.user.id, &body)?;
             Ok(existing)
         })?;
-        let was_enabled = existing.enabled != Some(false);
+        let was_enabled = is_enabled(&existing);
         let mut next = existing;
         if let Some(username) = body.username {
             next.username = username;
@@ -235,25 +253,34 @@ pub async fn update(
             next.enabled = Some(enabled);
         }
         database.call(|repo| {
-            repo.users().save(&next, body.group_ids.as_deref())?;
-            if was_enabled && body.enabled == Some(false) {
-                for key in repo.api_keys().list_by_user_id(id)? {
-                    dumps.close(&key.id);
+            impact.watch(repo, || {
+                repo.users().save(&next, body.group_ids.as_deref())?;
+                let mut stopped = Vec::new();
+                if body.enabled == Some(false) {
+                    if was_enabled {
+                        stopped = suspended(repo, id, Hold::None)?;
+                    }
+                } else if body.password.is_some() {
+                    match caller.session_id() {
+                        Some(session) => repo.sessions().delete_by_user_id_except(id, session)?,
+                        None => repo.sessions().delete_by_user_id(id)?,
+                    };
                 }
-                repo.sessions().delete_by_user_id(id)?;
-            } else if body.password.is_some() {
-                match caller.session_id() {
-                    Some(session) => repo.sessions().delete_by_user_id_except(id, session)?,
-                    None => repo.sessions().delete_by_user_id(id)?,
-                };
-            }
-            Ok(admin_wire(repo, next)?)
+                if body.enabled == Some(true) && !was_enabled {
+                    resumed(repo, id)?;
+                }
+                Ok((admin_wire(repo, next)?, stopped))
+            })
         })
     });
-    ok(&user.await?)
+    let (user, stopped) = user.await?;
+    for key in stopped {
+        control_plane.dumps.broker.close(&key);
+    }
+    ok(&user)
 }
 
-pub async fn delete(State(control_plane): Service, caller: Caller, params: Params) -> Answer {
+pub async fn delete(State(control_plane): Service, caller: Caller, params: Params, impact: Impact) -> Answer {
     let id = params.id("id").ok_or_else(|| bad_request("Invalid user ID"))?;
     if id == SEED_ADMIN_USER_ID {
         return Err(bad_request("The default administrator cannot be deleted."));
@@ -261,24 +288,26 @@ pub async fn delete(State(control_plane): Service, caller: Caller, params: Param
     if id == caller.user.id {
         return Err(bad_request("You cannot delete yourself."));
     }
-    let dumps = control_plane.dumps.broker.clone();
-    let is_deleted = control_plane.call(move |repo| {
-        for key in repo.api_keys().list_by_user_id(id)? {
-            dumps.close(&key.id);
-        }
-        repo.api_keys().soft_delete_by_user_id(id)?;
-        repo.sessions().delete_by_user_id(id)?;
-        repo.groups().delete_memberships_by_user_id(id)?;
-        repo.access_records()
-            .delete_by_principal(&AccessPrincipal::User { id })?;
-        repo.oauth_identities().delete_by_user_id(id)?;
-        repo.user_totp().delete(id)?;
-        repo.user_recovery_codes().delete_by_user_id(id)?;
-        repo.user_passkeys().delete_by_user_id(id)?;
-        Ok(repo.users().soft_delete(id)?)
+    let stopped = control_plane.call(move |repo| {
+        impact.watch(repo, || {
+            let stopped = suspended(repo, id, Hold::None)?;
+            repo.api_keys().soft_delete_by_user_id(id)?;
+            repo.groups().delete_memberships_by_user_id(id)?;
+            let principal = AccessPrincipal::User { id };
+            repo.access_records().delete_by_principal(&principal)?;
+            repo.delegation().delete_grant(&principal)?;
+            repo.oauth_identities().delete_by_user_id(id)?;
+            repo.user_totp().delete(id)?;
+            repo.user_recovery_codes().delete_by_user_id(id)?;
+            repo.user_passkeys().delete_by_user_id(id)?;
+            match repo.users().soft_delete(id)? {
+                true => Ok(stopped),
+                false => Err(not_found("User not found")),
+            }
+        })
     });
-    if !is_deleted.await? {
-        return Err(not_found("User not found"));
+    for key in stopped.await? {
+        control_plane.dumps.broker.close(&key);
     }
     done()
 }

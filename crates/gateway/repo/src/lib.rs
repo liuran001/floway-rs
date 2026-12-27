@@ -6,6 +6,7 @@ pub mod agent_setup;
 pub mod api_keys;
 pub mod ctx;
 pub mod database;
+pub mod delegation;
 pub mod expiration_sweeps;
 pub mod image_cache;
 pub mod invitation_codes;

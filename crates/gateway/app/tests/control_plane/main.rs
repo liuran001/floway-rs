@@ -2,6 +2,7 @@
 //! what the dashboard gets, what others are sent and which rows change with the
 //! TypeScript implementation.
 
+mod delegation;
 mod hidden_upstreams;
 mod invitation_codes;
 mod model_availability;

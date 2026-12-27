@@ -20,6 +20,7 @@ use crate::accounts::{
 };
 use crate::agent_setup::AgentSetups;
 use crate::api_keys::ApiKeys;
+use crate::delegation::Delegation;
 use crate::expiration_sweeps::ExpirationSweeps;
 use crate::image_cache::ImageCache;
 use crate::invitation_codes::InvitationCodes;
@@ -258,6 +259,10 @@ impl<'c> Ctx<'c> {
 
     pub fn upstreams(self) -> Upstreams<'c> {
         Upstreams(self)
+    }
+
+    pub fn delegation(self) -> Delegation<'c> {
+        Delegation(self)
     }
 
     pub fn upstream_groups(self) -> UpstreamGroupsRepo<'c> {

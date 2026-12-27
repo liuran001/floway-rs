@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, Uri};
 use floway_gateway_access_control::{
-    AccessEvaluation, AccessPermission, AccessRequirement, AccessScope, ModelPattern, UpstreamEditLevel,
+    AccessPermission, AccessRequirement, AccessScope, ModelPattern, UpstreamEditLevel,
 };
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::upstreams::UpstreamSortOrder;
@@ -25,9 +25,7 @@ use floway_upstream_shared::record::UpstreamRecord;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::access_control::{
-    UpstreamAccess, check_many, load_subject_access_resolver, resolve_upstream_accesses, resolve_upstream_edit_level,
-};
+use crate::access_control::{UpstreamAccess, check_many, resolve_upstream_accesses, resolve_upstream_edit_level};
 use crate::http::{
     Answer, Body, ControlPlane, Fault, Params, Query, Service, atomically, bad_request, checked, created, done,
     forbidden, json_body, not_found, ok, refused,
@@ -96,15 +94,12 @@ fn inspect_model_use(
     if upstreams.is_empty() {
         return Ok(Some(HashMap::new()));
     }
-    let resolver = load_subject_access_resolver(repo, subject)?;
-    let evaluation = AccessEvaluation {
-        target_groups: HashSet::new(),
-        subject_user_id: Some(subject.id),
-    };
+    let authority = repo.delegation().authority(subject.id)?;
     let may_use = |scope: &AccessScope| {
-        resolver.satisfies(scope, AccessRequirement::Flag(AccessPermission::ModelUse), &evaluation)
+        let requirement = AccessRequirement::Flag(AccessPermission::ModelUse);
+        authority.satisfies(scope, requirement, HashSet::new())
     };
-    let plan = resolver.plan_model_use(&evaluation);
+    let plan = authority.plan_model_use();
     let scope = caller.upstream_ids();
     let in_scope = |id: &str| scope.is_none_or(|ids| ids.iter().any(|allowed| allowed == id));
 
@@ -115,7 +110,11 @@ fn inspect_model_use(
             upstream_id: id.to_owned(),
         });
         let has_grants = plan.upstreams_with_model_grants.contains(id) && in_scope(id);
-        if enabled && plan.upstreams_with_model_rules.contains(id) && (allowed || has_grants) {
+        let is_narrowed = match authority.narrows_models() {
+            true => plan.admits(id) && in_scope(id),
+            false => plan.upstreams_with_model_rules.contains(id) && (allowed || has_grants),
+        };
+        if enabled && is_narrowed {
             narrowed.push(id.to_owned());
         }
         let model_use = ModelUse {
@@ -140,7 +139,7 @@ fn inspect_model_use(
     for id in narrowed {
         let count = models.get(&id).map_or(0, HashSet::len);
         if let Some(model_use) = uses.get_mut(&id) {
-            model_use.allowed |= count > 0;
+            model_use.allowed = count > 0 || (model_use.allowed && !authority.narrows_models());
             model_use.allowed_models = Some(count as i64);
         }
     }

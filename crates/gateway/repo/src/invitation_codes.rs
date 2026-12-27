@@ -48,6 +48,13 @@ pub struct InvitationCode {
     pub use_count: i64,
     /// How many accounts used it.
     pub user_count: i64,
+    /// The account that made it, for those who will be under it. `None`: an
+    /// administrator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<i64>,
+    /// The group of that account to join. `None`: those that it is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<i64>,
 }
 
 impl InvitationCode {
@@ -116,8 +123,9 @@ impl Default for RegistrationSettings {
 
 const SELECT: &str = "SELECT id, code, max_uses, expires_at, allows_registration, allows_reactivation, access_json, note, created_at,
        (SELECT COUNT(*) FROM invitation_code_uses WHERE invitation_code_id = invitation_codes.id) AS use_count,
-       (SELECT COUNT(DISTINCT user_id) FROM invitation_code_uses WHERE invitation_code_id = invitation_codes.id) AS user_count
-     FROM invitation_codes";
+       (SELECT COUNT(DISTINCT user_id) FROM invitation_code_uses WHERE invitation_code_id = invitation_codes.id) AS user_count,
+       invitation_code_owners.user_id AS created_by, invitation_code_owners.group_id
+     FROM invitation_codes LEFT JOIN invitation_code_owners ON invitation_code_id = invitation_codes.id";
 
 /// The code, and its access as it is stored.
 fn read_code(row: &Row<'_>) -> rusqlite::Result<(InvitationCode, Option<String>)> {
@@ -133,6 +141,8 @@ fn read_code(row: &Row<'_>) -> rusqlite::Result<(InvitationCode, Option<String>)
         user_count: row.get("user_count")?,
         access: None,
         note: row.get("note")?,
+        created_by: row.get("created_by")?,
+        group_id: row.get("group_id")?,
     };
     Ok((code, row.get("access_json")?))
 }
@@ -256,19 +266,19 @@ impl InvitationCodes<'_> {
                 code.created_at,
             ],
         )?;
+        if let Some(created_by) = code.created_by {
+            self.0.run(
+                "INSERT INTO invitation_code_owners (invitation_code_id, user_id, group_id) VALUES (?, ?, ?)
+                 ON CONFLICT (invitation_code_id) DO UPDATE SET group_id = excluded.group_id",
+                params![code.id, created_by, code.group_id],
+            )?;
+        }
         Ok(())
     }
 
     /// Forgets what it was used for, too.
     pub fn delete(&self, id: &str) -> anyhow::Result<bool> {
         Ok(self.0.run("DELETE FROM invitation_codes WHERE id = ?", [id])? > 0)
-    }
-
-    /// Whether there is any code that someone could register with.
-    pub fn can_register(&self, now: &str) -> anyhow::Result<bool> {
-        let codes = self.list()?;
-        let mut codes = codes.iter();
-        Ok(codes.any(|code| code.allows_registration && !code.is_expired(now) && !code.is_used_up()))
     }
 
     /// Whether there is any code that `user_id` could re-enable their account with.

@@ -1,18 +1,13 @@
-//! Port of `gateway/control-plane/src/access-control/check.ts`.
+//! Port of `gateway/control-plane/src/access-control/check.ts`. An account that
+//! is under another one may do no more than it, and sees the statistics of
+//! those below itself.
 
 use std::collections::{HashMap, HashSet};
 
 use anyhow::bail;
-use floway_gateway_access_control::{
-    AccessEvaluation, AccessPermission, AccessRequirement, AccessResolver, AccessScope, permissions_for_scope,
-};
+use floway_gateway_access_control::{AccessPermission, AccessRequirement, AccessScope, permissions_for_scope};
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::users::User;
-
-pub fn load_subject_access_resolver(repo: Ctx<'_>, subject: &User) -> anyhow::Result<AccessResolver> {
-    let records = repo.access_records();
-    records.resolver(records.list_by_user(subject.id)?)
-}
 
 /// Whether `subject` may do each of `checks`.
 pub fn check_many(
@@ -33,7 +28,14 @@ pub fn check_many(
     if checks.iter().all(is_free) {
         return Ok(vec![true; checks.len()]);
     }
-    let resolver = load_subject_access_resolver(repo, subject)?;
+    let authority = repo.delegation().authority(subject.id)?;
+    let asks_for_stats = |(_, requirement): &(AccessScope, AccessRequirement)| {
+        requirement.permission() == AccessPermission::UserViewStats
+    };
+    let below = match checks.iter().any(asks_for_stats) {
+        true => repo.delegation().below(subject.id)?,
+        false => Vec::new(),
+    };
     let users: HashSet<i64> = checks
         .iter()
         .filter_map(|(target, _)| match target {
@@ -49,11 +51,11 @@ pub fn check_many(
             AccessScope::User { user_id } => groups.get(user_id),
             _ => None,
         };
-        let evaluation = AccessEvaluation {
-            target_groups: target_groups.into_iter().flatten().copied().collect(),
-            subject_user_id: Some(subject.id),
-        };
-        is_free(check) || resolver.satisfies(target, *requirement, &evaluation)
+        let is_below = matches!(target, AccessScope::User { user_id } if below.contains(user_id));
+        let target_groups = target_groups.into_iter().flatten().copied().collect();
+        is_free(check)
+            || (is_below && asks_for_stats(check))
+            || authority.satisfies(target, *requirement, target_groups)
     };
     Ok(checks.iter().map(satisfies).collect())
 }

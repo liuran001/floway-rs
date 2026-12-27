@@ -17,6 +17,7 @@ use floway_gateway_contracts::usage_metrics::{UsageRecord, WebSearchUsageRecord}
 use floway_gateway_repo::Ctx;
 use floway_gateway_repo::accounts::{OAuthIdentity, StoredUserPreferences, UserPasskey, UserRecoveryCode, UserTotp};
 use floway_gateway_repo::api_keys::ApiKey;
+use floway_gateway_repo::delegation::{GroupOwner, InvitationGrant, Sponsorship};
 use floway_gateway_repo::settings::{ClientSettingsRecord, SiteSettings, WebSearchConfig};
 use floway_gateway_repo::upstream_groups::UpstreamGroupWithMembers;
 use floway_gateway_repo::upstreams::UpstreamMetricRecord;
@@ -78,6 +79,13 @@ struct ExportData {
     /// Left out where there are none, as the TypeScript server knows none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     upstream_groups: Vec<UpstreamGroupWithMembers>,
+    /// Who is under whom, likewise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sponsorships: Vec<Sponsorship>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    group_owners: Vec<GroupOwner>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    invitation_grants: Vec<InvitationGrant>,
     api_keys: Vec<ApiKey>,
     upstreams: Vec<Map<String, Value>>,
     proxies: Vec<Proxy>,
@@ -135,6 +143,9 @@ fn export_from(repo: Ctx<'_>, vendors: Vendors<'_>, with_performance: bool) -> R
             groups: groups.collect(),
             access_records: access_records.iter().map(|record| record.input()).collect(),
             upstream_groups: repo.upstream_groups().list_with_members()?,
+            sponsorships: repo.delegation().sponsorships()?,
+            group_owners: repo.delegation().group_owners()?,
+            invitation_grants: repo.delegation().grants()?,
             api_keys: repo.api_keys().list_including_deleted()?,
             upstreams: upstreams.collect::<anyhow::Result<_>>()?,
             proxies: proxies.collect(),
@@ -306,6 +317,7 @@ struct Imported {
 
 fn clear(repo: Ctx<'_>, with_performance: bool) -> anyhow::Result<()> {
     repo.sessions().delete_all()?;
+    repo.delegation().delete_all()?;
     repo.oauth_identities().delete_all()?;
     repo.oauth_states().delete_all()?;
     repo.user_totp().delete_all()?;
@@ -411,6 +423,22 @@ fn import_into(repo: Ctx<'_>, registry: &UpstreamRegistry, mode: Mode, data: Imp
         repo.user_preferences().save(stored.user_id, &stored.preferences)?;
     }
     repo.groups().restore(&data.groups)?;
+    if !data.sponsorships.is_empty() {
+        // What they were under before could close a circle with what they are
+        // under in the backup.
+        for user in &data.users {
+            repo.delegation().delete_sponsorship(user.id)?;
+        }
+    }
+    for sponsorship in &data.sponsorships {
+        repo.delegation().save_sponsorship(sponsorship)?;
+    }
+    for owner in &data.group_owners {
+        repo.delegation().save_group_owner(owner)?;
+    }
+    for grant in &data.invitation_grants {
+        repo.delegation().save_grant(grant)?;
+    }
     for UpstreamGroupWithMembers { group, members } in &data.upstream_groups {
         repo.upstream_groups().save(group)?;
         repo.upstream_groups().replace_members(&group.id, members)?;

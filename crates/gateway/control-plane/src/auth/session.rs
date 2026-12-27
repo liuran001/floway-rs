@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::access_control::permission_view::can_view_permissions;
 use crate::access_control::upstream_edit::can_view_upstreams;
 use crate::shared::ids::random_token;
+use crate::team::has_team;
 use crate::users::wire::{SessionCapabilities, SessionWire};
 
 pub const CHALLENGE_TTL_MS: i64 = 5 * 60_000;
@@ -18,6 +19,7 @@ pub fn session_wire(repo: Ctx<'_>, user: &User) -> anyhow::Result<SessionWire> {
     let capabilities = SessionCapabilities {
         can_view_permissions: can_view_permissions(repo, user)?,
         can_view_upstreams: can_view_upstreams(repo, user)?,
+        can_manage_team: has_team(repo, user)?,
     };
     let preferences = repo.user_preferences().get(user.id)?;
     Ok(SessionWire::new(user, preferences, capabilities))

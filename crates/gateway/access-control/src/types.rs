@@ -187,6 +187,15 @@ pub enum AccessValue {
     Edit(UpstreamEditLevel),
 }
 
+impl AccessValue {
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::Flag(flag) => u8::from(flag),
+            Self::Edit(level) => level.rank(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccessValues {
     #[serde(rename = "Model.Use", default, skip_serializing_if = "Option::is_none")]

@@ -272,6 +272,70 @@ pub fn update_group_body() -> Schema {
     )
 }
 
+/// Which models someone may use, by their ids in requests.
+fn model_limit() -> Schema {
+    let models = array(string().min_length(1).max_length(256)).max_length(5000);
+    object(vec![("mode", one_of(&["only", "except"])), ("models", models)]).nullable()
+}
+
+pub fn move_user_body() -> Schema {
+    object(vec![("sponsorId", positive_integer().nullable())])
+}
+
+pub fn invitation_grant_body() -> Schema {
+    let limit = |least: f64| number().int().at_least(least).at_most(1_000_000.0).nullable();
+    object(vec![
+        ("allowed", boolean()),
+        ("maxCodes", limit(0.0)),
+        ("maxUses", limit(1.0)),
+        ("maxMembers", limit(0.0)),
+        ("passesOn", boolean().optional()),
+    ])
+}
+
+pub fn update_team_member_body() -> Schema {
+    let group_ids = array(positive_integer()).refine(all_different, "groupIds contains duplicates");
+    object(vec![
+        ("groupIds", group_ids.optional()),
+        ("enabled", boolean().optional()),
+        ("limit", model_limit().optional()),
+    ])
+}
+
+pub fn create_team_group_body() -> Schema {
+    object(vec![
+        ("name", short_name()),
+        ("hue", group_hue()),
+        ("limit", model_limit().optional()),
+    ])
+}
+
+pub fn update_team_group_body() -> Schema {
+    object(vec![
+        ("name", short_name().optional()),
+        ("hue", group_hue().optional()),
+        ("limit", model_limit().optional()),
+    ])
+}
+
+pub fn create_team_code_body() -> Schema {
+    object(vec![
+        ("maxUses", invitation_code_max_uses()),
+        ("validForSeconds", invitation_code_validity()),
+        ("groupId", positive_integer().nullable().optional()),
+        ("note", invitation_code_note().optional()),
+    ])
+}
+
+pub fn update_team_code_body() -> Schema {
+    object(vec![
+        ("maxUses", invitation_code_max_uses().optional()),
+        ("validForSeconds", invitation_code_validity().optional()),
+        ("groupId", positive_integer().nullable().optional()),
+        ("note", invitation_code_note().optional()),
+    ])
+}
+
 const SHARED_SECTIONS: [&str; 5] = ["config", "models", "prefix", "options", "proxies"];
 
 fn shared_sections() -> Schema {

@@ -10,10 +10,11 @@ use std::collections::{HashMap, HashSet};
 use axum::extract::State;
 use axum::http::StatusCode;
 use floway_gateway_access_control::{
-    AccessEvaluation, AccessPrincipal, AccessRecord, AccessRecordConflictError, AccessRecordInput, AccessResolution,
-    AccessScope, PermissionDecision, resolve_effective_assignments,
+    AccessEvaluation, AccessPermission, AccessPrincipal, AccessRecord, AccessRecordConflictError, AccessRecordInput,
+    AccessResolution, AccessScope, Cap, PermissionDecision, shown_assignments,
 };
 use floway_gateway_repo::Ctx;
+use floway_gateway_repo::delegation::DEFAULT_RULE_ID;
 use floway_gateway_repo::upstream_groups::UpstreamGroupWithMembers;
 use floway_gateway_repo::upstreams::StoredUpstreamMeta;
 use floway_gateway_repo::users::{GroupWithMembers, User};
@@ -22,10 +23,11 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::http::{Answer, Body, Fault, Params, Service, bad_request, checked, created, done, not_found, ok, refused};
+use crate::impact::Impact;
 use crate::schemas;
 use crate::users::preferences_by_user;
 use crate::users::wire::{AdminWire, DirectoryWire};
-pub use check::{check_many, load_subject_access_resolver};
+pub use check::check_many;
 use permission_view::{PermissionViewContext, can_view_principal, load_permission_view_context, members_by_group};
 pub use upstream_edit::{
     UpstreamAccess, check_full_upstream_action, resolve_upstream_accesses, resolve_upstream_edit_level,
@@ -67,7 +69,7 @@ checked! {
     ReorderBody: schemas::reorder_access_records_body(),
 }
 
-fn check_principal(repo: Ctx<'_>, principal: &AccessPrincipal) -> Result<(), Fault> {
+pub fn check_principal(repo: Ctx<'_>, principal: &AccessPrincipal) -> Result<(), Fault> {
     let exists = match principal {
         AccessPrincipal::User { id } => repo.users().get_by_id(*id)?.is_some(),
         AccessPrincipal::Group { id } => repo.groups().get_by_id(*id)?.is_some(),
@@ -159,6 +161,7 @@ fn project_permission_directory(repo: Ctx<'_>, snapshot: &PermissionSnapshot, ad
         .filter(|user| rendered_users.contains(&user.id))
         .map(|user| AdminWire {
             user: DirectoryWire::new(user.clone(), preferences.remove(&user.id).unwrap_or_default()),
+            sponsor: None,
             group_ids: groups_by_user.remove(&user.id).unwrap_or_default(),
         });
     // In the order of the directory, which `group_ids` need not be in.
@@ -269,11 +272,17 @@ fn conflict(error: anyhow::Error) -> Fault {
     }
 }
 
-pub async fn create(State(control_plane): Service, Body(RecordBody(input)): Body<RecordBody>) -> Answer {
+pub async fn create(
+    State(control_plane): Service,
+    impact: Impact,
+    Body(RecordBody(input)): Body<RecordBody>,
+) -> Answer {
     let record = control_plane.call(move |repo| {
-        check_principal(repo, &input.principal)?;
-        check_scope(repo, &input.scope)?;
-        repo.access_records().save(&input).map_err(conflict)
+        impact.watch(repo, || {
+            check_principal(repo, &input.principal)?;
+            check_scope(repo, &input.scope)?;
+            repo.access_records().save(&input).map_err(conflict)
+        })
     });
     created(&record.await?)
 }
@@ -281,21 +290,24 @@ pub async fn create(State(control_plane): Service, Body(RecordBody(input)): Body
 pub async fn update(
     State(control_plane): Service,
     params: Params,
+    impact: Impact,
     Body(RecordBody(input)): Body<RecordBody>,
 ) -> Answer {
     let id = params.id("id").ok_or_else(|| bad_request(INVALID_ID))?;
     let record = control_plane.call(move |repo| {
-        check_principal(repo, &input.principal)?;
-        check_scope(repo, &input.scope)?;
-        let record = repo.access_records().replace(id, &input).map_err(conflict)?;
-        record.ok_or_else(|| not_found(NOT_FOUND))
+        impact.watch(repo, || {
+            check_principal(repo, &input.principal)?;
+            check_scope(repo, &input.scope)?;
+            let record = repo.access_records().replace(id, &input).map_err(conflict)?;
+            record.ok_or_else(|| not_found(NOT_FOUND))
+        })
     });
     ok(&record.await?)
 }
 
-pub async fn delete(State(control_plane): Service, params: Params) -> Answer {
+pub async fn delete(State(control_plane): Service, params: Params, impact: Impact) -> Answer {
     let id = params.id("id").ok_or_else(|| bad_request(INVALID_ID))?;
-    let deleted = control_plane.call(move |repo| Ok(repo.access_records().delete(id)?));
+    let deleted = control_plane.call(move |repo| impact.watch(repo, || Ok(repo.access_records().delete(id)?)));
     if deleted.await? {
         done()
     } else {
@@ -303,23 +315,40 @@ pub async fn delete(State(control_plane): Service, params: Params) -> Answer {
     }
 }
 
-fn resolution_wire(resolution: &AccessResolution) -> Value {
+fn resolution_wire(resolution: &AccessResolution, caps: &[(AccessPermission, Cap)]) -> Value {
     let decision = |decision: &PermissionDecision| match decision {
         PermissionDecision::Effective => json!({ "kind": "effective" }),
         PermissionDecision::Overridden { by } => json!({ "kind": "overridden", "by": **by }),
     };
-    let decisions = resolution.decisions.iter().map(|decisions| {
-        let permissions = decisions.permissions.iter();
-        let permissions: Map<_, _> = permissions
-            .map(|(permission, value)| (permission.name().to_owned(), decision(value)))
-            .collect();
-        json!({ "recordId": decisions.record_id, "permissions": permissions })
-    });
-    json!({
+    let stored = resolution.decisions.iter();
+    let decisions = stored
+        .filter(|decisions| decisions.record_id != DEFAULT_RULE_ID)
+        .map(|decisions| {
+            let permissions = decisions.permissions.iter();
+            let permissions: Map<_, _> = permissions
+                .map(|(permission, value)| (permission.name().to_owned(), decision(value)))
+                .collect();
+            json!({ "recordId": decisions.record_id, "permissions": permissions })
+        });
+    let records = resolution.records.iter().map(|record| &**record);
+    let records = records.filter(|record| record.id != DEFAULT_RULE_ID);
+    let mut wire = json!({
         "values": resolution.values,
-        "records": resolution.records.iter().map(|record| &**record).collect::<Vec<_>>(),
+        "records": records.collect::<Vec<_>>(),
         "decisions": decisions.collect::<Vec<_>>(),
-    })
+    });
+    if !caps.is_empty() {
+        let cap = |cap: &Cap| match cap {
+            Cap::Limit => json!({ "kind": "limit" }),
+            Cap::Sponsor(user_id) => json!({ "kind": "sponsor", "userId": user_id }),
+        };
+        let caps = caps.iter();
+        let caps: Map<_, _> = caps
+            .map(|(permission, by)| (permission.name().to_owned(), cap(by)))
+            .collect();
+        wire["caps"] = caps.into();
+    }
+    wire
 }
 
 /// What an account or a group may do with something, and by which rules.
@@ -345,10 +374,6 @@ pub async fn resolve(State(control_plane): Service, caller: Caller, Body(body): 
                 (false, Vec::new(), None)
             }
         };
-        let mut principals = vec![principal];
-        principals.extend(group_ids.iter().map(|id| AccessPrincipal::Group { id: *id }));
-        let mut records = repo.access_records().list_by_principals(&principals)?;
-        records.retain(|record| Some(record.id) != exclude_record_id);
         let is_own = matches!(scope, AccessScope::User { user_id } if Some(user_id) == subject_user_id);
         let evaluation = AccessEvaluation {
             target_groups: if is_own {
@@ -358,9 +383,13 @@ pub async fn resolve(State(control_plane): Service, caller: Caller, Body(body): 
             },
             subject_user_id,
         };
-        let groups = repo.access_records().upstream_groups_for(&records)?;
-        let resolution = resolve_effective_assignments(records, groups, &scope, &evaluation, is_admin)?;
-        Ok(resolution_wire(&resolution))
+        let authority = match principal {
+            AccessPrincipal::User { id } => repo.delegation().authority_without(id, exclude_record_id)?,
+            AccessPrincipal::Group { id } => repo.delegation().authority_of_group(id, exclude_record_id)?,
+        };
+        let (resolution, caps) = authority.resolve(&scope, &evaluation);
+        let resolution = shown_assignments(resolution, &scope, &evaluation, is_admin);
+        Ok(resolution_wire(&resolution, if is_admin { &[] } else { &caps }))
     });
     ok(&resolution.await?)
 }

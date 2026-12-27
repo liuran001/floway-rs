@@ -28,7 +28,7 @@ use crate::http::{
     refused,
 };
 use crate::invitation_codes::{
-    Admission, CODE_REQUIRED, CODE_REQUIRED_TEXT, account_disabled, admit, needs_code, sign_in_expired,
+    Admission, CODE_REQUIRED, CODE_REQUIRED_TEXT, account_disabled, admit, can_register, needs_code, sign_in_expired,
 };
 use crate::schemas;
 use providers::{OAUTH_STATE_TTL_MS, OAuthProfile, OAuthProvider, site_origin, with_params};
@@ -311,7 +311,7 @@ pub async fn callback(
                 policy.check()?;
                 let is_needed = needs_code(repo)?;
                 // Nobody is asked for a code that nobody can have.
-                if is_needed || repo.invitation_codes().can_register(&repo.now_iso())? {
+                if is_needed || can_register(repo)? {
                     return Err(ask_for_code(repo, id, &profile, is_needed)?);
                 }
                 create_user(repo, id, &profile, &admit(repo, None)?, &policy)?

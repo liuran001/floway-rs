@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::sync::LazyLock;
 
-use floway_gateway_access_control::AccessRecordInput;
 use floway_gateway_access_control::schemas::access_record_input;
+use floway_gateway_access_control::{AccessPrincipal, AccessRecordInput};
 use floway_gateway_contracts::client_settings::{
     CLIENT_SETTINGS_OVERRIDE_SCOPES, ClientSettingsOverrideScope, parse_client_settings_overrides,
 };
@@ -22,6 +22,7 @@ use floway_gateway_repo::accounts::{
     OAuthIdentityInput, StoredUserPreferences, UserPasskeyInput, UserRecoveryCodeInput, UserTotp,
 };
 use floway_gateway_repo::api_keys::ApiKey;
+use floway_gateway_repo::delegation::{GroupOwner, InvitationGrant, Sponsorship};
 use floway_gateway_repo::proxies::ProxyInput;
 use floway_gateway_repo::server_secret::parse_server_secret;
 use floway_gateway_repo::settings::{ClientSettingsRecord, RequestLogSettings, SiteSettings, WebSearchConfig};
@@ -72,6 +73,9 @@ pub struct ImportData {
     pub groups: Vec<GroupWithMembers>,
     pub access_records: Vec<AccessRecordInput>,
     pub upstream_groups: Vec<UpstreamGroupWithMembers>,
+    pub sponsorships: Vec<Sponsorship>,
+    pub group_owners: Vec<GroupOwner>,
+    pub invitation_grants: Vec<InvitationGrant>,
     pub api_keys: Vec<ApiKey>,
     pub upstreams: Vec<ImportedUpstream>,
     pub proxies: Vec<ProxyInput>,
@@ -903,6 +907,42 @@ pub fn parse_import_data(value: Option<Value>, vendors: &UpstreamControlPlanes) 
     }
     let group_ids: HashSet<i64> = groups.iter().map(|group| group.group.id).collect();
 
+    let known_group = |id: i64| match group_ids.contains(&id) {
+        true => Ok(id),
+        false => Err(format!("group {id} does not match any group in the payload")),
+    };
+    let mut sponsors = HashMap::new();
+    let sponsorships: Vec<Sponsorship> = data.each_if_any("sponsorships", |record| {
+        let sponsorship: Sponsorship = serde_json::from_value(record).map_err(told)?;
+        let (user, sponsor) = (sponsorship.user_id, sponsorship.sponsor_id);
+        known_user(&user_ids, user)?;
+        known_user(&user_ids, sponsor)?;
+        match sponsors.insert(user, sponsor) {
+            None => Ok(sponsorship),
+            Some(_) => Err(format!("duplicate sponsorship of user {user}")),
+        }
+    })?;
+    for &user in sponsors.keys() {
+        let line = std::iter::successors(sponsors.get(&user), |id| sponsors.get(*id));
+        if line.take(sponsors.len()).any(|id| *id == user) {
+            return Err(format!("invalid sponsorships: user {user} is under itself"));
+        }
+    }
+    let group_owners = data.each_if_any("groupOwners", |record| {
+        let owner: GroupOwner = serde_json::from_value(record).map_err(told)?;
+        known_group(owner.group_id)?;
+        known_user(&user_ids, owner.owner_id)?;
+        Ok(owner)
+    })?;
+    let invitation_grants = data.each_if_any("invitationGrants", |record| {
+        let grant: InvitationGrant = serde_json::from_value(record).map_err(told)?;
+        match grant.principal {
+            AccessPrincipal::User { id } => known_user(&user_ids, id)?,
+            AccessPrincipal::Group { id } => known_group(id)?,
+        };
+        Ok(grant)
+    })?;
+
     let mut names = HashSet::new();
     let upstream_groups: Vec<UpstreamGroupWithMembers> = data.each_if_any("upstreamGroups", |record| {
         let group: UpstreamGroupWithMembers = serde_json::from_value(record).map_err(told)?;
@@ -1005,6 +1045,9 @@ pub fn parse_import_data(value: Option<Value>, vendors: &UpstreamControlPlanes) 
         groups,
         access_records,
         upstream_groups,
+        sponsorships,
+        group_owners,
+        invitation_grants,
         api_keys,
         upstreams,
         proxies,
