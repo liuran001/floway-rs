@@ -439,50 +439,6 @@ index 0000000..acd4736
 +    expect(entriesOf(models)[0]!.sources).toHaveLength(3);
 +  });
 +});
-diff --git a/web/app/__tests__/components/sidebar/nav_test.tsx b/web/app/__tests__/components/sidebar/nav_test.tsx
-index 71cc620..c41fd2c 100644
---- a/web/app/__tests__/components/sidebar/nav_test.tsx
-+++ b/web/app/__tests__/components/sidebar/nav_test.tsx
-@@ -1,4 +1,5 @@
- import { fireEvent, screen, waitFor } from '@testing-library/react';
-+import { useState } from 'react';
- import { createMemoryRouter, RouterProvider } from 'react-router';
- import { expect, test, vi } from 'vitest';
- 
-@@ -65,6 +66,33 @@ test('supports desktop collapse toggle with icon-only mode and hover tooltips',
-   });
- });
- 
-+test('keeps the same links through a collapse, so that their labels fade instead of being drawn anew', () => {
-+  const CollapsibleSidebar = () => {
-+    const [collapsed, setCollapsed] = useState(false);
-+    return (
-+      <Sidebar
-+        collapsed={collapsed}
-+        onToggleCollapse={() => setCollapsed(value => !value)}
-+        user={{
-+          id: 2,
-+          username: 'operator',
-+          isAdmin: false,
-+          canViewPermissions: false,
-+          canViewUpstreams: true,
-+          preferences: { ...defaultUserPreferences },
-+        }}
-+      />
-+    );
-+  };
-+  renderInApp(<RouterProvider router={createMemoryRouter([{ path: '/', Component: CollapsibleSidebar }])} />);
-+
-+  const link = screen.getByRole('link', { name: 'Upstreams' });
-+  fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
-+  expect(screen.getByRole('link', { name: 'Upstreams' })).toBe(link);
-+  fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
-+  expect(screen.getByRole('link', { name: 'Upstreams' })).toBe(link);
-+});
-+
- test('brand title links back to overview and closes mobile drawer when clicked', () => {
-   const onNavigate = vi.fn();
-   const router = createMemoryRouter([
 diff --git a/web/app/__tests__/components/upstream-groups/dialog_test.tsx b/web/app/__tests__/components/upstream-groups/dialog_test.tsx
 new file mode 100644
 index 0000000..56a7de4
@@ -2206,7 +2162,7 @@ index 732e21a..dd524a7 100644
        <ResourceListPanel>
          {results.records.length === 0 ? <EmptyState
 diff --git a/web/app/src/components/api-keys/detail-page.tsx b/web/app/src/components/api-keys/detail-page.tsx
-index 3afad3c..fb0f384 100644
+index 009e51a..f775460 100644
 --- a/web/app/src/components/api-keys/detail-page.tsx
 +++ b/web/app/src/components/api-keys/detail-page.tsx
 @@ -23,6 +23,7 @@ import {
@@ -2217,7 +2173,7 @@ index 3afad3c..fb0f384 100644
  import { AgentSetupCard } from './agent-setup-card';
  import { reloadApiKeys, useApiKeysDataStore } from './data-store';
  import { KeyIcon } from './key-icons';
-@@ -150,10 +151,10 @@ export function ApiKeyDetailPage({
+@@ -151,10 +152,10 @@ export function ApiKeyDetailPage({
      status: 'ready',
      modelIds: reachableModels(
        models,
@@ -2230,7 +2186,7 @@ index 3afad3c..fb0f384 100644
    const comparableClientSettings = hasInvalidClientSettingsDraft(clientSettings)
      ? clientSettings
      : toClientSettingsOverrides(clientSettings);
-@@ -205,7 +206,7 @@ export function ApiKeyDetailPage({
+@@ -206,7 +207,7 @@ export function ApiKeyDetailPage({
      && values.dumpRetention === savedKey.dump_retention_seconds;
  
    const agentSetupModels = useMemo(
@@ -2239,7 +2195,7 @@ index 3afad3c..fb0f384 100644
      [models, savedKey],
    );
  
-@@ -390,7 +391,8 @@ export function ApiKeyDetailPage({
+@@ -392,7 +393,8 @@ export function ApiKeyDetailPage({
          icon={<TextEditStyle24Regular />}
        />
  
@@ -2249,7 +2205,7 @@ index 3afad3c..fb0f384 100644
          available={upstreams}
          disabled={saving}
          ids={values.upstreamIds}
-@@ -399,7 +401,7 @@ export function ApiKeyDetailPage({
+@@ -401,7 +403,7 @@ export function ApiKeyDetailPage({
            setValue('upstreamOverride', next.override);
            setValue('upstreamIds', next.ids);
          }}
@@ -4646,124 +4602,6 @@ index 0000000..728e44a
 +    </>
 +  );
 +}
-diff --git a/web/app/src/components/sidebar/nav.tsx b/web/app/src/components/sidebar/nav.tsx
-index cdaf341..c3411c2 100644
---- a/web/app/src/components/sidebar/nav.tsx
-+++ b/web/app/src/components/sidebar/nav.tsx
-@@ -5,8 +5,8 @@ import {
-   PanelLeftExpandRegular,
-   ShareIos20Color,
- } from '@fluentui/react-icons';
--import { useId, useRef } from 'react';
--import type { MouseEventHandler } from 'react';
-+import { useId, useRef, useState } from 'react';
-+import type { MouseEventHandler, ReactElement } from 'react';
- import { useLinkClickHandler, useLocation, useNavigation } from 'react-router';
- 
- import type { AuthUser } from '../../api/auth';
-@@ -53,22 +53,19 @@ const useStyles = makeStyles({
-     paddingTop: '8px',
-     whiteSpace: 'nowrap',
-   },
--  // Compact pane keeps the 20px glyph at left: 12px inside the 44px rail slot
--  // (12 + 20 + 12 = 44), so icons stay anchored with zero horizontal jump
--  // while the sidebar width transitions.
--  itemCollapsed: {
--    gap: 0,
--    paddingLeft: '12px',
--    paddingRight: '12px',
--  },
-+  // The label keeps the width it has in the open pane and is cut off by its
-+  // item, so it only fades: a width that followed the pane would lay it out in
-+  // every frame and end it in an ellipsis on the way. The glyph stays 12px
-+  // inside the 44px rail slot (12 + 20 + 12 = 44) without moving.
-   itemLabel: {
-     display: 'inline-block',
--    maxWidth: '200px',
-+    flexShrink: 0,
-+    maxWidth: 'calc(var(--floway-sidebar-width, 320px) - 78px)',
-     opacity: 1,
-     overflow: 'hidden',
-     textOverflow: 'ellipsis',
-     transitionDuration: 'var(--winui-expand-animation-duration)',
--    transitionProperty: 'opacity, max-width',
-+    transitionProperty: 'opacity',
-     transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
-     whiteSpace: 'nowrap',
-     '@media (prefers-reduced-motion: reduce)': {
-@@ -76,7 +73,6 @@ const useStyles = makeStyles({
-     },
-   },
-   itemLabelCollapsed: {
--    maxWidth: 0,
-     opacity: 0,
-     transitionDuration: 'var(--winui-collapse-animation-duration)',
-   },
-@@ -193,7 +189,7 @@ function SidebarLink({ collapsed = false, icon, label, onNavigate, pending, to }
-   const item = (
-     <NavItem
-       as="a"
--      className={mergeClasses(styles.item, collapsed && styles.itemCollapsed)}
-+      className={styles.item}
-       data-nav-pending={pending || undefined}
-       data-nav-value={to}
-       href={to}
-@@ -209,9 +205,23 @@ function SidebarLink({ collapsed = false, icon, label, onNavigate, pending, to }
-       </span>
-     </NavItem>
-   );
--  return collapsed
--    ? <Tooltip content={label} positioning="after" relationship="label">{item}</Tooltip>
--    : item;
-+  return <RailTooltip collapsed={collapsed} label={label}>{item}</RailTooltip>;
-+}
-+
-+// The tooltip wraps the item in both states and only shows in one. Put around
-+// it on collapsing, it would mount every item of the pane anew, and a new
-+// element has no label to fade out.
-+function RailTooltip({ children, collapsed, label }: { children: ReactElement; collapsed: boolean; label: string }) {
-+  const [asked, setAsked] = useState(false);
-+  return <Tooltip
-+    content={label}
-+    onVisibleChange={(_, data) => setAsked(data.visible)}
-+    positioning="after"
-+    relationship="label"
-+    visible={collapsed && asked}
-+  >
-+    {children}
-+  </Tooltip>;
- }
- 
- const AccountIcon = accountPage.icon;
-@@ -255,7 +265,7 @@ export function Sidebar({
-   const signOutLabel = t('auth.logout.label');
-   const signOutItem = (
-     <NavItem
--      className={mergeClasses(styles.item, collapsed && styles.itemCollapsed)}
-+      className={styles.item}
-       icon={<ShareIos20Color className={styles.signOutIcon} idPrefix={iconIdPrefix} />}
-       value="logout"
-     >
-@@ -319,7 +329,7 @@ export function Sidebar({
-         </div>
-       </NavDrawerHeader>
-       <NavDrawerBody className="!bg-transparent overflow-hidden !p-0">
--        <ScrollArea axes="vertical" className="h-full min-h-0" contentClassName="px-[10px]" noTabIndex>
-+        <ScrollArea axes="vertical" className="h-full min-h-0" contentClassName="px-[10px]" noTabIndex resizesInMotion>
-           <div className="relative" ref={bodyRef}>
-             <NavSelectionIndicator containerRef={bodyRef} inset={NAV_INDICATOR_INSET} otherListIs="below" selectedValue={selectedValue} />
-             {visibleGroups.map((group, groupIndex) => (
-@@ -374,9 +384,7 @@ export function Sidebar({
-             pending={pendingValue === accountPage.to}
-             to={accountPage.to}
-           />
--          {collapsed
--            ? <Tooltip content={signOutLabel} positioning="after" relationship="label">{signOutItem}</Tooltip>
--            : signOutItem}
-+          <RailTooltip collapsed={collapsed} label={signOutLabel}>{signOutItem}</RailTooltip>
-         </div>
-       </NavDrawerFooter>
-     </NavDrawer>
 diff --git a/web/app/src/components/sidebar/page-labels.ts b/web/app/src/components/sidebar/page-labels.ts
 index 4c53dde..1d6c9f0 100644
 --- a/web/app/src/components/sidebar/page-labels.ts
@@ -4789,25 +4627,25 @@ index 4c53dde..1d6c9f0 100644
    ['/dashboard/admin/plugins', 'plugins.title'],
    ['/dashboard/admin/backup-restore', 'backupRestore.title'],
 diff --git a/web/app/src/components/sidebar/pages.ts b/web/app/src/components/sidebar/pages.ts
-index 1c557a7..68d94f8 100644
+index 94cf06f..73bcac9 100644
 --- a/web/app/src/components/sidebar/pages.ts
 +++ b/web/app/src/components/sidebar/pages.ts
 @@ -1,5 +1,5 @@
  import {
--  Apps20Color,
-+  BuildingStore20Color,
-   Chat20Color,
-   Clipboard20Color,
-   Cloud20Color,
+-  Apps24Color,
++  BuildingStore24Color,
+   Chat24Color,
+   Clipboard24Color,
+   Cloud24Color,
 @@ -10,6 +10,8 @@ import {
-   Home20Color,
-   LockShield20Color,
-   People20Color,
-+  PeopleTeam20Color,
-+  PersonAdd20Color,
-   Person20Color,
-   PersonKey20Color,
-   SearchSparkle20Color,
+   Home24Color,
+   LockShield24Color,
+   People24Color,
++  PeopleTeam24Color,
++  PersonAdd24Color,
+   Person24Color,
+   PersonKey24Color,
+   SearchSparkle24Color,
 @@ -28,6 +30,8 @@ export interface DashboardPage {
    adminOnly?: boolean;
    permissions?: boolean;
@@ -4817,33 +4655,33 @@ index 1c557a7..68d94f8 100644
  }
  
  export interface NavGroup {
-@@ -50,6 +54,7 @@ export const navGroups: NavGroup[] = [
+@@ -48,6 +52,7 @@ export const navGroups: NavGroup[] = [
      items: [
-       { to: '/dashboard', labelKey: 'overview.title', icon: Home20Color },
-       { to: '/dashboard/playground', labelKey: 'playground.title', icon: Chat20Color },
-+      { to: '/dashboard/models', labelKey: 'models.directory.title', icon: BuildingStore20Color },
+       { to: '/dashboard', labelKey: 'overview.title', icon: Home24Color },
+       { to: '/dashboard/playground', labelKey: 'playground.title', icon: Chat24Color },
++      { to: '/dashboard/models', labelKey: 'models.directory.title', icon: BuildingStore24Color },
      ],
    },
    {
-@@ -65,6 +70,7 @@ export const navGroups: NavGroup[] = [
+@@ -63,6 +68,7 @@ export const navGroups: NavGroup[] = [
      labelKey: 'app.navigation.groups.services',
      items: [
-       { to: '/dashboard/services/api-keys', labelKey: 'apiKeys.title', icon: PersonKey20Color },
-+      { to: '/dashboard/services/team', labelKey: 'directory.team.title', icon: PeopleTeam20Color, team: true },
-       { to: '/dashboard/services/api-docs', labelKey: 'apiDocs.title', icon: DocumentText20Color },
+       { to: '/dashboard/services/api-keys', labelKey: 'apiKeys.title', icon: PersonKey24Color },
++      { to: '/dashboard/services/team', labelKey: 'directory.team.title', icon: PeopleTeam24Color, team: true },
+       { to: '/dashboard/services/api-docs', labelKey: 'apiDocs.title', icon: DocumentText24Color },
      ],
    },
-@@ -80,8 +86,8 @@ export const navGroups: NavGroup[] = [
+@@ -78,8 +84,8 @@ export const navGroups: NavGroup[] = [
      labelKey: 'app.navigation.groups.admin',
      items: [
-       { to: '/dashboard/admin/users', labelKey: 'directory.title', icon: People20Color, adminOnly: true },
-+      { to: '/dashboard/admin/invitation-codes', labelKey: 'directory.registration.title', icon: PersonAdd20Color, adminOnly: true },
-       { to: '/dashboard/admin/permissions', labelKey: 'permissions.title', icon: LockShield20Color, permissions: true },
--      { to: '/dashboard/admin/plugins', labelKey: 'plugins.title', icon: Apps20Color, adminOnly: true },
-       { to: '/dashboard/admin/backup-restore', labelKey: 'backupRestore.title', icon: Database20Color, adminOnly: true },
-       { to: '/dashboard/admin/site-settings', labelKey: 'settings.site.title', icon: Settings20Color, adminOnly: true },
+       { to: '/dashboard/admin/users', labelKey: 'directory.title', icon: People24Color, adminOnly: true },
++      { to: '/dashboard/admin/invitation-codes', labelKey: 'directory.registration.title', icon: PersonAdd24Color, adminOnly: true },
+       { to: '/dashboard/admin/permissions', labelKey: 'permissions.title', icon: LockShield24Color, permissions: true },
+-      { to: '/dashboard/admin/plugins', labelKey: 'plugins.title', icon: Apps24Color, adminOnly: true },
+       { to: '/dashboard/admin/backup-restore', labelKey: 'backupRestore.title', icon: Database24Color, adminOnly: true },
+       { to: '/dashboard/admin/site-settings', labelKey: 'settings.site.title', icon: Settings24Color, adminOnly: true },
      ],
-@@ -106,7 +112,8 @@ export const visibleNavGroups = (user: AuthUser): NavGroup[] => navGroups
+@@ -104,7 +110,8 @@ export const visibleNavGroups = (user: AuthUser): NavGroup[] => navGroups
      ...group,
      items: group.items.filter(item => (!item.adminOnly || user.isAdmin)
        && (!item.permissions || user.canViewPermissions)
@@ -4853,63 +4691,6 @@ index 1c557a7..68d94f8 100644
    }))
    .filter(group => group.items.length > 0);
  
-diff --git a/web/app/src/components/sidebar/pane-slide.ts b/web/app/src/components/sidebar/pane-slide.ts
-new file mode 100644
-index 0000000..03470cb
---- /dev/null
-+++ b/web/app/src/components/sidebar/pane-slide.ts
-@@ -0,0 +1,51 @@
-+import { useLayoutEffect, useRef } from 'react';
-+
-+import { holdLayoutReaders, prefersReducedMotion } from '@floway-dev/web-lib';
-+import { COLLAPSE_ANIMATION_MS, CONTROL_FAST_OUT_SLOW_IN_EASING, EXPAND_ANIMATION_MS } from '@floway-dev/web-winui';
-+
-+/**
-+ * Collapses and expands the sidebar the way WinUI's SplitView does it inline:
-+ * the content takes its final column in the first frame and a transform carries
-+ * it there. Animating the column itself lays the whole page out again in every
-+ * frame, and draws every chart on it again.
-+ * https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/SplitView/SplitView_themeresources.xaml#L355-L405
-+ *
-+ * The pane does animate its width, which cuts its labels off at the edge of the
-+ * content. It is out of the page's flow, so only its own rows follow.
-+ */
-+export const usePaneSlide = (collapsed: boolean) => {
-+  const paneRef = useRef<HTMLDivElement>(null);
-+  const contentRef = useRef<HTMLDivElement>(null);
-+  const shownRef = useRef<{ contentLeft: number; paneWidth: number } | null>(null);
-+  const slidesRef = useRef<Animation[]>([]);
-+
-+  useLayoutEffect(() => {
-+    const shown = shownRef.current;
-+    shownRef.current = null;
-+    const pane = paneRef.current;
-+    const content = contentRef.current;
-+    if (!shown || !pane || !content) return;
-+    for (const slide of slidesRef.current) slide.cancel();
-+    slidesRef.current = [];
-+    if (prefersReducedMotion()) return;
-+    const paneWidth = pane.getBoundingClientRect().width;
-+    const contentLeft = content.getBoundingClientRect().left;
-+    const timing = { duration: collapsed ? COLLAPSE_ANIMATION_MS : EXPAND_ANIMATION_MS, easing: CONTROL_FAST_OUT_SLOW_IN_EASING };
-+    slidesRef.current = [
-+      pane.animate([{ width: `${shown.paneWidth}px` }, { width: `${paneWidth}px` }], timing),
-+      content.animate([{ translate: `${shown.contentLeft - contentLeft}px` }, { translate: '0px' }], timing),
-+    ];
-+    holdLayoutReaders(Promise.allSettled(slidesRef.current.map(slide => slide.finished)));
-+  }, [collapsed]);
-+
-+  return {
-+    contentRef,
-+    paneRef,
-+    /** Called before `collapsed` changes: a slide starts from what is on screen, be it halfway through another. */
-+    rememberShown: () => {
-+      const pane = paneRef.current;
-+      const content = contentRef.current;
-+      if (pane && content) shownRef.current = { contentLeft: content.getBoundingClientRect().left, paneWidth: pane.getBoundingClientRect().width };
-+    },
-+  };
-+};
 diff --git a/web/app/src/components/team/code-dialog.tsx b/web/app/src/components/team/code-dialog.tsx
 new file mode 100644
 index 0000000..534d6f9
@@ -5524,7 +5305,7 @@ index cc81b76..e580359 100644
    if (result.error) throw new Error(result.error.message);
    const proxies = result.data.map(proxy => ({ id: proxy.id, name: proxy.name }));
 diff --git a/web/app/src/components/upstream-editor/page.tsx b/web/app/src/components/upstream-editor/page.tsx
-index ff085b1..611fda6 100644
+index 5c87e66..24bdd0c 100644
 --- a/web/app/src/components/upstream-editor/page.tsx
 +++ b/web/app/src/components/upstream-editor/page.tsx
 @@ -7,6 +7,7 @@ import { z } from 'zod';
@@ -6531,7 +6312,7 @@ index 349e062..5556d4c 100644
                        disabled={disabled}
                        icon={<KeyRegular />}
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index a0cb52c..a72aade 100644
+index 29c30f7..a074572 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,39 @@ const en = {
@@ -7130,7 +6911,7 @@ index a0cb52c..a72aade 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index b93060e..87cadc8 100644
+index ae38af3..839e995 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,39 @@ const zhHansCN = {
@@ -8078,7 +7859,7 @@ index 0000000..6bbdef5
 +  );
 +}
 diff --git a/web/app/src/routes/dashboard-admin-users.tsx b/web/app/src/routes/dashboard-admin-users.tsx
-index 6e25e0c..3e3548c 100644
+index 9397a04..3e42c49 100644
 --- a/web/app/src/routes/dashboard-admin-users.tsx
 +++ b/web/app/src/routes/dashboard-admin-users.tsx
 @@ -4,13 +4,17 @@ import { useSearchParams } from 'react-router';
@@ -8410,7 +8191,7 @@ index 0000000..134063c
 +  </section>;
 +}
 diff --git a/web/app/src/routes/dashboard-monitor-performance.tsx b/web/app/src/routes/dashboard-monitor-performance.tsx
-index da9ce0e..c7cfe4e 100644
+index 27215b1..ba1f36d 100644
 --- a/web/app/src/routes/dashboard-monitor-performance.tsx
 +++ b/web/app/src/routes/dashboard-monitor-performance.tsx
 @@ -45,7 +45,7 @@ import { useFirstPoll, useNewerPageData } from '../use-page-data';
@@ -9054,10 +8835,10 @@ index 0000000..71a849a
 +  </section>;
 +}
 diff --git a/web/app/src/routes/dashboard.tsx b/web/app/src/routes/dashboard.tsx
-index f6fdae9..b0f62c0 100644
+index 9075c38..3f43393 100644
 --- a/web/app/src/routes/dashboard.tsx
 +++ b/web/app/src/routes/dashboard.tsx
-@@ -11,10 +11,12 @@ import {
+@@ -11,6 +11,7 @@ import {
  
  import type { AuthUser } from '../api/auth';
  import { getSessionToken } from '../auth/session';
@@ -9065,12 +8846,7 @@ index f6fdae9..b0f62c0 100644
  import { FlowayLogo } from '../components/logo';
  import { pageFrameTransitionClass, usePageFrames } from '../components/page-frames';
  import { Sidebar } from '../components/sidebar/nav';
- import { visiblePages } from '../components/sidebar/pages';
-+import { usePaneSlide } from '../components/sidebar/pane-slide';
- import { useTranslation } from '../i18n/translation';
- import { forgetPages } from '../page-data';
- import { preloadPagesWhenIdle } from '../page-files';
-@@ -98,7 +100,8 @@ const isSameAccount = (left: AuthUser, right: AuthUser): boolean =>
+@@ -99,7 +100,8 @@ const isSameAccount = (left: AuthUser, right: AuthUser): boolean =>
    && left.username === right.username
    && left.isAdmin === right.isAdmin
    && left.canViewPermissions === right.canViewPermissions
@@ -9080,17 +8856,7 @@ index f6fdae9..b0f62c0 100644
  
  // The page went ahead with the remembered account. If the gateway answers for
  // another, or for other rights, nothing on it can be trusted to be this one's.
-@@ -149,7 +152,9 @@ function DashboardShell({ user }: { user: AuthUser }) {
-   useEffect(() => preloadPagesWhenIdle(), []);
-   useEffect(() => keepPagesReady(visiblePages(user).map(page => page.to)), [user]);
-   useEffect(prefetchPointedLinks, []);
-+  const paneSlide = usePaneSlide(sidebarCollapsed);
-   const toggleSidebarCollapsed = () => {
-+    paneSlide.rememberShown();
-     setSidebarCollapsed(current => {
-       const next = !current;
-       writeStoredSidebarCollapsed(next);
-@@ -230,7 +235,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
+@@ -230,7 +232,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
    }, [currentFrame.id, leavingFrame?.id, headerHost]);
  
    return (
@@ -9099,33 +8865,7 @@ index f6fdae9..b0f62c0 100644
        <PageHeaderHostContext.Provider value={headerHostContext}>
          <a
            className="fixed left-3 top-3 z-[100000] [transform:translateY(-5rem)] rounded-md bg-fui-bg1 px-3 py-2 text-fui-fg1 [box-shadow:0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-4px_rgba(0,0,0,0.1)] focus:[transform:translateY(0)]"
-@@ -238,11 +243,11 @@ function DashboardShell({ user }: { user: AuthUser }) {
-         >
-           {t('app.navigation.skip')}
-         </a>
--        <div className="grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] h-[100dvh] min-h-0 max-[900px]:grid-cols-1 max-[900px]:grid-rows-[58px_minmax(0,1fr)]">
--          <div
--            className={`min-h-0 overflow-hidden max-[900px]:hidden transition-[width] ease-[var(--winui-control-fast-out-slow-in-easing)] motion-reduce:transition-none ${sidebarCollapsed ? 'w-[64px] duration-[var(--winui-collapse-animation-duration)]' : 'w-[clamp(240px,18vw,290px)] duration-[var(--winui-expand-animation-duration)]'}`}
--          >
--            <Sidebar collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebarCollapsed} user={user} />
-+        <div className="grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] h-[100dvh] min-h-0 overflow-hidden max-[900px]:grid-cols-1 max-[900px]:grid-rows-[58px_minmax(0,1fr)]">
-+          <div className={`relative min-h-0 max-[900px]:hidden [--floway-sidebar-width:clamp(240px,18vw,290px)] ${sidebarCollapsed ? 'w-[64px]' : 'w-[var(--floway-sidebar-width)]'}`}>
-+            <div className="absolute inset-y-0 start-0 w-full overflow-hidden [contain:strict]" ref={paneSlide.paneRef}>
-+              <Sidebar collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebarCollapsed} user={user} />
-+            </div>
-           </div>
-           <header className="hidden max-[900px]:flex items-center gap-3 border-b border-b-solid border-fui-divider px-4">
-             <Button
-@@ -253,7 +258,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
-             />
-             <FlowayLogo to="/dashboard" />
-           </header>
--          <div className="flex flex-col min-h-0 overflow-hidden">
-+          <div className="flex flex-col min-h-0 overflow-hidden" ref={paneSlide.contentRef}>
-             <div
-               className="flex-none p-[19px_var(--floway-page-inset)_15px] max-[680px]:p-[13px_16px_13px] empty:hidden"
-               ref={setHeaderHost}
-@@ -289,7 +294,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
+@@ -296,7 +298,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
            </DrawerBody>
          </OverlayDrawer>
        </PageHeaderHostContext.Provider>
@@ -9403,238 +9143,3 @@ index 0000000..14dfa52
 +    </ScrollArea>
 +  );
 +}
-diff --git a/web/charts/src/use-element-size.ts b/web/charts/src/use-element-size.ts
-index 6620bdc..2e90a5c 100644
---- a/web/charts/src/use-element-size.ts
-+++ b/web/charts/src/use-element-size.ts
-@@ -1,5 +1,7 @@
- import { useLayoutEffect, useState } from 'react';
- 
-+import { whenLayoutRests } from '@floway-dev/web-lib';
-+
- export interface ElementSize {
-   width: number;
-   height: number;
-@@ -16,9 +18,16 @@ export const useElementSize = (element: HTMLElement | null): ElementSize => {
-       setSize(prev => (prev.width === width && prev.height === height ? prev : { width, height }));
-     };
-     update();
--    const observer = new ResizeObserver(update);
-+    let dropUpdate = () => {};
-+    const observer = new ResizeObserver(() => {
-+      dropUpdate();
-+      dropUpdate = whenLayoutRests(update);
-+    });
-     observer.observe(element);
--    return () => observer.disconnect();
-+    return () => {
-+      dropUpdate();
-+      observer.disconnect();
-+    };
-   }, [element]);
-   return size;
- };
-diff --git a/web/lib/__tests__/layout-motion_test.ts b/web/lib/__tests__/layout-motion_test.ts
-new file mode 100644
-index 0000000..5696c7b
---- /dev/null
-+++ b/web/lib/__tests__/layout-motion_test.ts
-@@ -0,0 +1,46 @@
-+import { expect, test, vi } from 'vitest';
-+
-+import { holdLayoutReaders, whenLayoutRests } from '../src/layout-motion';
-+
-+const motion = () => {
-+  let finish = () => {};
-+  holdLayoutReaders(new Promise<void>(resolve => { finish = resolve; }));
-+  return async () => {
-+    finish();
-+    await new Promise(resolve => setTimeout(resolve));
-+  };
-+};
-+
-+test('runs at once while nothing moves', () => {
-+  const run = vi.fn();
-+  whenLayoutRests(run);
-+  expect(run).toHaveBeenCalledTimes(1);
-+});
-+
-+test('waits for the motion under way and runs once', async () => {
-+  const finish = motion();
-+  const run = vi.fn();
-+  whenLayoutRests(run);
-+  expect(run).not.toHaveBeenCalled();
-+  await finish();
-+  expect(run).toHaveBeenCalledTimes(1);
-+});
-+
-+test('waits for the motion that took over from the one it waited for', async () => {
-+  const finishFirst = motion();
-+  const run = vi.fn();
-+  whenLayoutRests(run);
-+  const finishSecond = motion();
-+  await finishFirst();
-+  expect(run).not.toHaveBeenCalled();
-+  await finishSecond();
-+  expect(run).toHaveBeenCalledTimes(1);
-+});
-+
-+test('does not run once dropped', async () => {
-+  const finish = motion();
-+  const run = vi.fn();
-+  whenLayoutRests(run)();
-+  await finish();
-+  expect(run).not.toHaveBeenCalled();
-+});
-diff --git a/web/lib/src/index.ts b/web/lib/src/index.ts
-index 90baea8..463aba2 100644
---- a/web/lib/src/index.ts
-+++ b/web/lib/src/index.ts
-@@ -77,6 +77,7 @@ export {
-   type PageTransitionKind,
- } from './page-navigation';
- export { clampPercent, percentText } from './percent';
-+export { holdLayoutReaders, whenLayoutRests } from './layout-motion';
- export { prefersReducedMotion } from './reduced-motion';
- export { oneOf, repeatedValues } from './search-params';
- export { installSecureContextCrypto } from './secure-context-crypto';
-diff --git a/web/lib/src/layout-motion.ts b/web/lib/src/layout-motion.ts
-new file mode 100644
-index 0000000..e3b8a51
---- /dev/null
-+++ b/web/lib/src/layout-motion.ts
-@@ -0,0 +1,29 @@
-+let motion: Promise<unknown> | null = null;
-+
-+/**
-+ * Says that boxes are on their way to where the layout has already put them,
-+ * until `finished` resolves. What would draw itself anew for its new size waits
-+ * for that with `whenLayoutRests`, so that it draws once and does not take the
-+ * main thread from the motion.
-+ */
-+export const holdLayoutReaders = (finished: Promise<unknown>): void => {
-+  motion = finished;
-+  void finished.then(() => {
-+    if (motion === finished) motion = null;
-+  });
-+};
-+
-+/** Runs `run` at once, or after the motion under way. Returns a way to drop it. */
-+export const whenLayoutRests = (run: () => void): (() => void) => {
-+  let dropped = false;
-+  const attempt = () => {
-+    if (dropped) return;
-+    // Another motion may have started while this one was waited for.
-+    if (motion) void motion.then(attempt);
-+    else run();
-+  };
-+  attempt();
-+  return () => {
-+    dropped = true;
-+  };
-+};
-diff --git a/web/ui/src/scroll-area.tsx b/web/ui/src/scroll-area.tsx
-index 3b3a4d8..944e0a8 100644
---- a/web/ui/src/scroll-area.tsx
-+++ b/web/ui/src/scroll-area.tsx
-@@ -31,6 +31,12 @@ interface ScrollAreaProps extends PropsWithChildren {
-   className?: string | undefined;
-   contentClassName?: string | undefined;
-   noTabIndex?: boolean | undefined;
-+  /**
-+   * For a scroller whose own size, or that of its content, is animated: the
-+   * scrollbar follows the first change at once and the rest when they pause.
-+   * Following each one measures the whole scroller anew in every frame.
-+   */
-+  resizesInMotion?: boolean | undefined;
-   /**
-    * Styles the scrollport itself -- the box that clips. Padding on the host is
-    * outside the clip, so a shadow, focus ring or outline drawn inside the
-@@ -122,12 +128,23 @@ const VIEWPORT_STYLES: Record<ScrollAxes, Record<'native' | 'overlay', CSSProper
-   },
- };
- 
-+// Each is the timeout, the longest wait, and whether the first change is taken
-+// at once. Only changes of the tree and of sizes come with a motion; the other
-+// two are the library's defaults, which its types ask to repeat.
-+const MOTION_DEBOUNCE: { [source in 'mutation' | 'resize' | 'event' | 'env']: [number, number, boolean] | [number, number] } = {
-+  mutation: [100, 500, true],
-+  resize: [100, 500, true],
-+  event: [33, 99],
-+  env: [222, 666, true],
-+};
-+
- const initializeScrollArea = (
-   host: HTMLElement,
-   viewport: HTMLElement,
-   axes: ScrollAxes,
-   noTabIndex: boolean,
-   overlayScrollbarsEnabled: boolean,
-+  resizesInMotion: boolean,
- ) => {
-   if (!overlayScrollbarsEnabled) return;
-   let disposed = false;
-@@ -136,6 +153,7 @@ const initializeScrollArea = (
-     if (disposed) return;
-     instance = OverlayScrollbars({ target: host, elements: { viewport } }, {
-       overflow: libraryOverflowFor(axes),
-+      ...(resizesInMotion ? { update: { debounce: MOTION_DEBOUNCE } } : {}),
-       scrollbars: {
-         autoHide: 'leave',
-         autoHideSuspend: true,
-@@ -156,6 +174,7 @@ const initializeScrollArea = (
- interface ScrollAreaHost {
-   axes: ScrollAxes;
-   noTabIndex?: boolean;
-+  resizesInMotion?: boolean;
-   /**
-    * A host whose scrollport is built by something else -- a virtualised list
-    * owning its own element -- hands it over here instead of taking
-@@ -170,7 +189,7 @@ interface ScrollAreaHost {
-  * between them. `ScrollArea` is this hook over a plain div; a host that has to
-  * be some other element calls the hook directly.
-  */
--export const useScrollAreaHost = ({ axes, noTabIndex = false, viewport }: ScrollAreaHost) => {
-+export const useScrollAreaHost = ({ axes, noTabIndex = false, resizesInMotion = false, viewport }: ScrollAreaHost) => {
-   const hostRef = useRef<HTMLDivElement>(null);
-   const viewportRef = useRef<HTMLDivElement>(null);
-   const overlayScrollbarsEnabled = useOverlayScrollbarsEnabled();
-@@ -179,8 +198,8 @@ export const useScrollAreaHost = ({ axes, noTabIndex = false, viewport }: Scroll
-     const host = hostRef.current;
-     const scrollport = viewport === undefined ? viewportRef.current : viewport;
-     if (!host || !scrollport) return;
--    return initializeScrollArea(host, scrollport, axes, noTabIndex, overlayScrollbarsEnabled);
--  }, [axes, noTabIndex, overlayScrollbarsEnabled, viewport]);
-+    return initializeScrollArea(host, scrollport, axes, noTabIndex, overlayScrollbarsEnabled, resizesInMotion);
-+  }, [axes, noTabIndex, overlayScrollbarsEnabled, resizesInMotion, viewport]);
- 
-   return {
-     hostProps: {
-@@ -199,9 +218,10 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
-   className,
-   contentClassName = '',
-   noTabIndex = false,
-+  resizesInMotion = false,
-   viewportClassName,
- }, forwardedRef) {
--  const { hostProps, viewportRef, viewportStyle } = useScrollAreaHost({ axes, noTabIndex });
-+  const { hostProps, viewportRef, viewportStyle } = useScrollAreaHost({ axes, noTabIndex, resizesInMotion });
-   useImperativeHandle(forwardedRef, () => viewportRef.current as HTMLDivElement, [viewportRef]);
- 
-   return (
-diff --git a/web/winui/src/index.ts b/web/winui/src/index.ts
-index 1f80ace..aba5dbf 100644
---- a/web/winui/src/index.ts
-+++ b/web/winui/src/index.ts
-@@ -17,9 +17,11 @@ export {
-   RANGE_LARGE_COLUMNS,
- } from './winui/calendar-range';
- export {
-+  COLLAPSE_ANIMATION_MS,
-   CONTROL_FAST_ANIMATION_MS,
-   CONTROL_FAST_OUT_SLOW_IN_EASING,
-   CONTROL_NORMAL_ANIMATION_MS,
-+  EXPAND_ANIMATION_MS,
-   PAGE_ENTER_EASING,
-   PAGE_ENTER_MS,
-   PAGE_ENTER_OFFSET_PX,
