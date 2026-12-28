@@ -198,7 +198,8 @@ impl UpstreamGroupsRepo<'_> {
         Ok(self.get(&group_id)?.map(|group| (group, member)))
     }
 
-    /// Which group each upstream is in.
+    /// Which group each upstream is in, or was when it was deleted: what it has
+    /// answered still counts for the group.
     pub fn by_upstream(&self) -> anyhow::Result<UpstreamGroups> {
         let rows = self
             .0
@@ -294,11 +295,15 @@ impl UpstreamGroupsRepo<'_> {
         Ok(())
     }
 
-    /// Makes `members` those of the group, taking them out of any other.
+    /// Makes `members` those of the group, taking them out of any other. The
+    /// upstreams of it that are deleted stay on record.
     pub fn replace_members(&self, id: &str, members: &[UpstreamGroupMember]) -> anyhow::Result<()> {
         self.0.atomic(|| {
-            self.0
-                .run("DELETE FROM upstream_group_members WHERE group_id = ?", [id])?;
+            self.0.run(
+                "DELETE FROM upstream_group_members
+                     WHERE group_id = ? AND upstream_id IN (SELECT id FROM upstreams)",
+                [id],
+            )?;
             for member in members {
                 self.set_member(id, member)?;
             }
@@ -314,14 +319,6 @@ impl UpstreamGroupsRepo<'_> {
             params![member.upstream_id, id, serde_json::to_string(&member.own_sections)?],
         )?;
         Ok(())
-    }
-
-    pub fn remove_member(&self, upstream_id: &str) -> anyhow::Result<bool> {
-        let removed = self.0.run(
-            "DELETE FROM upstream_group_members WHERE upstream_id = ?",
-            [upstream_id],
-        )?;
-        Ok(removed > 0)
     }
 
     /// Its upstreams stay as they are; the rules about it go. Keys that are

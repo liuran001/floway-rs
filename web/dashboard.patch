@@ -343,6 +343,71 @@ index 3b1db51..83c6abd 100644
    it('copies a key and confirms delete via flyout from the overflow menu', async () => {
      const onDelete = vi.fn(async () => null);
      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
+diff --git a/web/app/__tests__/components/model-directory/listing_test.ts b/web/app/__tests__/components/model-directory/listing_test.ts
+new file mode 100644
+index 0000000..acd4736
+--- /dev/null
++++ b/web/app/__tests__/components/model-directory/listing_test.ts
+@@ -0,0 +1,59 @@
++import { describe, expect, it } from 'vitest';
++
++import type { ControlPlaneModel } from '../../../src/api/types';
++import { directoryEntries, filterEntries } from '../../../src/components/model-directory/listing';
++import { indexCatalog } from '../../../src/components/models/catalog-index';
++import { catalogModel } from '../../api/model-fixture';
++
++type Targets = NonNullable<ControlPlaneModel['aliasedFrom']>['targets'];
++type Overrides = Omit<Partial<ControlPlaneModel>, 'upstreams'>;
++
++const alias = (id: string, targets: Targets, overrides: Overrides = {}) =>
++  catalogModel(id, { aliasedFrom: { selection: 'first-available', targets }, ...overrides });
++const priced = (rate: string): Overrides => ({ pricing: { entries: [{ rates: { input_tokens: rate } }] } });
++
++const entriesOf = (models: ControlPlaneModel[]) => directoryEntries(models, indexCatalog(models), null);
++const idsOf = (models: ControlPlaneModel[]) => entriesOf(models).map(entry => entry.variants.map(({ id }) => id));
++
++describe('the entries of the model directory', () => {
++  it('has one for a model and its variants', () => {
++    const models = [
++      alias('flash', [{ target_model_id: 'flash-1214', rules: {} }], { display_name: 'Flash' }),
++      catalogModel('other'),
++      catalogModel('flash-1214', { display_name: 'flash-1214' }),
++      alias('deepseek-flash', [{ target_model_id: 'flash-1214', rules: {} }], { display_name: 'flash-1214' }),
++    ];
++    expect(idsOf(models)).toEqual([['flash-1214', 'flash', 'deepseek-flash'], ['other']]);
++    const [entry] = entriesOf(models);
++    expect([entry!.model.id, entry!.title]).toEqual(['flash-1214', 'Flash']);
++    for (const query of ['deepseek', 'FLASH', '1214']) {
++      expect(filterEntries(entriesOf(models), { query, kind: null, sourceId: null })).toHaveLength(1);
++    }
++  });
++
++  it('keeps an alias apart that has several targets or another price', () => {
++    expect(idsOf([
++      catalogModel('model', priced('0.000001')),
++      alias('thinking', [{ target_model_id: 'model', rules: { reasoning: { effort: 'high' } } }], { display_name: 'Model (high)' }),
++      alias('either', [{ target_model_id: 'model', rules: {} }, { target_model_id: 'other', rules: {} }]),
++      alias('dearer', [{ target_model_id: 'model', rules: {} }], priced('0.000002')),
++      alias('same', [{ target_model_id: 'model', rules: {} }], priced('0.000001')),
++      catalogModel('other'),
++    ])).toEqual([['model', 'thinking', 'same'], ['either'], ['dearer'], ['other']]);
++  });
++
++  it('puts aliases of one model together that is not listed itself', () => {
++    const targets = [{ target_model_id: 'unlisted', rules: {} }];
++    expect(idsOf([alias('one', targets), alias('two', targets)])).toEqual([['one', 'two']]);
++  });
++
++  it('names a group of upstreams in the place of these', () => {
++    const models = [catalogModel('model', { upstreams: ['up_a', 'up_b', 'up_c'] }), catalogModel('other', { upstreams: ['up_c'] })];
++    const none = { requests: 0, errors: 0, ttftMsP50: null, tpotUsP50: null, slots: [] };
++    const groups = [{ id: 'ug_1', name: 'Relays', hue: 10, upstreamIds: ['up_a', 'up_b'] }];
++    const entries = directoryEntries(models, indexCatalog(models), { start: '', end: '', slotHours: 1, total: none, models: [], groups });
++    expect(entries.map(({ sources }) => sources.map(({ name }) => name))).toEqual([['Relays', 'up_c'], ['up_c']]);
++    expect(filterEntries(entries, { query: '', kind: null, sourceId: 'ug_1' }).map(({ model }) => model.id)).toEqual(['model']);
++    expect(entriesOf(models)[0]!.sources).toHaveLength(3);
++  });
++});
 diff --git a/web/app/__tests__/components/sidebar/nav_test.tsx b/web/app/__tests__/components/sidebar/nav_test.tsx
 index 71cc620..c41fd2c 100644
 --- a/web/app/__tests__/components/sidebar/nav_test.tsx
@@ -1000,10 +1065,11 @@ index 0000000..e325f12
 +};
 diff --git a/web/app/src/api/model-availability.ts b/web/app/src/api/model-availability.ts
 new file mode 100644
-index 0000000..ff4154f
+index 0000000..4bd70a9
 --- /dev/null
 +++ b/web/app/src/api/model-availability.ts
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,44 @@
++import type { SourceGroup } from '../components/upstreams/sources';
 +import { abortOptions, authFetch, callApi, type ApiResult } from './client';
 +
 +export const availabilityRanges = ['24h', '7d', '30d'] as const;
@@ -1022,19 +1088,24 @@ index 0000000..ff4154f
 +export interface ModelAvailability extends AvailabilityReading {
 +  id: string;
 +  slots: AvailabilitySlot[];
-+  /** Those with requests that the user may see. */
++  /** Those with requests that the user may see and that are in none of the groups. */
 +  upstreams: (AvailabilityReading & { id: string })[];
++  /** What all the upstreams of a group did together, those since replaced too. */
++  groups: (AvailabilityReading & { id: string })[];
 +}
 +
 +/**
 + * How the models the user may use have answered everyone, at the upstreams the
-+ * user may use them from. A model nobody asked is not there.
++ * user may use them from. A group of upstreams counts as one of these, as a
++ * whole. A model nobody asked is not there.
 + */
 +export interface AvailabilityOverview {
 +  /** `YYYY-MM-DDTHH`, UTC. */
 +  start: string;
 +  end: string;
 +  slotHours: number;
++  /** Those with an upstream that the user may use and see. */
++  groups: SourceGroup[];
 +  total: AvailabilityReading & { slots: AvailabilitySlot[] };
 +  models: ModelAvailability[];
 +}
@@ -3831,17 +3902,18 @@ index 0000000..7ac172d
 +};
 diff --git a/web/app/src/components/model-directory/card.tsx b/web/app/src/components/model-directory/card.tsx
 new file mode 100644
-index 0000000..fe05625
+index 0000000..f9ce3bf
 --- /dev/null
 +++ b/web/app/src/components/model-directory/card.tsx
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,106 @@
 +import { memo } from 'react';
 +
 +import { useTranslation } from '../../i18n/translation';
 +import type { CatalogIndex } from '../models/catalog-index';
-+import { ModelInfoBadges } from '../models/info-badges';
++import { ModelInfoBadges, ModelRuleChips } from '../models/info-badges';
 +import { formatUsdCost } from '../requests/request-logs-stats';
 +import { pricingEntryDraftsFor, baseEntryOf, pricingFieldRate, PRICING_FIELDS_BY_KIND } from '../upstream-editor/pricing-model';
++import type { SourceGroup } from '../upstreams/sources';
 +import { availabilityTone, formatAvailability, readingPercent, slotViews } from './availability';
 +import { AvailabilityBar } from './availability-bar';
 +import type { DirectoryEntry } from './listing';
@@ -3877,9 +3949,10 @@ index 0000000..fe05625
 +}
 +
 +/** One model of the directory. `range` is what its readings were taken over. */
-+export const ModelCard = memo(function ModelCard({ catalog, entry, onOpen, range }: {
++export const ModelCard = memo(function ModelCard({ catalog, entry, groups, onOpen, range }: {
 +  catalog: CatalogIndex;
 +  entry: DirectoryEntry;
++  groups: readonly SourceGroup[] | undefined;
 +  onOpen: (modelId: string) => void;
 +  range: { start: string; slotHours: number } | null;
 +}) {
@@ -3887,7 +3960,7 @@ index 0000000..fe05625
 +  const locale = useLocale();
 +  const { copy, outcomeFor } = useCopyToClipboard();
 +  const copyLabel = useCopyLabel();
-+  const { availability, model } = entry;
++  const { availability, model, title, variants } = entry;
 +  const percent = readingPercent(availability);
 +  const facts = availability === undefined ? [] : [
 +    [t('models.directory.ttft'), availability.ttftMsP50 === null ? NO_READING : formatDuration(Math.round(availability.ttftMsP50), locale)],
@@ -3897,26 +3970,28 @@ index 0000000..fe05625
 +
 +  return (
 +    // Off the screen it takes no part in layout; the size stands in until it was there once.
-+    <Panel aria-label={model.display_name} className="!flex !flex-col !gap-3 min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_260px]" role="listitem">
++    <Panel aria-label={title} className="!flex !flex-col !gap-3 min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_260px]" role="listitem">
 +      <div className="flex items-start justify-between gap-2 min-w-0">
 +        <div className="grid gap-0.5 min-w-0">
-+          <RowTitleButton onClick={() => onOpen(model.id)}>{model.display_name}</RowTitleButton>
-+          <div className="flex items-center gap-1 min-w-0">
-+            <TruncationTooltip content={model.id} relationship="label">
-+              {measureRef => <Text block className="font-mono text-fui-fg2 min-w-0" ref={measureRef} size={200} truncate wrap={false}>{model.id}</Text>}
++          <RowTitleButton onClick={() => onOpen(model.id)}>{title}</RowTitleButton>
++          {variants.map((variant, at) => <div className="flex items-center gap-1 min-w-0" key={variant.id}>
++            <TruncationTooltip content={variant.id} relationship="label">
++              {measureRef => <Text block className="font-mono text-fui-fg2 min-w-0" ref={measureRef} size={200} truncate wrap={false}>{variant.id}</Text>}
 +            </TruncationTooltip>
 +            <TooltipIconButton
-+              icon={copyOutcomeIcon(outcomeFor())}
-+              label={copyLabel(outcomeFor(), t('models.editor.copy'))}
-+              onClick={() => copy(model.id)}
++              icon={copyOutcomeIcon(outcomeFor(variant.id))}
++              label={copyLabel(outcomeFor(variant.id), t('models.editor.copy'))}
++              onClick={() => copy(variant.id, variant.id)}
 +            />
-+          </div>
++            {/* What the model itself is about stands with its upstreams. */}
++            {at > 0 && <ModelRuleChips catalog={catalog} model={variant} />}
++          </div>)}
 +        </div>
 +        <span className="flex-none">
 +          <StatusBadge tone={availabilityTone(percent)}>{percent === null ? t('models.directory.noReading') : formatAvailability(percent, locale)}</StatusBadge>
 +        </span>
 +      </div>
-+      <ModelInfoBadges cap={null} catalog={catalog} model={model} />
++      <ModelInfoBadges cap={null} catalog={catalog} {...groups && { groups }} model={model} />
 +      <BasePrices model={model} pricing={entry.pricing} />
 +      {availability !== undefined && range !== null && percent !== null && (
 +        <div className="grid gap-2 mt-auto min-w-0">
@@ -3939,19 +4014,20 @@ index 0000000..fe05625
 +});
 diff --git a/web/app/src/components/model-directory/details-dialog.tsx b/web/app/src/components/model-directory/details-dialog.tsx
 new file mode 100644
-index 0000000..0ece5ce
+index 0000000..332bf3d
 --- /dev/null
 +++ b/web/app/src/components/model-directory/details-dialog.tsx
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,155 @@
 +import type { ReactNode } from 'react';
 +
 +import { useTranslation } from '../../i18n/translation';
 +import type { CatalogIndex } from '../models/catalog-index';
-+import { ModelInfoBadges } from '../models/info-badges';
++import { ModelInfoBadges, ModelRuleChips } from '../models/info-badges';
 +import { formatUsdCost } from '../requests/request-logs-stats';
 +import { endpointOptionsFor } from '../upstream-editor/endpoints';
 +import { pricingEntryCoordinateLabel, pricingEntryDraftsFor, pricingFieldLabel, pricingFieldRate, visiblePricingFields } from '../upstream-editor/pricing-model';
-+import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
++import { SourceBadge } from '../upstreams/source-badge';
++import type { SourceGroup } from '../upstreams/sources';
 +import { availabilityTone, formatAvailability, readingPercent, slotViews } from './availability';
 +import { AvailabilityBar } from './availability-bar';
 +import type { DirectoryEntry } from './listing';
@@ -3980,16 +4056,17 @@ index 0000000..0ece5ce
 +function Availability({ entry, range }: { entry: DirectoryEntry; range: { start: string; slotHours: number } | null }) {
 +  const { t } = useTranslation();
 +  const locale = useLocale();
-+  const { availability, upstreams } = entry;
++  const { availability, sources } = entry;
 +  const percent = readingPercent(availability);
 +  if (availability === undefined || range === null || percent === null) return <EmptyStateLine>{t('models.directory.noRequests')}</EmptyStateLine>;
-+  const named = availability.upstreams.flatMap(reading => {
-+    const upstream = upstreams.find(({ id }) => id === reading.id);
-+    return upstream === undefined ? [] : [{ reading, upstream }];
++  const readings = [...availability.groups, ...availability.upstreams];
++  const named = sources.flatMap(source => {
++    const reading = readings.find(({ id }) => id === source.id);
++    return reading === undefined ? [] : [{ reading, source }];
 +  });
 +  const rows = [
 +    { key: '', name: <Text weight="semibold">{t('models.directory.allUsable')}</Text>, reading: availability },
-+    ...named.map(({ reading, upstream }) => ({ key: reading.id, name: <UpstreamBadge label={upstream.name} upstream={upstream} />, reading })),
++    ...named.map(({ reading, source }) => ({ key: source.id, name: <SourceBadge source={source} />, reading })),
 +  ];
 +  return <>
 +    <AvailabilityBar
@@ -4061,28 +4138,32 @@ index 0000000..0ece5ce
 +  </dl>;
 +}
 +
-+export function ModelDetailsDialog({ catalog, entry, onOpenChange, open, range }: {
++export function ModelDetailsDialog({ catalog, entry, groups, onOpenChange, open, range }: {
 +  catalog: CatalogIndex;
 +  entry: DirectoryEntry;
++  groups: readonly SourceGroup[] | undefined;
 +  onOpenChange: (open: boolean) => void;
 +  open: boolean;
 +  range: { start: string; slotHours: number } | null;
 +}) {
 +  const { t } = useTranslation();
-+  const { model } = entry;
++  const { model, title, variants } = entry;
 +  return <DialogShell
 +    actions={<DialogActions><Button onClick={() => onOpenChange(false)}>{t('models.directory.close')}</Button></DialogActions>}
 +    onOpenChange={(_, data) => { if (!data.open) onOpenChange(false); }}
 +    open={open}
-+    title={<DialogTitle>{model.display_name}</DialogTitle>}
++    title={<DialogTitle>{title}</DialogTitle>}
 +    width="editor"
 +  >
 +    <div className="grid gap-2 min-w-0">
 +      <div className="flex flex-wrap items-center gap-2 min-w-0">
-+        <Text className="font-mono break-all" size={200}>{model.id}</Text>
++        {variants.map((variant, at) => <span className="inline-flex flex-wrap items-center gap-1 min-w-0" key={variant.id}>
++          <Text className="font-mono break-all" size={200}>{variant.id}</Text>
++          {at > 0 && <ModelRuleChips catalog={catalog} model={variant} />}
++        </span>)}
 +        <Chip>{t(`models.editor.kindValue.${model.kind}`)}</Chip>
 +      </div>
-+      <ModelInfoBadges cap={null} catalog={catalog} model={model} />
++      <ModelInfoBadges cap={null} catalog={catalog} {...groups && { groups }} model={model} />
 +    </div>
 +    <Section title={t('models.directory.availability')}>
 +      <Text className="text-fui-fg2" size={200}>{t('models.directory.scopeHint')}</Text>
@@ -4094,25 +4175,30 @@ index 0000000..0ece5ce
 +}
 diff --git a/web/app/src/components/model-directory/listing.ts b/web/app/src/components/model-directory/listing.ts
 new file mode 100644
-index 0000000..4cd890c
+index 0000000..ea83c7d
 --- /dev/null
 +++ b/web/app/src/components/model-directory/listing.ts
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,122 @@
 +import type { AvailabilityOverview, ModelAvailability } from '../../api/model-availability';
 +import type { ControlPlaneModel } from '../../api/types';
 +import { effectiveUpstreams } from '../models/badges';
 +import type { CatalogIndex } from '../models/catalog-index';
 +import { reachableTargets } from '../models/reachability';
++import { type ModelSource, sourcesOf } from '../upstreams/sources';
 +import { readingPercent } from './availability';
 +import { decimalStringToNumber } from '@floway-dev/pricing';
 +import type { ModelKind } from '@floway-dev/upstream-shared';
++import { canonicalJson } from '@floway-dev/web-lib';
 +
 +export const directorySorts = ['default', 'popular', 'availability', 'ttft', 'price'] as const;
 +export type DirectorySort = typeof directorySorts[number];
 +
 +export interface DirectoryEntry {
 +  model: ControlPlaneModel;
-+  upstreams: readonly ControlPlaneModel['upstreams'][number][];
++  title: string;
++  /** `model` and then its aliases: all that one may ask for it by. */
++  variants: readonly ControlPlaneModel[];
++  sources: readonly ModelSource[];
 +  /** An alias costs what its target does; `varies` where it has several. */
 +  pricing: ControlPlaneModel['pricing'] | 'varies';
 +  /** Absent for a model nobody asked, or when nothing is known. */
@@ -4122,7 +4208,7 @@ index 0000000..4cd890c
 +export interface DirectoryFilter {
 +  query: string;
 +  kind: ModelKind | null;
-+  upstreamId: string | null;
++  sourceId: string | null;
 +}
 +
 +const pricingOf = (model: ControlPlaneModel, catalog: CatalogIndex): DirectoryEntry['pricing'] => {
@@ -4131,26 +4217,61 @@ index 0000000..4cd890c
 +  return targets.length > 1 ? 'varies' : targets[0]?.pricing;
 +};
 +
++/**
++ * The id of the model that an alias is a variant of: it leads to that one alone
++ * and does not cost anything else. The two so answer equally well.
++ */
++const variantOf = (model: ControlPlaneModel, catalog: CatalogIndex): string | null => {
++  const [target, ...others] = model.aliasedFrom?.targets ?? [];
++  if (target === undefined || others.length > 0) return null;
++  const costsTheSame = model.pricing === undefined
++    || canonicalJson(model.pricing) === canonicalJson(catalog.get(target.target_model_id)?.pricing ?? null);
++  return costsTheSame ? target.target_model_id : null;
++};
++
++const isPlain = (alias: ControlPlaneModel): boolean =>
++  alias.aliasedFrom?.targets.every(target => Object.keys(target.rules).length === 0) ?? true;
++
++const isNamed = (model: ControlPlaneModel): boolean => model.display_name !== model.id;
++
++/** One entry for each model, with all the names it goes by, where the first of them is listed. */
 +export const directoryEntries = (
 +  models: readonly ControlPlaneModel[],
 +  catalog: CatalogIndex,
 +  availability: AvailabilityOverview | null,
 +): DirectoryEntry[] => {
 +  const readings = new Map(availability?.models.map(model => [model.id, model]));
-+  return models.map(model => ({
-+    model,
-+    upstreams: effectiveUpstreams(model, catalog, null),
-+    pricing: pricingOf(model, catalog),
-+    availability: readings.get(model.id),
-+  }));
++  const variants = new Map<string, ControlPlaneModel[]>();
++  for (const model of models) {
++    const id = variantOf(model, catalog) ?? model.id;
++    const known = variants.get(id);
++    if (known) known.push(model); else variants.set(id, [model]);
++  }
++  return [...variants].map(([id, known]) => {
++    // The model itself may not be listed while its aliases are.
++    const model = known.find(variant => variant.id === id) ?? known[0]!;
++    const others = known.filter(variant => variant !== model);
++    // An alias without a name of its own is called as the model is.
++    const named = isNamed(model)
++      ? undefined
++      : others.find(other => isNamed(other) && isPlain(other) && other.display_name !== model.display_name);
++    return {
++      model,
++      title: (named ?? model).display_name,
++      variants: [model, ...others],
++      sources: sourcesOf(effectiveUpstreams(model, catalog, null), availability?.groups ?? []),
++      pricing: pricingOf(model, catalog),
++      availability: readings.get(model.id),
++    };
++  });
 +};
 +
-+export const filterEntries = (entries: readonly DirectoryEntry[], { kind, query, upstreamId }: DirectoryFilter): DirectoryEntry[] => {
++export const filterEntries = (entries: readonly DirectoryEntry[], { kind, query, sourceId }: DirectoryFilter): DirectoryEntry[] => {
 +  const needle = query.trim().toLocaleLowerCase();
-+  return entries.filter(({ model, upstreams }) =>
++  return entries.filter(({ model, sources, title, variants }) =>
 +    (kind === null || model.kind === kind)
-+    && (upstreamId === null || upstreams.some(upstream => upstream.id === upstreamId))
-+    && (needle === '' || model.id.toLocaleLowerCase().includes(needle) || model.display_name.toLocaleLowerCase().includes(needle)));
++    && (sourceId === null || sources.some(source => source.id === sourceId))
++    && (needle === '' || [title, ...variants.flatMap(variant => [variant.id, variant.display_name])].some(name => name.toLocaleLowerCase().includes(needle))));
 +};
 +
 +/** USD per token at the base price. */
@@ -4180,6 +4301,61 @@ index 0000000..4cd890c
 +    .sort((left, right) => left.value === right.value ? 0 : left.value - right.value)
 +    .map(({ entry }) => entry);
 +};
+diff --git a/web/app/src/components/models/info-badges.tsx b/web/app/src/components/models/info-badges.tsx
+index c705b7e..6dc904d 100644
+--- a/web/app/src/components/models/info-badges.tsx
++++ b/web/app/src/components/models/info-badges.tsx
+@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
+ 
+ import type { ControlPlaneModel } from '../../api/types';
+ import { Trans, type TFunction, useTranslation } from '../../i18n/translation';
+-import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
++import { SourceBadge } from '../upstreams/source-badge';
++import { type SourceGroup, sourcesOf } from '../upstreams/sources';
+ import { effectiveUpstreams, modelBadges, type ModelChipBadge, type ModelFact } from './badges';
+ import type { CatalogIndex } from './catalog-index';
+ import type { AliasRuleBadgeField } from '@floway-dev/gateway-contracts';
+@@ -92,25 +93,33 @@ const factContent = (
+   }
+ };
+ 
+-export function ModelInfoBadges({ cap, catalog, model }: {
++/** What an alias asks of the model behind it. */
++export function ModelRuleChips({ catalog, model }: { catalog: CatalogIndex; model: ControlPlaneModel }) {
++  const { t } = useTranslation();
++  return modelBadges(model, catalog, null).chips.map(chip => <Chip key={chip.key}>{chipContent(chip, t)}</Chip>);
++}
++
++const NO_GROUPS: readonly SourceGroup[] = [];
++
++export function ModelInfoBadges({ cap, catalog, groups = NO_GROUPS, model }: {
+   cap: readonly string[] | null;
+   catalog: CatalogIndex;
++  /** What to name in the place of the upstreams that are in it. */
++  groups?: readonly SourceGroup[];
+   model: ControlPlaneModel;
+ }) {
+   const { t } = useTranslation();
+   const locale = useLocale();
+-  const upstreams = effectiveUpstreams(model, catalog, cap);
++  const sources = sourcesOf(effectiveUpstreams(model, catalog, cap), groups);
+   const { chips, facts } = modelBadges(model, catalog, cap);
+ 
+-  if (upstreams.length === 0 && chips.length === 0 && facts.length === 0) return null;
++  if (sources.length === 0 && chips.length === 0 && facts.length === 0) return null;
+ 
+   return (
+     <div className="grid gap-1.5 min-w-0">
+-      {(upstreams.length > 0 || chips.length > 0) && (
++      {(sources.length > 0 || chips.length > 0) && (
+         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+-          {upstreams.map(upstream => (
+-            <UpstreamBadge key={upstream.id} label={upstream.name} upstream={upstream} />
+-          ))}
++          {sources.map(source => <SourceBadge key={source.id} source={source} />)}
+           {chips.map(chip => (
+             <Chip key={chip.key}>{chipContent(chip, t)}</Chip>
+           ))}
 diff --git a/web/app/src/components/models/reachability.ts b/web/app/src/components/models/reachability.ts
 index 0d8559f..7dc474d 100644
 --- a/web/app/src/components/models/reachability.ts
@@ -5814,6 +5990,55 @@ index 0000000..d9b8777
 +    ...keepsSavedGroup ? viaSavedGroup : [],
 +  ])];
 +};
+diff --git a/web/app/src/components/upstreams/source-badge.tsx b/web/app/src/components/upstreams/source-badge.tsx
+new file mode 100644
+index 0000000..8ab96ad
+--- /dev/null
++++ b/web/app/src/components/upstreams/source-badge.tsx
+@@ -0,0 +1,9 @@
++import { GroupIdentity } from '../groups/identity';
++import type { ModelSource } from './sources';
++import { UpstreamBadge } from './upstream-kind-badge';
++
++export function SourceBadge({ source }: { source: ModelSource }) {
++  return source.type === 'group'
++    ? <GroupIdentity group={source} />
++    : <UpstreamBadge label={source.name} upstream={source} />;
++}
+diff --git a/web/app/src/components/upstreams/sources.ts b/web/app/src/components/upstreams/sources.ts
+new file mode 100644
+index 0000000..ed17ff0
+--- /dev/null
++++ b/web/app/src/components/upstreams/sources.ts
+@@ -0,0 +1,28 @@
++import type { ControlPlaneModel } from '../../api/types';
++
++type ModelUpstream = ControlPlaneModel['upstreams'][number];
++
++/** A group of upstreams, with those of them that the user may see. */
++export interface SourceGroup {
++  id: string;
++  name: string;
++  hue: number;
++  upstreamIds: readonly string[];
++}
++
++/** Where a model comes from: a group of upstreams, or one that is in none. */
++export type ModelSource =
++  | { type: 'group'; id: string; name: string; hue: number }
++  | { type: 'upstream'; id: string; name: string; hue: number; kind: ModelUpstream['kind'] };
++
++/** The upstreams with each group once, at the place of its first. */
++export const sourcesOf = (upstreams: readonly ModelUpstream[], groups: readonly SourceGroup[]): ModelSource[] => {
++  const groupOf = new Map(groups.flatMap(group => group.upstreamIds.map(id => [id, group] as const)));
++  const sources = new Map<string, ModelSource>();
++  for (const { hue, id, kind, name } of upstreams) {
++    const group = groupOf.get(id);
++    if (group === undefined) sources.set(id, { type: 'upstream', id, name, hue, kind });
++    else if (!sources.has(group.id)) sources.set(group.id, { type: 'group', id: group.id, name: group.name, hue: group.hue });
++  }
++  return [...sources.values()];
++};
 diff --git a/web/app/src/components/users/dialog.tsx b/web/app/src/components/users/dialog.tsx
 index f8ecd72..a7cdb43 100644
 --- a/web/app/src/components/users/dialog.tsx
@@ -6126,7 +6351,7 @@ index 349e062..5556d4c 100644
                        disabled={disabled}
                        icon={<KeyRegular />}
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index a0cb52c..0d094ed 100644
+index a0cb52c..75100b4 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,39 @@ const en = {
@@ -6298,8 +6523,8 @@ index a0cb52c..0d094ed 100644
 +        upstream: 'Upstream',
 +        capabilities: 'Capabilities',
 +        close: 'Close',
-+        scopeHint: 'Availability is the share of upstream requests that succeeded. It counts everyone’s requests, but only those to upstreams you can use.',
-+        allUsable: 'All upstreams you can use',
++        scopeHint: 'Availability is the share of upstream requests that succeeded. It counts everyone’s requests, but only those to upstreams you can use. A group of upstreams counts as a whole and keeps its history when its upstreams are replaced.',
++        allUsable: 'Total',
 +        requests: '{{count}} requests',
 +        noRequests: 'No requests in this period',
 +        noReading: 'No data',
@@ -6709,7 +6934,7 @@ index a0cb52c..0d094ed 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index b93060e..1e1ab44 100644
+index b93060e..b6d46fd 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,39 @@ const zhHansCN = {
@@ -6881,8 +7106,8 @@ index b93060e..1e1ab44 100644
 +        upstream: '上游',
 +        capabilities: '能力',
 +        close: '关闭',
-+        scopeHint: '可用率是上游请求的成功比例，统计所有用户的请求，但只包含你可以使用的上游。',
-+        allUsable: '你可用的全部上游',
++        scopeHint: '可用率是上游请求的成功比例，统计所有用户的请求，但只包含你可以使用的上游。同一上游组按整组统计，组内更换上游不影响历史记录。',
++        allUsable: '合计',
 +        requests: '{{count}} 次请求',
 +        noRequests: '此时段内没有请求',
 +        noReading: '暂无数据',
@@ -7797,7 +8022,7 @@ index 6e25e0c..3e3548c 100644
            actionLabel={t('directory.users.actions.delete')}
 diff --git a/web/app/src/routes/dashboard-models.tsx b/web/app/src/routes/dashboard-models.tsx
 new file mode 100644
-index 0000000..09793c2
+index 0000000..134063c
 --- /dev/null
 +++ b/web/app/src/routes/dashboard-models.tsx
 @@ -0,0 +1,171 @@
@@ -7891,7 +8116,7 @@ index 0000000..09793c2
 +  const [availabilityError, setAvailabilityError] = useSeededState(pageData.availabilityError);
 +  const [query, setQuery] = useState('');
 +  const [kind, setKind] = useState<ModelKind | null>(null);
-+  const [upstreamId, setUpstreamId] = useState<string | null>(null);
++  const [sourceId, setSourceId] = useState<string | null>(null);
 +  const [sort, setSort] = useState<DirectorySort>('default');
 +  const { close: closeDetails, invocation: details, isOpen: detailsOpen, open: openDetails } = useDialogInvocation<string>();
 +  const { range } = pageData;
@@ -7910,16 +8135,16 @@ index 0000000..09793c2
 +  const catalog = useMemo(() => indexCatalog(models), [models]);
 +  const entries = useMemo(() => directoryEntries(models ?? [], catalog, availability), [availability, catalog, models]);
 +  const kinds = MODEL_KINDS.filter(value => entries.some(({ model }) => model.kind === value));
-+  const upstreams = useMemo(
-+    () => [...new Map(entries.flatMap(entry => entry.upstreams.map(upstream => [upstream.id, upstream]))).values()]
++  const sources = useMemo(
++    () => [...new Map(entries.flatMap(entry => entry.sources.map(source => [source.id, source]))).values()]
 +      .sort((left, right) => left.name.localeCompare(right.name, locale)),
 +    [entries, locale],
 +  );
 +  // What is chosen may be gone after a refresh.
 +  const chosenKind = kinds.find(value => value === kind) ?? null;
-+  const chosenUpstream = upstreams.find(({ id }) => id === upstreamId) ?? null;
-+  const chosenUpstreamId = chosenUpstream?.id ?? null;
-+  const shown = sortEntries(filterEntries(entries, { query, kind: chosenKind, upstreamId: chosenUpstreamId }), sort);
++  const chosenSource = sources.find(({ id }) => id === sourceId) ?? null;
++  const chosenSourceId = chosenSource?.id ?? null;
++  const shown = sortEntries(filterEntries(entries, { query, kind: chosenKind, sourceId: chosenSourceId }), sort);
 +  const opened = details && entries.find(({ model }) => model.id === details.value);
 +  const total = readingPercent(availability?.total);
 +
@@ -7943,7 +8168,7 @@ index 0000000..09793c2
 +    {models === null ? <Panel><EmptyStateLine>{t('common.errors.viewUnavailable')}</EmptyStateLine></Panel> : <>
 +      <div className="grid gap-2">
 +        <div className="grid grid-cols-3 gap-3 max-[680px]:grid-cols-1">
-+          <Figure label={t('models.directory.usableModels')} value={formatCount(models.length, locale)} />
++          <Figure label={t('models.directory.usableModels')} value={formatCount(entries.length, locale)} />
 +          <Figure label={t('models.directory.availability')} value={total === null ? NO_READING : formatAvailability(total, locale)} />
 +          <Figure label={t('models.directory.requestCount')} value={availability === null ? NO_READING : formatCount(availability.total.requests, locale)} />
 +        </div>
@@ -7955,9 +8180,9 @@ index 0000000..09793c2
 +          <Option value={ANY}>{t('models.directory.allKinds')}</Option>
 +          {kinds.map(value => <Option key={value} value={value}>{t(`models.editor.kindValue.${value}`)}</Option>)}
 +        </Dropdown>}
-+        {upstreams.length > 1 && <Dropdown aria-label={t('models.directory.upstream')} className="!min-w-[160px]" onOptionSelect={(_, data) => setUpstreamId(data.optionValue ?? null)} selectedOptions={[chosenUpstreamId ?? ANY]} value={chosenUpstream?.name ?? t('models.directory.allUpstreams')}>
++        {sources.length > 1 && <Dropdown aria-label={t('models.directory.upstream')} className="!min-w-[160px]" onOptionSelect={(_, data) => setSourceId(data.optionValue ?? null)} selectedOptions={[chosenSourceId ?? ANY]} value={chosenSource?.name ?? t('models.directory.allUpstreams')}>
 +          <Option value={ANY}>{t('models.directory.allUpstreams')}</Option>
-+          {upstreams.map(upstream => <Option key={upstream.id} value={upstream.id}>{upstream.name}</Option>)}
++          {sources.map(source => <Option key={source.id} value={source.id}>{source.name}</Option>)}
 +        </Dropdown>}
 +        <Dropdown aria-label={t('models.directory.sort.label')} className="!min-w-[160px]" onOptionSelect={(_, data) => setSort(data.optionValue as DirectorySort)} selectedOptions={[sort]} value={t(`models.directory.sort.${sort}`)}>
 +          {directorySorts.map(value => <Option key={value} value={value}>{t(`models.directory.sort.${value}`)}</Option>)}
@@ -7966,9 +8191,9 @@ index 0000000..09793c2
 +      {shown.length === 0
 +        ? <Panel><EmptyStateLine>{entries.length === 0 ? t('models.directory.empty') : t('models.directory.noMatches')}</EmptyStateLine></Panel>
 +        : <div aria-label={t('models.directory.title')} className="grid grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))] gap-3" role="list">
-+            {shown.map(entry => <ModelCard catalog={catalog} entry={entry} key={entry.model.id} onOpen={openDetails} range={availability} />)}
++            {shown.map(entry => <ModelCard catalog={catalog} entry={entry} groups={availability?.groups} key={entry.model.id} onOpen={openDetails} range={availability} />)}
 +          </div>}
-+      {details && opened && <ModelDetailsDialog catalog={catalog} entry={opened} key={details.key} onOpenChange={open => { if (!open) closeDetails(); }} open={detailsOpen} range={availability} />}
++      {details && opened && <ModelDetailsDialog catalog={catalog} entry={opened} groups={availability?.groups} key={details.key} onOpenChange={open => { if (!open) closeDetails(); }} open={detailsOpen} range={availability} />}
 +    </>}
 +  </section>;
 +}

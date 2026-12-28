@@ -1,4 +1,5 @@
-//! The availability of models counts what the asking user may use, and no more.
+//! The availability of models counts what the asking user may use, where
+//! the upstreams of a group are one.
 
 use serde_json::{Value, json};
 
@@ -129,6 +130,76 @@ async fn an_upstream_with_several_ids_is_counted_once_and_an_alias_by_what_one_m
         json!(["s/chat", 20, 10, []]),
     ];
     assert_eq!(sorted(&told), expected);
+}
+
+#[tokio::test]
+async fn a_group_counts_as_one_and_keeps_the_past_of_its_upstreams() {
+    let site = Site::new().await;
+    let ids = site.upstreams.clone();
+    let [plain, secret] = ids.each_ref().map(|id| format!("/api/upstreams/{id}"));
+    site.admin("PATCH", &secret, json!({ "model_prefix": null })).await;
+    site.record(NOW, "chat", 0, 10, 1).await;
+    site.record(NOW, "chat", 1, 20, 10).await;
+    let read = async || {
+        let told = site.availability("24h").await;
+        assert_eq!(told["total"]["requests"], told["models"][0]["requests"]);
+        (
+            counts(&told),
+            told["models"][0]["groups"].clone(),
+            told["groups"].clone(),
+        )
+    };
+
+    // Of upstreams without a group only those count that the user may use.
+    let scope = json!({ "kind": "upstream", "upstreamId": ids[0] });
+    let denied = json!({ "Model.Use": false, "Upstream.View": true });
+    site.allow(scope, denied).await;
+    let alone = json!([["chat", 20, 10, []]]);
+    assert_eq!(read().await, (alone.clone(), json!([]), json!([])));
+    site.admin("PATCH", &plain, json!({ "enabled": false })).await;
+    assert_eq!(read().await.0, alone);
+
+    let members = ids.each_ref().map(|id| json!({ "upstreamId": id }));
+    let body = json!({ "name": "Relays", "hue": 10, "members": members, "sections": [] });
+    let group = site.admin("POST", "/api/upstream-groups", body).await["id"].clone();
+    // Nobody is told of a group that has nothing they may see.
+    let whole = json!([["chat", 30, 11, []]]);
+    assert_eq!(read().await, (whole.clone(), json!([]), json!([])));
+
+    site.see_secret("Upstream.View", true.into()).await;
+    let check = async |step: &str| {
+        let (counts, groups, names) = read().await;
+        assert_eq!(counts, whole, "{step}");
+        assert_eq!(
+            (&groups[0]["id"], &groups[0]["requests"], &groups[0]["errors"]),
+            (&group, &json!(30), &json!(11)),
+            "{step}"
+        );
+        let expected = json!([{ "id": group, "name": "Relays", "hue": 10, "upstreamIds": [ids[1]] }]);
+        assert_eq!(names, expected, "{step}");
+    };
+    check("disabled").await;
+    site.admin("PATCH", &plain, json!({ "enabled": true })).await;
+    check("enabled, but not for the user").await;
+    site.admin("DELETE", &plain, Value::Null).await;
+    check("deleted").await;
+    let path = format!("/api/upstream-groups/{}", group.as_str().unwrap());
+    let kept = json!({ "members": [{ "upstreamId": ids[1] }] });
+    let group_now = site.admin("PATCH", &path, kept).await;
+    assert_eq!(group_now["members"].as_array().unwrap().len(), 1);
+    check("deleted before the group was edited").await;
+}
+
+#[tokio::test]
+async fn an_upstream_of_a_group_answers_for_a_model_by_the_name_it_has_there() {
+    let site = Site::new().await;
+    let members = site.upstreams.each_ref().map(|id| json!({ "upstreamId": id }));
+    let body = json!({ "name": "Relays", "hue": 10, "members": members, "sections": [] });
+    site.admin("POST", "/api/upstream-groups", body).await;
+    site.record(NOW, "chat", 0, 10, 1).await;
+    site.record(NOW, "chat", 1, 20, 10).await;
+    let expected = json!([["chat", 10, 1, []], ["s/chat", 20, 10, []]]);
+    assert_eq!(counts(&site.availability("24h").await), expected);
 }
 
 #[tokio::test]
