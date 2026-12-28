@@ -173,6 +173,33 @@ fn http_response(status: u16, headers: &[(&str, &str)], body: impl Into<Bytes>) 
     }
 }
 
+fn header_names(headers: &[(String, String)]) -> Vec<String> {
+    headers.iter().map(|(name, _)| name.to_ascii_lowercase()).collect()
+}
+
+fn header_value(headers: &[(String, String)], name: &str) -> Option<String> {
+    headers
+        .iter()
+        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.clone())
+}
+
+/// Every name of `expected` is present, in that relative order.
+fn assert_in_order(names: &[String], expected: &[&str]) {
+    let mut last = None;
+    for name in expected {
+        let at = names
+            .iter()
+            .position(|candidate| candidate == name)
+            .unwrap_or_else(|| panic!("header {name} missing from {names:?}"));
+        assert!(
+            last.is_none_or(|previous| previous < at),
+            "{name} out of order in {names:?}"
+        );
+        last = Some(at);
+    }
+}
+
 fn sample_record(token_kind: &str, access_expires_at: i64, state_health: &str) -> UpstreamRecord {
     let mut account = sjson!({
         "accountUuid": "11111111-2222-3333-4444-555555555555",
@@ -221,7 +248,7 @@ fn sample_record(token_kind: &str, access_expires_at: i64, state_health: &str) -
 #[test]
 fn authorize_urls_and_pricing_and_sentinels_match_spec() {
     let oauth_url = authorize_url("st-1", "ch-1", ClaudeCodeOAuthFlowKind::OAuth);
-    assert!(oauth_url.starts_with("https://claude.ai/oauth/authorize?"));
+    assert!(oauth_url.starts_with("https://claude.com/cai/oauth/authorize?"));
     assert!(oauth_url.contains("code=true"));
     assert!(oauth_url.contains("org%3Acreate_api_key+user%3Aprofile+user%3Ainference"));
 
@@ -467,6 +494,47 @@ async fn lists_models_and_serves_messages_with_mimicry_and_401_retry() {
     let body: Value = serde_json::from_str(&sent[2].body).unwrap();
     assert_eq!(body["stream"], Value::Bool(true));
     assert_eq!(body["system"].as_array().unwrap().len(), 3);
+    // Claude 4 rejects a `role=system` turn: the caller's system text rides in
+    // the first user turn as a reminder, with no synthetic acknowledgement.
+    assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        body["messages"][0]["content"][0]["text"],
+        "<system-reminder>\nSpeak French.\n</system-reminder>"
+    );
+    // The 401 retry replays the very same request: nothing advanced in between.
+    assert_eq!(sent[0].body, sent[2].body);
+
+    // Final wire order after `set_secret` filled the reserved slot: Accept,
+    // Authorization, Content-Type, User-Agent, session id, Stainless set,
+    // anthropic-beta, browser-access, version, x-app, x-claude…, request id.
+    let raw: Vec<&str> = sent[2].headers.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(&raw[..4], ["Accept", "Authorization", "Content-Type", "User-Agent"]);
+    assert_in_order(
+        &header_names(&sent[2].headers),
+        &[
+            "accept",
+            "authorization",
+            "content-type",
+            "user-agent",
+            "x-claude-code-session-id",
+            "x-stainless-arch",
+            "x-stainless-timeout",
+            "anthropic-beta",
+            "anthropic-dangerous-direct-browser-access",
+            "anthropic-version",
+            "x-app",
+            "x-claude-1p-request-class",
+            "x-claude-code-request-class",
+            "x-claude-code-prompt-id",
+            "x-claude-code-sandy-plover",
+            "x-client-request-id",
+        ],
+    );
+    assert_eq!(sent[2].headers[1].1, "Bearer at-fresh");
+    assert_eq!(
+        header_value(&sent[2].headers, "user-agent").unwrap(),
+        "claude-cli/2.1.358 (external, cli)"
+    );
 
     // Rotated refresh token and captured quota snapshot were persisted.
     let updated_state = read_claude_code_upstream_state(&repo.record.lock().state).unwrap();
@@ -701,9 +769,29 @@ async fn serves_count_tokens_strips_disallowed_fields_and_adds_betas() {
         .unwrap();
     assert!(beta.contains("oauth-2025-04-20"));
     assert!(beta.contains("token-counting-2024-11-01"));
+    let names = header_names(&sent[0].headers);
+    assert_in_order(
+        &names,
+        &[
+            "accept",
+            "authorization",
+            "content-type",
+            "user-agent",
+            "anthropic-beta",
+            "anthropic-version",
+            "x-app",
+        ],
+    );
+    // A count request carries no conversation identity.
+    assert!(!names.iter().any(|name| name == "x-claude-code-prompt-id"));
+    assert_eq!(
+        header_value(&sent[0].headers, "authorization").unwrap(),
+        "Bearer at-cached"
+    );
 
     let body: Value = serde_json::from_str(&sent[0].body).unwrap();
     assert!(body.get("metadata").is_none());
+    assert!(body.get("diagnostics").is_none());
     assert!(body.get("context_management").is_none());
     assert!(body.get("stream").is_none());
     assert!(body.get("max_tokens").is_none());
@@ -965,4 +1053,496 @@ async fn imports_raw_setup_token_session_key_code_hash_state_and_retains_refresh
     assert!(upstream.tokens().acquire(holder.clone(), true, None).await.is_err());
     assert!(upstream.tokens().acquire(holder, true, None).await.is_err());
     assert_eq!(refresh_fetcher.sent.lock().len(), 2);
+}
+
+/// One upstream instance plus a scripted wire, for tests that send several
+/// requests through the same runtime caches.
+struct Rig {
+    upstream: ClaudeCodeUpstream,
+    record: UpstreamRecord,
+    repo: Arc<MemRepo>,
+    fetcher: Arc<ScriptedFetcher>,
+    files: tempfile::TempDir,
+}
+
+impl Rig {
+    fn new(responses: Vec<HttpResponse>) -> Self {
+        let now_ms = 1_700_000_000_000i64;
+        let record = sample_record("oauth", now_ms + 3_600_000, "active");
+        Self {
+            upstream: ClaudeCodeUpstream::default(),
+            repo: MemRepo::new(record.clone(), now_ms),
+            record,
+            fetcher: ScriptedFetcher::new(responses),
+            files: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    async fn messages(
+        &self,
+        model_id: &str,
+        headers: HttpHeaders,
+        payload: Json,
+        anthropic_beta: Vec<String>,
+    ) -> Result<Vec<Json>, OperationError> {
+        let services = UpstreamServices {
+            http: Arc::new(ScriptedHttp(self.fetcher.clone())),
+            capture: None,
+            repo: self.repo.clone(),
+            files: Arc::new(FileStore::open(self.files.path()).unwrap()),
+            images: Arc::new(NoImages),
+            web_sockets: None,
+            graceful_interrupt: None,
+            responses_session: None,
+            background: TaskTracker::new(),
+        };
+        let handler = self.upstream.pipelines().anthropic_messages.as_ref().unwrap().clone();
+        let answer = handler(UpstreamCall::<AnthropicMessages> {
+            upstream: Arc::new(UpstreamSnapshot::new(&self.record, 1)),
+            model: Arc::new(UpstreamModel {
+                options: self.upstream.default_options(),
+                ..UpstreamModel::listed(model_id)
+            }),
+            headers: Arc::new(headers),
+            request: MessagesRequest {
+                payload,
+                anthropic_beta,
+            },
+            services,
+        })
+        .await;
+        let ok = answer.outcome?;
+        Ok(ok.body.map(|event| event.unwrap()).collect().await)
+    }
+
+    /// The `n`th request that reached the wire, as JSON.
+    fn body(&self, n: usize) -> Value {
+        serde_json::from_str(&self.fetcher.sent.lock()[n].body).unwrap()
+    }
+
+    fn header(&self, n: usize, name: &str) -> Option<String> {
+        header_value(&self.fetcher.sent.lock()[n].headers, name)
+    }
+}
+
+fn completed(message_id: &str, request_id: &str) -> HttpResponse {
+    let sse = format!(
+        "event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"{message_id}\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-opus-5-6\"}}}}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n"
+    );
+    http_response(
+        200,
+        &[("content-type", "text/event-stream"), ("request-id", request_id)],
+        sse,
+    )
+}
+
+/// The value of one `key=value;` tag of the billing attribution block.
+fn billing_tag(body: &Value, key: &str) -> Option<String> {
+    let text = body["system"][0]["text"].as_str()?;
+    let marker = format!(" {key}=");
+    let start = text.find(&marker)? + marker.len();
+    let end = text[start..].find(';')? + start;
+    Some(text[start..end].to_owned())
+}
+
+fn tool_round_trip(first_prompt: &str) -> Json {
+    json!({
+        "messages": json!([
+            json!({ "role": "user", "content": first_prompt }),
+            json!({ "role": "assistant", "content": json!([
+                json!({ "type": "text", "text": "reading" }),
+                json!({ "type": "tool_use", "id": "toolu_1", "name": "Read", "input": json!({}) }),
+            ]) }),
+            json!({ "role": "user", "content": json!([
+                json!({ "type": "tool_result", "tool_use_id": "toolu_1", "content": "done" }),
+            ]) }),
+        ])
+    })
+}
+
+#[tokio::test]
+async fn continuity_chains_message_and_request_ids_across_tool_round_trips_and_new_prompts() {
+    let rig = Rig::new(vec![
+        completed("msg_c1", "req_011CAAAA1"),
+        completed("msg_c2", "req_011CAAAA2"),
+        completed("msg_c3", "req_011CAAAA3"),
+    ]);
+    let first = json!({ "messages": json!([json!({ "role": "user", "content": "Hello continuity" })]) });
+    rig.messages("claude-opus-5-6", HttpHeaders::new(), first, vec![])
+        .await
+        .unwrap();
+    rig.messages(
+        "claude-opus-5-6",
+        HttpHeaders::new(),
+        tool_round_trip("Hello continuity"),
+        vec![],
+    )
+    .await
+    .unwrap();
+    let new_prompt = json!({
+        "messages": json!([
+            json!({ "role": "user", "content": "Hello continuity" }),
+            json!({ "role": "assistant", "content": "hi" }),
+            json!({ "role": "user", "content": "Something else entirely" }),
+        ])
+    });
+    rig.messages("claude-opus-5-6", HttpHeaders::new(), new_prompt, vec![])
+        .await
+        .unwrap();
+
+    let (one, two, three) = (rig.body(0), rig.body(1), rig.body(2));
+
+    // First request: no predecessor, first prompt, first turn.
+    assert_eq!(one["diagnostics"]["previous_message_id"], Value::Null);
+    assert!(billing_tag(&one, "cc_prev_req").is_none());
+    assert_eq!(billing_tag(&one, "cc_turn_origin").as_deref(), Some("human"));
+    assert_eq!(billing_tag(&one, "cc_prompt_index").as_deref(), Some("0"));
+    assert_eq!(billing_tag(&one, "cc_turn_index").as_deref(), Some("1"));
+    let prompt_id = billing_tag(&one, "cc_prompt_id").unwrap();
+    assert_eq!(
+        rig.header(0, "x-claude-code-prompt-id").as_deref(),
+        Some(prompt_id.as_str())
+    );
+
+    // Tool round trip: same prompt, next turn, chained to the first response.
+    assert_eq!(billing_tag(&two, "cc_prompt_id").as_deref(), Some(prompt_id.as_str()));
+    assert_eq!(
+        rig.header(1, "x-claude-code-prompt-id").as_deref(),
+        Some(prompt_id.as_str())
+    );
+    assert_eq!(billing_tag(&two, "cc_prompt_index").as_deref(), Some("0"));
+    assert_eq!(billing_tag(&two, "cc_turn_index").as_deref(), Some("2"));
+    // A mimicked request is not chained to the previous response.
+    assert!(billing_tag(&two, "cc_prev_req").is_none());
+    assert_eq!(two["diagnostics"]["previous_message_id"], Value::Null);
+    assert_eq!(
+        rig.header(1, "x-claude-code-sandy-plover").as_deref(),
+        Some(r#"["Read"]"#)
+    );
+
+    // A new human prompt: new id, next prompt index, first turn, chained again.
+    let new_id = billing_tag(&three, "cc_prompt_id").unwrap();
+    assert_ne!(new_id, prompt_id);
+    assert_eq!(
+        rig.header(2, "x-claude-code-prompt-id").as_deref(),
+        Some(new_id.as_str())
+    );
+    assert_eq!(billing_tag(&three, "cc_prompt_index").as_deref(), Some("0"));
+    assert_eq!(billing_tag(&three, "cc_turn_index").as_deref(), Some("1"));
+    assert!(billing_tag(&three, "cc_prev_req").is_none());
+    assert_eq!(three["diagnostics"]["previous_message_id"], Value::Null);
+
+    // CCH is signed last, over the finished tags.
+    assert!(!three["system"][0]["text"].as_str().unwrap().contains("cch=00000;"));
+}
+
+fn genuine_request(session: &str, content: Json) -> (HttpHeaders, Json) {
+    let mut headers = HttpHeaders::new();
+    headers.set("accept", "application/json");
+    headers.set("user-agent", "claude-cli/2.1.358 (external, cli)");
+    headers.set("x-app", "cli");
+    headers.set("anthropic-beta", "claude-code-20250219,oauth-2025-04-20");
+    headers.set("anthropic-version", "2023-06-01");
+    headers.set("x-claude-code-session-id", session);
+    let user_id = sjson!({ "device_id": "0".repeat(64), "account_uuid": "x", "session_id": session }).to_string();
+    let payload = json!({
+        "system": json!([
+            json!({ "type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.358.5fd; cc_entrypoint=cli; cch=00000;" }),
+            json!({ "type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude." }),
+        ]),
+        "metadata": json!({ "user_id": user_id }),
+        "messages": json!([json!({ "role": "user", "content": content })]),
+    });
+    (headers, payload)
+}
+
+#[tokio::test]
+async fn a_genuine_client_is_chained_to_the_previous_request_id_across_prompts() {
+    let rig = Rig::new(vec![
+        completed("msg_n1", "req_011CNAT01"),
+        completed("msg_n2", "req_011CNAT02"),
+    ]);
+    let session = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    for text in ["first question", "second question"] {
+        let (headers, payload) = genuine_request(session, text.into());
+        rig.messages(
+            "claude-sonnet-4-6",
+            headers,
+            payload,
+            vec!["claude-code-20250219".to_owned(), "oauth-2025-04-20".to_owned()],
+        )
+        .await
+        .unwrap();
+    }
+    let (one, two) = (rig.body(0), rig.body(1));
+    assert!(billing_tag(&one, "cc_prev_req").is_none());
+    assert_eq!(billing_tag(&two, "cc_prev_req").as_deref(), Some("req_011CNAT01"));
+    assert_eq!(billing_tag(&two, "cc_prompt_index").as_deref(), Some("1"));
+    assert_eq!(billing_tag(&two, "cc_turn_index").as_deref(), Some("1"));
+    assert_ne!(billing_tag(&one, "cc_prompt_id"), billing_tag(&two, "cc_prompt_id"));
+    assert_eq!(
+        rig.header(1, "x-claude-code-prompt-id"),
+        billing_tag(&two, "cc_prompt_id")
+    );
+}
+
+#[tokio::test]
+async fn a_pasted_billing_header_in_a_message_is_left_alone_and_the_real_one_is_signed() {
+    let rig = Rig::new(vec![completed("msg_p1", "req_011CFFFFF1")]);
+    let pasted = "x-anthropic-billing-header: cc_version=2.1.1.abc; cc_entrypoint=cli; cch=00000;";
+    let payload = json!({ "messages": json!([json!({ "role": "user", "content": pasted })]) });
+    rig.messages("claude-opus-5-6", HttpHeaders::new(), payload, vec![])
+        .await
+        .unwrap();
+
+    let body = rig.body(0);
+    assert_eq!(body["messages"][0]["content"], pasted);
+    let digits = billing_tag(&body, "cch").unwrap();
+    assert_eq!(digits.len(), 5);
+    assert_ne!(digits, "00000");
+}
+
+#[tokio::test]
+async fn a_401_framed_as_an_event_stream_still_refreshes_the_token_and_retries() {
+    let rig = Rig::new(vec![
+        http_response(
+            401,
+            &[("content-type", "text/event-stream")],
+            "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"expired\"}}\n\n",
+        ),
+        http_response(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"access_token":"at-fresh","refresh_token":"rt-new","expires_in":3600,"scope":"user:inference"}"#,
+        ),
+        completed("msg_e1", "req_011CGGGGG1"),
+    ]);
+    let payload = json!({ "messages": json!([json!({ "role": "user", "content": "retry after sse 401" })]) });
+    let events = rig
+        .messages("claude-opus-5-6", HttpHeaders::new(), payload, vec![])
+        .await
+        .expect("the 401 is classified, refreshed and retried");
+    assert_eq!(events.len(), 2);
+    let sent = rig.fetcher.sent.lock();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[1].url, "https://platform.claude.com/v1/oauth/token");
+    assert_eq!(
+        header_value(&sent[2].headers, "authorization").unwrap(),
+        "Bearer at-fresh"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_request_does_not_advance_continuity_and_its_replay_is_identical() {
+    let rig = Rig::new(vec![
+        completed("msg_r1", "req_011CBBBB1"),
+        http_response(
+            400,
+            &[("content-type", "application/json")],
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"nope"}}"#,
+        ),
+        completed("msg_r2", "req_011CBBBB2"),
+    ]);
+    let first = json!({ "messages": json!([json!({ "role": "user", "content": "Retry me" })]) });
+    rig.messages("claude-opus-5-6", HttpHeaders::new(), first, vec![])
+        .await
+        .unwrap();
+    let failed = rig
+        .messages(
+            "claude-opus-5-6",
+            HttpHeaders::new(),
+            tool_round_trip("Retry me"),
+            vec![],
+        )
+        .await;
+    assert!(failed.is_err());
+    rig.messages(
+        "claude-opus-5-6",
+        HttpHeaders::new(),
+        tool_round_trip("Retry me"),
+        vec![],
+    )
+    .await
+    .unwrap();
+
+    let (failed_body, replay) = (rig.body(1), rig.body(2));
+    assert_eq!(billing_tag(&replay, "cc_turn_index").as_deref(), Some("2"));
+    assert!(billing_tag(&replay, "cc_prev_req").is_none());
+    assert_eq!(replay["diagnostics"]["previous_message_id"], Value::Null);
+    assert_eq!(
+        rig.header(1, "x-claude-code-prompt-id"),
+        rig.header(2, "x-claude-code-prompt-id")
+    );
+    assert_eq!(failed_body, replay, "the replay of a failed request is byte-identical");
+}
+
+#[tokio::test]
+async fn mimicry_keeps_unknown_betas_and_gates_managed_ones() {
+    let rig = Rig::new(vec![completed("msg_b1", "req_011CCCCC1")]);
+    let payload = json!({ "messages": json!([json!({ "role": "user", "content": "betas" })]) });
+    rig.messages(
+        "claude-opus-5-6",
+        HttpHeaders::new(),
+        payload,
+        vec![
+            "future-official-beta-2027-01-01".to_owned(),
+            "context-1m-2025-08-07".to_owned(),
+        ],
+    )
+    .await
+    .unwrap();
+    let beta = rig.header(0, "anthropic-beta").unwrap();
+    let tokens: Vec<&str> = beta.split(',').collect();
+    assert_eq!(&tokens[..2], ["claude-code-20250219", "oauth-2025-04-20"], "{beta}");
+    // An unknown beta is forwarded, not dropped by a whitelist.
+    assert!(tokens.contains(&"future-official-beta-2027-01-01"), "{beta}");
+    assert!(tokens.contains(&"context-1m-2025-08-07"), "{beta}");
+    // A managed beta whose body feature (an advisor tool) is absent and that
+    // the caller did not ask for stays out.
+    assert!(!tokens.contains(&"advisor-tool-2026-03-01"), "{beta}");
+    let mut seen = std::collections::HashSet::new();
+    assert!(
+        tokens.iter().all(|token| seen.insert(*token)),
+        "no duplicate betas: {beta}"
+    );
+}
+
+#[tokio::test]
+async fn non_claude_code_system_becomes_role_system_without_ack_on_modern_models_only() {
+    let rig = Rig::new(vec![
+        completed("msg_s1", "req_011CDDDD1"),
+        completed("msg_s2", "req_011CDDDD2"),
+    ]);
+    let payload = || {
+        json!({
+            "system": json!([json!({ "type": "text", "text": "Answer briefly.", "cache_control": json!({ "type": "ephemeral" }) })]),
+            "messages": json!([json!({ "role": "user", "content": "question" })]),
+        })
+    };
+    rig.messages("claude-opus-5-6", HttpHeaders::new(), payload(), vec![])
+        .await
+        .unwrap();
+    rig.messages("claude-sonnet-4-5-20250929", HttpHeaders::new(), payload(), vec![])
+        .await
+        .unwrap();
+
+    let modern = rig.body(0);
+    let messages = modern["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2, "no synthetic acknowledgement turn");
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[1]["role"], "system");
+    assert_eq!(messages[1]["content"][0]["text"], "Answer briefly.");
+    assert_eq!(messages[1]["content"][0]["cache_control"]["type"], "ephemeral");
+    // The default prompt prefix is cached globally; 5.x defaults are present.
+    assert_eq!(modern["system"][2]["cache_control"]["scope"], "global");
+    assert_eq!(modern["output_config"]["effort"], "medium");
+    assert_eq!(modern["thinking"]["type"], "adaptive");
+
+    let legacy = rig.body(1);
+    assert_eq!(legacy["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        legacy["messages"][0]["content"][0]["text"],
+        "<system-reminder>\nAnswer briefly.\n</system-reminder>"
+    );
+    // Old models are not blindly patched with fields they may reject.
+    for field in ["diagnostics", "output_config", "thinking"] {
+        assert!(
+            legacy.get(field).is_none(),
+            "{field} must not be added to a Claude 4 model"
+        );
+    }
+}
+
+#[tokio::test]
+async fn real_claude_code_keeps_entrypoint_unknown_members_and_gateway_headers() {
+    let rig = Rig::new(vec![completed("msg_g1", "req_011CEEEEE1")]);
+    let prompt_id = "0dd82d1c-16a3-48f7-bc07-f1c3534179c3";
+    let mut headers = HttpHeaders::new();
+    headers.set("accept", "application/json");
+    headers.set("content-type", "application/json");
+    headers.set("user-agent", "claude-cli/2.1.358 (external, cli)");
+    headers.set("x-app", "cli");
+    headers.set("anthropic-beta", "claude-code-20250219,oauth-2025-04-20");
+    headers.set("anthropic-version", "2023-06-01");
+    headers.set("x-claude-code-session-id", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+    headers.set("x-claude-code-prompt-id", prompt_id);
+    headers.set("x-claude-code-dispatch-id", "dispatch-1");
+    headers.set("x-claude-code-usage-limit", "tier-1");
+    headers.set("anthropic-experimental-flag", "on");
+    headers.set("authorization", "Bearer caller-key");
+    let caller_user_id = sjson!({
+        "device_id": "0".repeat(64),
+        "account_uuid": "caller-foreign-account",
+        "session_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        "cc_entrypoint": "sdk-cli",
+        "future_member": { "kept": true }
+    })
+    .to_string();
+    let payload = json!({
+        "system": json!([
+            json!({ "type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.358.5fd; cc_entrypoint=sdk-cli; cch=00000;" }),
+            json!({ "type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude." }),
+        ]),
+        "metadata": json!({ "user_id": caller_user_id }),
+        "messages": json!([json!({ "role": "user", "content": "hi" })]),
+    });
+    rig.messages(
+        "claude-sonnet-4-6",
+        headers,
+        payload,
+        vec![
+            "claude-code-20250219".to_owned(),
+            "future-official-beta-2027-01-01".to_owned(),
+        ],
+    )
+    .await
+    .unwrap();
+
+    let body = rig.body(0);
+    let uid: Value = serde_json::from_str(body["metadata"]["user_id"].as_str().unwrap()).unwrap();
+    assert_eq!(uid["cc_entrypoint"], "sdk-cli");
+    assert_eq!(uid["future_member"]["kept"], true);
+    assert_eq!(uid["account_uuid"], "11111111-2222-3333-4444-555555555555");
+    assert_ne!(uid["device_id"], "0".repeat(64));
+
+    // `x-claude-code-*` / `anthropic-*` pass through; credentials do not.
+    assert_eq!(rig.header(0, "x-claude-code-prompt-id").as_deref(), Some(prompt_id));
+    assert_eq!(
+        rig.header(0, "x-claude-code-dispatch-id").as_deref(),
+        Some("dispatch-1")
+    );
+    assert_eq!(rig.header(0, "x-claude-code-usage-limit").as_deref(), Some("tier-1"));
+    assert_eq!(rig.header(0, "anthropic-experimental-flag").as_deref(), Some("on"));
+    assert_eq!(rig.header(0, "authorization").as_deref(), Some("Bearer at-cached"));
+    // The genuine client's own order survives: the credential fills a slot
+    // reserved behind `Accept` instead of being appended at the end.
+    let names = header_names(&rig.fetcher.sent.lock()[0].headers);
+    assert_in_order(
+        &names,
+        &["accept", "authorization", "content-type", "user-agent", "x-app"],
+    );
+    let accept = names.iter().position(|name| name == "accept").unwrap();
+    assert_eq!(names[accept + 1], "authorization");
+    assert_eq!(rig.header(0, "x-claude-1p-request-class").as_deref(), Some("main"));
+
+    // oauth sits right behind claude-code; the new official beta survives.
+    let beta = rig.header(0, "anthropic-beta").unwrap();
+    let tokens: Vec<&str> = beta.split(',').collect();
+    assert_eq!(&tokens[..2], ["claude-code-20250219", "oauth-2025-04-20"], "{beta}");
+    assert!(tokens.contains(&"future-official-beta-2027-01-01"));
+
+    // The genuine billing block keeps its own fields; missing turn tags are
+    // completed from the same source as the prompt-id header; CCH is signed.
+    assert_eq!(billing_tag(&body, "cc_entrypoint").as_deref(), Some("sdk-cli"));
+    assert!(
+        body["system"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("cc_version=2.1.358.5fd;")
+    );
+    assert_eq!(billing_tag(&body, "cc_prompt_id").as_deref(), Some(prompt_id));
+    assert_eq!(billing_tag(&body, "cc_turn_origin").as_deref(), Some("sdk"));
+    assert_ne!(billing_tag(&body, "cch").as_deref(), Some("00000"));
+    // Genuine requests are not given fields the client did not choose.
+    assert!(body.get("diagnostics").is_none());
 }

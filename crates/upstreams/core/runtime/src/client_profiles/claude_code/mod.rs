@@ -1,6 +1,8 @@
 //! Claude Code client wire profile. Port of
 //! `upstreams/core/runtime/src/client-profiles/claude-code/index.ts`.
 
+pub mod capabilities;
+pub mod continuity;
 pub mod detection;
 pub mod headers;
 pub mod mimicry;
@@ -13,26 +15,33 @@ use floway_json::Json;
 use floway_platform::FileStore;
 use floway_upstream_shared::model::UpstreamModel;
 
+pub use capabilities::{ModelClass, RequestSummary};
+pub use continuity::{
+    CONTINUITY_MAX_ENTRIES, CONTINUITY_TTL_MS, ContinuityStore, ContinuityTicket, TurnInput, apply_turn_continuity,
+    is_new_prompt_turn,
+};
 pub use detection::{ParsedUserId, is_claude_code_shaped_request, parse_metadata_user_id};
 pub use headers::{
     ALLOWED_PASSTHROUGH_HEADER_NAMES, CLAUDE_CLI_VERSION, CLAUDE_CODE_BILLING_BETA, CLAUDE_CODE_HEADERS_HAIKU,
     CLAUDE_CODE_HEADERS_SONNET_OPUS, CONTEXT_1M_BETA, ClaudeCodeDeviceProfile, ClaudeCodeHeaderOptions, EFFORT_BETA,
-    EXTENDED_CACHE_TTL_BETA, FAST_MODE_BETA, STAINLESS_PACKAGE_VERSION, THINKING_BINDING_BETA, TOKEN_COUNTING_BETA,
-    assemble_claude_code_betas, build_claude_code_headers_with_options, build_claude_code_reshaped_headers,
-    filter_first_party_betas, is_allowed_claude_code_inbound_header, is_allowed_first_party_beta,
-    pick_claude_code_headers, sanitize_body_for_betas,
+    EXTENDED_CACHE_TTL_BETA, FAST_MODE_BETA, OAUTH_BETA, STAINLESS_PACKAGE_VERSION, THINKING_BINDING_BETA,
+    TOKEN_COUNTING_BETA, assemble_claude_code_betas, build_claude_code_headers_with_options,
+    build_claude_code_reshaped_headers, is_allowed_claude_code_inbound_header, pick_claude_code_headers,
+    sanitize_body_for_betas,
 };
 pub use mimicry::{
-    MimicryAccountContext, apply_claude_code_mimicry, apply_claude_code_mimicry_with_context, backfill_required_fields,
-    backfill_required_fields_with_mode, bind_account_metadata_user_id, hoist_user_system_to_messages,
-    inject_billing_block, inject_billing_block_with_version, inject_default_template, inject_identity_block,
-    synthesize_metadata_user_id,
+    MimicryAccountContext, RelocatedSystem, apply_claude_code_mimicry, apply_claude_code_mimicry_with_context,
+    backfill_required_fields, backfill_required_fields_with_mode, bind_account_metadata_user_id, inject_billing_block,
+    inject_billing_block_with_version, inject_default_template, inject_default_template_with_carried,
+    inject_identity_block, relocate_user_system, synthesize_metadata_user_id,
 };
 pub use system_blocks::{
-    ANTHROPIC_CACHE_BREAKPOINT_CAP, BILLING_CCH_XXH64_SEED, build_billing_block, compute_billing_cch_hex,
-    compute_cc_version_fingerprint, default_template_block, extract_first_user_text,
-    first_user_fingerprint_needs_unspill, identity_block, is_lean_prompt_model, lean_template_block,
-    pick_default_template_block, sign_billing_cch_in_json, trim_caller_cache_breakpoints, xxhash64,
+    ANTHROPIC_CACHE_BREAKPOINT_CAP, BILLING_CCH_XXH64_SEED, billing_cch_digits, billing_text_cch_range,
+    build_billing_block, compute_billing_cch_hex, compute_billing_cch_hex_from_zeroed_json,
+    compute_cc_version_fingerprint, default_cache_control, default_template_block, extract_fingerprint_user_text,
+    extract_first_user_text, first_user_fingerprint_needs_unspill, identity_block, is_internal_user_text,
+    is_lean_prompt_model, lean_template_block, normalize_cache_control_scope, pick_default_template_block,
+    sign_billing_cch_in_json, trim_caller_cache_breakpoints, xxhash64,
 };
 pub use tool_cloak::{ToolCloakMap, cloak_request_tools, restore_tool_names_in_event};
 
@@ -61,6 +70,29 @@ pub struct ShapedClaudeCodeRequest {
     pub headers: HttpHeaders,
     pub shaped: bool,
     pub tool_cloak: Option<ToolCloakMap>,
+}
+
+/// Genuine Claude Code keeps its own betas; first-party OAuth bearer calls
+/// additionally need `oauth-2025-04-20`, which the CLI itself sends right after
+/// `claude-code-20250219`.
+fn ensure_oauth_beta_after_claude_code(headers: &mut HttpHeaders) {
+    let Some(existing) = headers.get("anthropic-beta").map(str::to_owned) else {
+        return;
+    };
+    let mut tokens: Vec<&str> = existing
+        .split(',')
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .collect();
+    if tokens.contains(&OAUTH_BETA) {
+        return;
+    }
+    let at = tokens
+        .iter()
+        .position(|token| *token == CLAUDE_CODE_BILLING_BETA)
+        .map_or(0, |index| index + 1);
+    tokens.insert(at, OAUTH_BETA);
+    headers.set("anthropic-beta", tokens.join(","));
 }
 
 /// `shapeClaudeCodeRequest`.
@@ -97,6 +129,7 @@ pub fn shape_claude_code_request(input: ClaudeCodeProfileInput<'_>) -> Result<Sh
                     headers.set("x-claude-code-session-id", session_id);
                 }
             }
+            ensure_oauth_beta_after_claude_code(&mut headers);
         }
         return Ok(ShapedClaudeCodeRequest {
             payload,

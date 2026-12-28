@@ -13,8 +13,9 @@ use url::{Url, form_urlencoded};
 
 use crate::constants::{
     CLAUDE_CODE_AUTHORIZE_URL, CLAUDE_CODE_CLIENT_ID, CLAUDE_CODE_COOKIE_AUTHORIZE_BASE, CLAUDE_CODE_COOKIE_ORGS_URL,
-    CLAUDE_CODE_OAUTH_SCOPE, CLAUDE_CODE_OAUTH_SETUP_TOKEN_SCOPE, CLAUDE_CODE_OAUTH_TOKEN_URL,
-    CLAUDE_CODE_OAUTH_USER_AGENT, CLAUDE_CODE_REDIRECT_URI, CLAUDE_CODE_SETUP_TOKEN_EXPIRES_IN_SECONDS,
+    CLAUDE_CODE_OAUTH_COOKIE_SCOPE, CLAUDE_CODE_OAUTH_SCOPE, CLAUDE_CODE_OAUTH_SETUP_TOKEN_SCOPE,
+    CLAUDE_CODE_OAUTH_TOKEN_URL, CLAUDE_CODE_OAUTH_USER_AGENT, CLAUDE_CODE_REDIRECT_URI,
+    CLAUDE_CODE_SETUP_TOKEN_EXPIRES_IN_SECONDS,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -424,4 +425,82 @@ pub async fn authorize_with_session_key(
 
     // 4. Exchange code for tokens.
     exchange_authorization_code(&code, &code_verifier, effective_state, kind, fetcher).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    use bytes::Bytes;
+    use floway_http::{BoxFuture, HttpError, HttpResponse, ResponseBody};
+
+    use super::*;
+
+    #[derive(Default)]
+    struct ScopeFetcher {
+        responses: Mutex<VecDeque<HttpResponse>>,
+        bodies: Mutex<Vec<Value>>,
+    }
+
+    impl ScopeFetcher {
+        fn with_responses() -> Arc<Self> {
+            let responses = [
+                r#"[{"uuid":"org-team","raven_type":"team"}]"#,
+                r#"{"redirect_uri":"https://platform.claude.com/oauth/code/callback?code=code&state=state"}"#,
+                r#"{"access_token":"at","refresh_token":"rt","expires_in":3600}"#,
+            ]
+            .into_iter()
+            .map(|body| HttpResponse {
+                status: 200,
+                status_text: String::new(),
+                headers: http::HeaderMap::new(),
+                body: ResponseBody::from_stream(Box::pin(futures_util::stream::once(async move {
+                    Ok(Bytes::from_static(body.as_bytes()))
+                }))),
+            })
+            .collect();
+            Arc::new(Self {
+                responses: Mutex::new(responses),
+                bodies: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn authorize_scope(&self) -> String {
+            self.bodies.lock().unwrap()[1]["scope"].as_str().unwrap().to_owned()
+        }
+    }
+
+    impl Fetcher for ScopeFetcher {
+        fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
+            let body = match request.body {
+                Some(RequestBody::Bytes(bytes)) => serde_json::from_slice(&bytes).unwrap(),
+                _ => Value::Null,
+            };
+            self.bodies.lock().unwrap().push(body);
+            Box::pin(async move { Ok(self.responses.lock().unwrap().pop_front().expect("scripted response")) })
+        }
+    }
+
+    #[tokio::test]
+    async fn browser_and_cookie_flows_use_their_own_scopes() {
+        let browser = authorize_url("state", "challenge", ClaudeCodeOAuthFlowKind::OAuth);
+        assert!(browser.starts_with("https://claude.com/cai/oauth/authorize?"));
+        assert!(
+            browser.contains(
+                &form_urlencoded::Serializer::new(String::new())
+                    .append_pair("scope", CLAUDE_CODE_OAUTH_SCOPE)
+                    .finish()[1..]
+            )
+        );
+
+        for (kind, expected) in [
+            (ClaudeCodeOAuthFlowKind::OAuth, CLAUDE_CODE_OAUTH_COOKIE_SCOPE),
+            (ClaudeCodeOAuthFlowKind::SetupToken, CLAUDE_CODE_OAUTH_SETUP_TOKEN_SCOPE),
+        ] {
+            let fetcher = ScopeFetcher::with_responses();
+            authorize_with_session_key("session", kind, &*fetcher).await.unwrap();
+            assert_eq!(fetcher.authorize_scope(), expected);
+        }
+    }
 }

@@ -9,13 +9,14 @@ use async_stream::stream;
 use floway_http::HttpHeaders;
 use floway_json::date;
 use floway_json::string::truncated;
-use floway_json::{Json, ObjectExt as _, json};
+use floway_json::{Json, ObjectExt as _, Unspiller, json};
 use floway_protocols::anthropic_messages::MessagesDecoder;
 use floway_protocols::common::{BufferedHttpBody, Decoded, HttpRequestBody, SseReadable, StreamDecoder};
 use floway_upstream_runtime::body::body_snippet;
 use floway_upstream_runtime::client_profiles::claude_code::{
-    ClaudeCodeDeviceProfile, ClaudeCodeProfileInput, ToolCloakMap, is_allowed_claude_code_inbound_header,
-    restore_tool_names_in_event, sign_billing_cch_in_json,
+    ClaudeCodeDeviceProfile, ClaudeCodeProfileInput, ContinuityStore, ContinuityTicket, ToolCloakMap, TurnInput,
+    apply_turn_continuity, billing_text_cch_range, compute_billing_cch_hex_from_zeroed_json,
+    is_allowed_claude_code_inbound_header, restore_tool_names_in_event,
 };
 use floway_upstream_runtime::compose::{streamed_with_model, with_model};
 use floway_upstream_runtime::http::set_anthropic_beta;
@@ -81,11 +82,14 @@ struct CooldownEntry {
 }
 
 /// Shared in-memory runtime caches per Claude Code upstream instance:
-/// per-account device fingerprints and temporary 529/429 cooldown windows.
+/// per-account device fingerprints, temporary 529/429 cooldown windows, and the
+/// bounded (1 h TTL) conversation continuity that links one request to the
+/// previous response.
 #[derive(Default)]
 pub struct ClaudeCodeRuntimeCaches {
     device_profiles: Mutex<HashMap<String, ClaudeCodeDeviceProfile>>,
     cooldowns: Mutex<HashMap<(String, Option<String>), CooldownEntry>>,
+    continuity: ContinuityStore,
 }
 
 impl ClaudeCodeRuntimeCaches {
@@ -95,15 +99,16 @@ impl ClaudeCodeRuntimeCaches {
         account: &ClaudeCodeAccountCredential,
     ) -> ClaudeCodeDeviceProfile {
         let mut profiles = self.device_profiles.lock();
-        profiles
-            .entry(upstream_id.to_owned())
-            .or_insert_with(|| {
-                account
-                    .device_fingerprint
-                    .clone()
-                    .unwrap_or_else(|| ClaudeCodeDeviceProfile::for_account(&account.account_uuid))
-            })
-            .clone()
+        let profile = profiles.entry(upstream_id.to_owned()).or_insert_with(|| {
+            account
+                .device_fingerprint
+                .clone()
+                .unwrap_or_else(|| ClaudeCodeDeviceProfile::for_account(&account.account_uuid))
+        });
+        // A profile persisted under an older default would otherwise keep
+        // presenting that version forever.
+        profile.refresh_stale_version();
+        profile.clone()
     }
 
     pub fn observe_cc_headers(&self, upstream_id: &str, headers: &HttpHeaders) {
@@ -219,6 +224,31 @@ fn synthetic_429(message: &str, retry_at_iso: &str, now_ms: i64) -> OperationErr
     synthetic_429_seconds(message, retry_after_seconds)
 }
 
+/// Reserves an empty `Authorization` slot right behind `Accept`, as the
+/// mimicry profile does, so `set_secret` fills it in place and a genuine
+/// client's header order survives. Headers without `Accept` keep the secret's
+/// default (appended) position.
+fn reserve_authorization_slot(headers: HttpHeaders) -> HttpHeaders {
+    // Inbound headers are filtered to plain values; anything else is left as is.
+    if headers.has("authorization")
+        || !headers.has("accept")
+        || headers.iter().any(|entry| entry.plain_value().is_none())
+    {
+        return headers;
+    }
+    let mut out = HttpHeaders::new();
+    let mut reserved = false;
+    for entry in headers.iter() {
+        let value = entry.plain_value().unwrap_or_default();
+        out.append(&entry.name, value);
+        if !reserved && entry.name.eq_ignore_ascii_case("accept") {
+            out.append("Authorization", "");
+            reserved = true;
+        }
+    }
+    out
+}
+
 fn filter_inbound_headers(inbound: &HttpHeaders) -> HttpHeaders {
     let mut out = HttpHeaders::new();
     for entry in inbound.iter() {
@@ -242,46 +272,110 @@ fn one_line_error(message: &str) -> String {
 
 /// Signs the `cch=00000` placeholder inside `system[0].text` over the exact
 /// serialized outgoing JSON payload (matching CLIProxyAPI's signed OAuth path).
-fn sign_cch_in_body(body: &mut HttpRequestBody) {
+///
+/// The digits are located structurally in `payload.system[0].text`, never by
+/// searching the serialized body, so a billing header pasted into a message or
+/// tool result is neither rewritten nor mistaken for the real one. Spilled
+/// text is read back first (`unspill`) so the digest covers the bytes that are
+/// actually sent. Any failure propagates: an unsigned body is never sent.
+fn sign_cch_in_body(body: &mut HttpRequestBody, unspill: impl FnOnce(&Json) -> Result<Json>) -> Result<()> {
     let HttpRequestBody::Json(payload) = body else {
-        return;
+        return Ok(());
     };
-    if payload.contains_lazy_text() {
-        return;
-    }
-    let has_cch = payload
+    sign_cch_in_payload(payload, unspill)
+}
+
+fn billing_cch_slot(payload: &Json) -> Option<&str> {
+    payload
         .get("system")
         .and_then(Json::as_array)
-        .and_then(|s| s.first())
-        .and_then(|b| b.get("text"))
+        .and_then(|system| system.first())
+        .and_then(|block| block.get("text"))
         .and_then(Json::as_str)
-        .is_some_and(|t| t.contains("cch="));
-    if !has_cch {
-        return;
-    }
-    let Ok(serialized) = payload.stringify() else {
-        return;
-    };
-    let Some(signed) = sign_billing_cch_in_json(&serialized) else {
-        return;
-    };
-    let Some(marker_pos) = signed.find("cch=") else {
-        return;
-    };
-    let digest = &signed[marker_pos + 4..marker_pos + 9];
-    if let Some(sys_text) = payload
+        .filter(|text| billing_text_cch_range(text).is_some())
+}
+
+fn write_billing_cch(payload: &mut Json, digits: &str) -> Result<()> {
+    let block = payload
         .as_object_mut()
-        .and_then(|o| o.get_mut("system"))
+        .and_then(|object| object.get_mut("system"))
         .and_then(Json::as_array_mut)
-        .and_then(|arr| arr.first_mut())
+        .and_then(|system| system.first_mut())
         .and_then(Json::as_object_mut)
-        && let Some(text) = sys_text.get("text").and_then(Json::as_str)
-        && let Some(idx) = text.find("cch=")
-        && idx + 9 <= text.len()
-    {
-        let mut updated = text.to_owned();
-        updated.replace_range(idx + 4..idx + 9, digest);
-        sys_text.set("text", updated);
+        .context("system[0] disappeared while signing the billing block")?;
+    let mut text = block
+        .get("text")
+        .and_then(Json::as_str)
+        .map(str::to_owned)
+        .context("system[0].text is not inline text")?;
+    let range = billing_text_cch_range(&text).context("system[0].text lost its cch digits")?;
+    text.replace_range(range, digits);
+    block.set("text", text);
+    Ok(())
+}
+
+fn sign_cch_in_payload(payload: &mut Json, unspill: impl FnOnce(&Json) -> Result<Json>) -> Result<()> {
+    if billing_cch_slot(payload).is_none() {
+        return Ok(());
+    }
+    let mut view = if payload.contains_lazy_text() {
+        unspill(payload).context("Could not read spilled text back to sign the billing block")?
+    } else {
+        payload.clone()
+    };
+    // A genuine client may send its own digits: the digest is always over the
+    // zeroed form.
+    write_billing_cch(&mut view, "00000")?;
+    let serialized = view
+        .stringify()
+        .context("Could not serialize the request to sign the billing block")?;
+    let digest = compute_billing_cch_hex_from_zeroed_json(&serialized)
+        .context("Could not compute the billing block CCH digest")?;
+    write_billing_cch(payload, &digest)
+}
+
+/// A request's place in its conversation, committed once its response
+/// completes so the next request can chain to it.
+struct ContinuityCommit {
+    ticket: ContinuityTicket,
+    repo: Arc<dyn UpstreamRuntimeRepo>,
+}
+
+/// What the stream decoder learns from the events it forwards.
+struct StreamProgress {
+    terminal_event: Option<&'static str>,
+    message_id: Option<String>,
+    /// Anthropic's `request-id` (or `x-request-id`) response header.
+    request_id: Option<String>,
+    commit: Option<ContinuityCommit>,
+}
+
+impl StreamProgress {
+    /// Tracks the terminal event and the message ID. A completed message
+    /// (`message_stop`, after a `message_start` carrying an ID) commits the
+    /// conversation state right away, not when the consumer next polls.
+    fn observe(&mut self, event: &Json) {
+        match event.get("type").and_then(Json::as_str) {
+            Some("message_start") => {
+                if let Some(id) = event
+                    .get("message")
+                    .and_then(|message| message.get("id"))
+                    .and_then(Json::as_str)
+                {
+                    self.message_id = Some(id.to_owned());
+                }
+            }
+            Some("message_stop") => {
+                self.terminal_event = Some("message_stop");
+                if let (Some(commit), Some(message_id)) = (self.commit.take(), self.message_id.as_deref()) {
+                    commit
+                        .ticket
+                        .commit(message_id, self.request_id.as_deref(), commit.repo.now_ms());
+                }
+            }
+            Some("error") => self.terminal_event = Some("error"),
+            _ => {}
+        }
     }
 }
 
@@ -290,8 +384,13 @@ fn decode_claude_code_stream(
     model_id: String,
     head: &ResponseHead,
     tool_cloak: Option<ToolCloakMap>,
+    commit: Option<ContinuityCommit>,
 ) -> EventStream {
-    let request_id = head.headers.get("request-id").map(str::to_owned);
+    let request_id = head
+        .headers
+        .get("request-id")
+        .or_else(|| head.headers.get("x-request-id"))
+        .map(str::to_owned);
     let cf_ray = head.headers.get("cf-ray").map(str::to_owned);
     let trace_response = head.headers.get("traceresponse").map(str::to_owned);
 
@@ -299,7 +398,12 @@ fn decode_claude_code_stream(
         let mut decoder = MessagesDecoder;
         let mut raw_sse_frame_count: usize = 0;
         let mut raw_sse_frames: VecDeque<Value> = VecDeque::with_capacity(STREAM_DIAGNOSTIC_FRAME_LIMIT + 1);
-        let mut terminal_event: Option<&'static str> = None;
+        let mut progress = StreamProgress {
+            terminal_event: None,
+            message_id: None,
+            request_id: request_id.clone(),
+            commit,
+        };
         let mut stream_error: Option<String> = None;
 
         loop {
@@ -344,22 +448,14 @@ fn decode_claude_code_stream(
                     if let Some(map) = &tool_cloak {
                         restore_tool_names_in_event(map, &mut event);
                     }
-                    if event.get("type").and_then(Json::as_str) == Some("message_stop") {
-                        terminal_event = Some("message_stop");
-                    } else if event.get("type").and_then(Json::as_str) == Some("error") {
-                        terminal_event = Some("error");
-                    }
+                    progress.observe(&event);
                     yield Ok(event);
                 }
                 Ok(Decoded::Last(mut event)) => {
                     if let Some(map) = &tool_cloak {
                         restore_tool_names_in_event(map, &mut event);
                     }
-                    if event.get("type").and_then(Json::as_str) == Some("message_stop") {
-                        terminal_event = Some("message_stop");
-                    } else if event.get("type").and_then(Json::as_str) == Some("error") {
-                        terminal_event = Some("error");
-                    }
+                    progress.observe(&event);
                     frames.finish();
                     yield Ok(event);
                     break;
@@ -370,11 +466,7 @@ fn decode_claude_code_stream(
                         if let Some(map) = &tool_cloak {
                             restore_tool_names_in_event(map, &mut event);
                         }
-                        if event.get("type").and_then(Json::as_str) == Some("message_stop") {
-                            terminal_event = Some("message_stop");
-                        } else if event.get("type").and_then(Json::as_str) == Some("error") {
-                            terminal_event = Some("error");
-                        }
+                        progress.observe(&event);
                         yield Ok(event);
                     }
                     break;
@@ -391,6 +483,7 @@ fn decode_claude_code_stream(
             }
         }
 
+        let terminal_event = progress.terminal_event;
         if terminal_event.is_none() || stream_error.is_some() {
             let last_frames = Value::Array(raw_sse_frames.into_iter().collect()).to_string();
             tracing::warn!(
@@ -408,20 +501,50 @@ fn decode_claude_code_stream(
     })
 }
 
-fn decode_framed_messages(
+/// Most of an error body kept when it arrives framed as server-sent events.
+const ERROR_BODY_LIMIT: usize = 64 * 1024;
+
+/// A non-2xx response framed as SSE, which must classify like any other error
+/// (401 refresh, 429/529 cooldown) rather than reach the caller as a stream.
+/// The frames' data is read back as the error body; a read failure keeps what
+/// arrived, since the status line already decides the classification.
+async fn error_from_sse(head: ResponseHead, mut frames: SseStream) -> OperationError {
+    let mut text = String::new();
+    while text.len() < ERROR_BODY_LIMIT {
+        let piece = match frames.next().await {
+            Some(Ok(SseReadable::Event(frame))) => frame.data,
+            Some(Ok(SseReadable::Raw(raw))) => raw,
+            Some(Err(_)) | None => break,
+        };
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&piece);
+    }
+    frames.finish();
+    let body = match floway_json::parse(&text) {
+        Ok(json) => BufferedHttpBody::Json(json),
+        Err(_) => BufferedHttpBody::Text(text),
+    };
+    decode_error_body::<AnthropicMessages>(head, body)
+}
+
+async fn decode_framed_messages(
     model_id: &str,
     response: FramedResponse,
     tool_cloak: Option<ToolCloakMap>,
+    commit: Option<ContinuityCommit>,
 ) -> Result<OperationOk<EventStream>, OperationError> {
     let FramedResponse { head, body } = response;
-    if !head.is_success()
-        && let FramedBody::Buffered(body) = body
-    {
-        return Err(decode_error_body::<AnthropicMessages>(head, body));
+    if !head.is_success() {
+        return Err(match body {
+            FramedBody::Buffered(body) => decode_error_body::<AnthropicMessages>(head, body),
+            FramedBody::Sse(frames) => error_from_sse(head, frames).await,
+        });
     }
     match body {
         FramedBody::Sse(frames) => {
-            let stream = decode_claude_code_stream(frames, model_id.to_owned(), &head, tool_cloak);
+            let stream = decode_claude_code_stream(frames, model_id.to_owned(), &head, tool_cloak, commit);
             Ok(OperationOk { head, body: stream })
         }
         FramedBody::Buffered(body) => {
@@ -709,11 +832,19 @@ async fn load_account(
     Ok(account)
 }
 
+/// A built Messages request with what its response needs afterwards.
+struct PreparedMessages {
+    request: OutboundHttpRequest,
+    tool_cloak: Option<ToolCloakMap>,
+    /// Absent for probes, helpers and subagents, which carry no continuity.
+    ticket: Option<ContinuityTicket>,
+}
+
 fn build_messages_request(
     call: &MessagesCall,
     account: &ClaudeCodeAccountCredential,
     caches: &ClaudeCodeRuntimeCaches,
-) -> Result<(OutboundHttpRequest, Option<ToolCloakMap>)> {
+) -> Result<PreparedMessages> {
     let profile = caches.resolve_device_profile(&call.upstream.id, account);
     let mut headers = filter_inbound_headers(&call.headers);
     set_anthropic_beta(&mut headers, &call.request.anthropic_beta);
@@ -738,17 +869,34 @@ fn build_messages_request(
     if shaped.shaped && !had_content_type {
         shaped.headers.set("content-type", "application/json");
     }
+    if shaped.shaped {
+        shaped.headers = reserve_authorization_slot(shaped.headers);
+    }
+    // Continuity edits the billing tags, so it runs before the CCH signature
+    // that covers them.
+    let ticket = apply_turn_continuity(
+        &mut shaped.payload,
+        &mut shaped.headers,
+        &TurnInput {
+            store: &caches.continuity,
+            upstream_id: &call.upstream.id,
+            now_ms: call.services.repo.now_ms(),
+            genuine_client: shaped.shaped,
+        },
+    );
     let mut body = streamed_with_model(&shaped.payload, &call.model.upstream_model_id)?;
-    sign_cch_in_body(&mut body);
-    Ok((
-        OutboundHttpRequest {
+    let files = &call.services.files;
+    sign_cch_in_body(&mut body, |payload| Ok(Unspiller::new(files).all(payload)?))?;
+    Ok(PreparedMessages {
+        request: OutboundHttpRequest {
             url: ANTHROPIC_MESSAGES_ENDPOINT.to_owned(),
             method: "POST",
             headers: shaped.headers,
             body,
         },
-        shaped.tool_cloak,
-    ))
+        tool_cloak: shaped.tool_cloak,
+        ticket,
+    })
 }
 
 fn build_count_tokens_request(
@@ -777,6 +925,9 @@ fn build_count_tokens_request(
     if shaped.shaped && !had_content_type {
         shaped.headers.set("content-type", "application/json");
     }
+    if shaped.shaped {
+        shaped.headers = reserve_authorization_slot(shaped.headers);
+    }
     if let Some(obj) = shaped.payload.as_object_mut() {
         for field in COUNT_TOKENS_DISALLOWED_FIELDS {
             obj.shift_remove(*field);
@@ -793,14 +944,15 @@ fn build_count_tokens_request(
 
 async fn send_messages_with_lease(
     call: &MessagesCall,
-    base: &OutboundHttpRequest,
+    prepared: &PreparedMessages,
     lease: &AccessTokenLease,
-    tool_cloak: Option<ToolCloakMap>,
 ) -> MessagesAnswer {
-    let mut outbound = base.clone();
+    let mut outbound = prepared.request.clone();
+    // Fills the empty `Authorization` slot the profile reserved behind
+    // `Accept`, so the wire keeps Claude Code's header order and casing.
     outbound
         .headers
-        .set_secret("authorization", format!("Bearer {}", lease.entry.token));
+        .set_secret("Authorization", format!("Bearer {}", lease.entry.token));
     let sent = exchange(&call.services, &call.upstream, outbound).await;
     let outcome = match sent.outcome {
         Ok(framed) => {
@@ -810,7 +962,19 @@ async fn send_messages_with_lease(
                 &call.model.upstream_model_id,
                 &framed,
             );
-            decode_framed_messages(&call.model.upstream_model_id, framed, tool_cloak)
+            // A retry after a 401 reuses the same ticket: only the response
+            // that completes commits, so the counters advance once.
+            let commit = prepared.ticket.clone().map(|ticket| ContinuityCommit {
+                ticket,
+                repo: call.services.repo.clone(),
+            });
+            decode_framed_messages(
+                &call.model.upstream_model_id,
+                framed,
+                prepared.tool_cloak.clone(),
+                commit,
+            )
+            .await
         }
         Err(error) => Err(error),
     };
@@ -828,7 +992,7 @@ async fn send_count_tokens_with_lease(
     let mut outbound = base.clone();
     outbound
         .headers
-        .set_secret("authorization", format!("Bearer {}", lease.entry.token));
+        .set_secret("Authorization", format!("Bearer {}", lease.entry.token));
     let sent = exchange(&call.services, &call.upstream, outbound).await;
     let outcome = match sent.outcome {
         Ok(framed) => {
@@ -857,7 +1021,7 @@ async fn serve_messages(
         Ok(account) => account,
         Err(error) => return Exchange::undialed(error),
     };
-    let (prepared, tool_cloak) = match build_messages_request(call, &account, caches) {
+    let prepared = match build_messages_request(call, &account, caches) {
         Ok(prepared) => prepared,
         Err(error) => return Exchange::undialed(OperationError::Internal(error)),
     };
@@ -873,7 +1037,7 @@ async fn serve_messages(
         Err(error) => return Exchange::undialed(map_token_error(error)),
     };
 
-    let first_answer = send_messages_with_lease(call, &prepared, &first_lease, tool_cloak.clone()).await;
+    let first_answer = send_messages_with_lease(call, &prepared, &first_lease).await;
 
     let final_answer = if first_answer
         .outcome
@@ -891,7 +1055,7 @@ async fn serve_messages(
             Ok(lease) => lease,
             Err(error) => return Exchange::undialed(map_token_error(error)),
         };
-        send_messages_with_lease(call, &prepared, &retry_lease, tool_cloak).await
+        send_messages_with_lease(call, &prepared, &retry_lease).await
     } else {
         first_answer
     };
@@ -982,5 +1146,143 @@ pub fn claude_code_pipelines(tokens: &Arc<AccessTokens>, caches: &Arc<ClaudeCode
             Box::pin(async move { serve_count_tokens(&tokens, &caches, &call).await })
         })),
         ..UpstreamPipelines::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use floway_json::{ExternalBlobEncoding, ExternalBlobRef, LazyTextChunk, Text};
+    use floway_platform::FileStore;
+    use sha2::{Digest as _, Sha256};
+
+    use super::*;
+
+    const PLACEHOLDER: &str = "x-anthropic-billing-header: cc_version=2.1.358.5fd; cc_entrypoint=cli; cch=00000;";
+
+    fn billing_text(payload: &Json) -> String {
+        payload
+            .get("system")
+            .and_then(Json::as_array)
+            .and_then(|system| system[0].get("text"))
+            .and_then(Json::as_str)
+            .unwrap()
+            .to_owned()
+    }
+
+    fn digits(text: &str) -> &str {
+        let start = text.find("cch=").unwrap() + 4;
+        &text[start..start + 5]
+    }
+
+    fn payload_with_user_text(user: impl Into<Json>) -> Json {
+        let user: Json = user.into();
+        json!({
+            "model": "claude-opus-5-6",
+            "messages": json!([json!({ "role": "user", "content": user })]),
+            "system": json!([json!({ "type": "text", "text": PLACEHOLDER })]),
+        })
+    }
+
+    fn no_unspill(_: &Json) -> Result<Json> {
+        anyhow::bail!("nothing is spilled in this payload")
+    }
+
+    #[test]
+    fn signs_only_the_real_billing_block_even_when_a_message_quotes_a_full_header() {
+        let quoted = "pasted: x-anthropic-billing-header: cc_version=2.1.1.abc; cc_entrypoint=cli; cch=00000;";
+        let mut payload = payload_with_user_text(quoted);
+        sign_cch_in_payload(&mut payload, no_unspill).unwrap();
+
+        let signed = billing_text(&payload);
+        assert_ne!(digits(&signed), "00000", "{signed}");
+        let message = payload
+            .get("messages")
+            .and_then(Json::as_array)
+            .and_then(|messages| messages[0].get("content"))
+            .and_then(Json::as_str)
+            .unwrap();
+        assert_eq!(message, quoted, "the user's text is never rewritten");
+
+        // The quoted text takes no part in locating the digits: the same real
+        // block signs identically wherever the quote sits.
+        let mut again = payload_with_user_text(quoted);
+        sign_cch_in_payload(&mut again, no_unspill).unwrap();
+        assert_eq!(billing_text(&again), signed);
+        let mut other = payload_with_user_text("different text");
+        sign_cch_in_payload(&mut other, no_unspill).unwrap();
+        assert_ne!(billing_text(&other), signed);
+    }
+
+    #[test]
+    fn a_genuine_clients_own_digits_do_not_change_the_signature() {
+        let mut fresh = payload_with_user_text("hi");
+        sign_cch_in_payload(&mut fresh, no_unspill).unwrap();
+        let mut genuine = payload_with_user_text("hi");
+        write_billing_cch(&mut genuine, "abcde").unwrap();
+        sign_cch_in_payload(&mut genuine, no_unspill).unwrap();
+        assert_eq!(billing_text(&genuine), billing_text(&fresh));
+    }
+
+    #[test]
+    fn spilled_text_is_read_back_and_signed_not_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files = FileStore::open(tmp.path()).unwrap();
+        let blob_text = "a long pasted file ".repeat(64);
+        files.put_blocking("blob-1", blob_text.as_bytes()).unwrap();
+        let spilled = Text::from_chunks([
+            LazyTextChunk::Inline("see: ".into()),
+            LazyTextChunk::Blob(
+                ExternalBlobRef {
+                    file_key: "blob-1".to_owned(),
+                    encoding: ExternalBlobEncoding::Utf8,
+                    raw_byte_length: blob_text.len() as u64,
+                    text_byte_length: blob_text.len() as u64,
+                    json_escaped_byte_length: blob_text.len() as u64,
+                    sha256: floway_json::encode_hex(&Sha256::digest(blob_text.as_bytes())),
+                    text_hash: None,
+                }
+                .into(),
+            ),
+        ]);
+        let mut payload = payload_with_user_text(Json::from(spilled));
+        assert!(payload.contains_lazy_text());
+        sign_cch_in_payload(&mut payload, |p| Ok(Unspiller::new(&files).all(p)?)).unwrap();
+        assert_ne!(digits(&billing_text(&payload)), "00000");
+        assert!(payload.contains_lazy_text(), "the body stays spilled for sending");
+
+        // It equals the signature of the same request with the text inline.
+        let mut inline = payload_with_user_text(format!("see: {blob_text}"));
+        sign_cch_in_payload(&mut inline, no_unspill).unwrap();
+        assert_eq!(billing_text(&payload), billing_text(&inline));
+    }
+
+    #[test]
+    fn an_unreadable_spill_fails_instead_of_sending_an_unsigned_body() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files = FileStore::open(tmp.path()).unwrap();
+        let spilled = Text::from_chunks([LazyTextChunk::Blob(
+            ExternalBlobRef {
+                file_key: "missing".to_owned(),
+                encoding: ExternalBlobEncoding::Utf8,
+                raw_byte_length: 4,
+                text_byte_length: 4,
+                json_escaped_byte_length: 4,
+                sha256: String::new(),
+                text_hash: None,
+            }
+            .into(),
+        )]);
+        let mut payload = payload_with_user_text(Json::from(spilled));
+        let error = sign_cch_in_payload(&mut payload, |p| Ok(Unspiller::new(&files).all(p)?)).unwrap_err();
+        assert!(format!("{error:#}").contains("spilled text"), "{error:#}");
+        assert_eq!(digits(&billing_text(&payload)), "00000");
+    }
+
+    #[test]
+    fn requests_without_a_billing_block_are_left_alone() {
+        let mut payload = json!({ "messages": json!([json!({ "role": "user", "content": "hi" })]) });
+        let before = payload.clone();
+        sign_cch_in_payload(&mut payload, no_unspill).unwrap();
+        assert_eq!(payload, before);
     }
 }

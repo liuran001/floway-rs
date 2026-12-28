@@ -1,5 +1,8 @@
 //! Complete re-mimicry pipeline for non-CC-shaped inbound traffic. Port of
-//! `upstreams/core/runtime/src/client-profiles/claude-code/mimicry.ts`.
+//! `upstreams/core/runtime/src/client-profiles/claude-code/mimicry.ts`, with the
+//! system-prompt placement and default fields of CLIProxyAPI `main`
+//! (`claude_executor_cloaking.go`): caller system text becomes `role=system`
+//! messages on models that accept them, with no synthetic acknowledgement turn.
 
 use std::collections::HashSet;
 
@@ -12,26 +15,78 @@ use sha2::{Digest as _, Sha256};
 
 use crate::uuid;
 
+use super::capabilities::ModelClass;
 use super::detection::parse_metadata_user_id;
 use super::headers::CLAUDE_CLI_VERSION;
 use super::system_blocks::{
-    IDENTITY_BLOCK_TEXT, build_billing_block, compute_cc_version_fingerprint, extract_first_user_text,
-    first_user_fingerprint_needs_unspill, identity_block, pick_default_template_block, trim_caller_cache_breakpoints,
+    IDENTITY_BLOCK_TEXT, build_billing_block, compute_cc_version_fingerprint, default_cache_control,
+    extract_fingerprint_user_text, first_user_fingerprint_needs_unspill, identity_block, normalize_cache_control_scope,
+    pick_default_template_block, trim_caller_cache_breakpoints,
 };
-
-/// Synthetic assistant turn closing the hoisted user/assistant pair so
-/// Anthropic's role-alternation guard stays satisfied. Matches sub2api:
-/// <https://github.com/Wei-Shaw/sub2api/blob/4a5665da5b2c6b83c4597844ea6e573746c821b1/backend/internal/service/gateway_service.go#L4480-L4486>
-const SYNTHETIC_ACK: &str = "Understood. I will follow these instructions.";
 
 /// `backfillRequiredFields`.
 pub fn backfill_required_fields(payload: Json, model: &UpstreamModel) -> Result<Json> {
     backfill_required_fields_with_mode(payload, model, false)
 }
 
+/// Whether a forced tool choice rules out extended thinking.
+fn forces_tool_use(obj: &JsonObject) -> bool {
+    matches!(
+        obj.get("tool_choice")
+            .and_then(|choice| choice.get("type"))
+            .and_then(Json::as_str),
+        Some("any" | "tool")
+    )
+}
+
+/// Defaults Claude Code itself sends on the 5.x models: adaptive thinking with
+/// the progress display, `output_config.effort = "medium"` and an empty
+/// `diagnostics` chain. Models outside that generation, a thinking-disabled
+/// request, a forced tool choice and a non-default temperature are left alone,
+/// because the fields would be rejected or change what the caller asked for.
+fn backfill_modern_defaults(next: &mut JsonObject, model: ModelClass) {
+    if !model.accepts_modern_defaults() {
+        return;
+    }
+    let temperature_ok = next
+        .get("temperature")
+        .is_none_or(|t| t.is_null() || t.as_f64() == Some(1.0));
+    let thinking_absent = next.get("thinking").is_none_or(Json::is_null);
+    if thinking_absent && model.uses_progress_display() && temperature_ok && !forces_tool_use(next) {
+        next.set("thinking", json!({ "type": "adaptive" }));
+    }
+    let thinking_type = next
+        .get("thinking")
+        .and_then(|t| t.get("type"))
+        .and_then(Json::as_str)
+        .unwrap_or("")
+        .to_owned();
+    if matches!(thinking_type.as_str(), "adaptive" | "enabled")
+        && model.uses_progress_display()
+        && let Some(thinking) = next.get_mut("thinking").and_then(Json::as_object_mut)
+        && thinking.get("display").is_none_or(Json::is_null)
+    {
+        thinking.set("display", "updates");
+    }
+    if model.has_per_turn_effort() && thinking_type != "disabled" {
+        let output_config_absent = next.get("output_config").is_none_or(Json::is_null);
+        if output_config_absent {
+            next.set("output_config", json!({ "effort": "medium" }));
+        } else if let Some(config) = next.get_mut("output_config").and_then(Json::as_object_mut)
+            && config.get("effort").is_none_or(Json::is_null)
+        {
+            config.set("effort", "medium");
+        }
+    }
+    if next.get("diagnostics").is_none_or(Json::is_null) {
+        next.set("diagnostics", json!({ "previous_message_id": Json::Null }));
+    }
+}
+
 /// Backfills missing required Claude Code fields. When `first_party_oauth` is
-/// true, also backfills an empty `tools: []` array and default Claude Code
-/// `context_management` when thinking is enabled/adaptive (matching sub2api).
+/// true, also backfills an empty `tools: []` array, the 5.x default fields
+/// ([`backfill_modern_defaults`]) and default Claude Code `context_management`
+/// when thinking is enabled/adaptive (matching sub2api).
 pub fn backfill_required_fields_with_mode(
     payload: Json,
     model: &UpstreamModel,
@@ -49,6 +104,7 @@ pub fn backfill_required_fields_with_mode(
         if next.get("tools").is_none_or(Json::is_null) {
             next.set("tools", Json::array(Vec::new()));
         }
+        backfill_modern_defaults(&mut next, ModelClass::of(&model.upstream_model_id));
         let thinking_active = matches!(
             next.get("thinking").and_then(|t| t.get("type")).and_then(Json::as_str),
             Some("enabled" | "adaptive")
@@ -122,23 +178,6 @@ fn first_user_message_text(messages: &[Json], override_text: Option<&str>) -> Re
     Ok(joined)
 }
 
-fn has_non_empty_system_prompt(system: Option<&Json>) -> bool {
-    let Some(system) = system else {
-        return false;
-    };
-    if let Some(text) = system.as_text() {
-        return !text.is_empty();
-    }
-    system.as_array().is_some_and(|blocks| {
-        blocks.iter().any(|block| {
-            block
-                .get("text")
-                .and_then(Json::as_text)
-                .is_some_and(|text| !text.is_empty())
-        })
-    })
-}
-
 fn session_id_for_payload(
     upstream_id: &str,
     messages: &[Json],
@@ -171,9 +210,24 @@ fn format_user_id(device_id: &str, account_uuid: &str, session_id: &str, legacy_
     }
 }
 
+/// Rebinds the three identity members of an existing JSON `metadata.user_id`
+/// and keeps every other member (`cc_entrypoint`, fields newer clients add) in
+/// its place, so the real client's shape survives the rebinding.
+fn rebind_json_user_id(raw: &str, device_id: &str, account_uuid: &str, session_id: &str) -> Option<String> {
+    let mut parsed: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    let members = parsed.as_object_mut()?;
+    members.insert("device_id".to_owned(), device_id.into());
+    members.insert("account_uuid".to_owned(), account_uuid.into());
+    members.insert("session_id".to_owned(), session_id.into());
+    serde_json::to_string(&parsed).ok()
+}
+
 /// Rewrites `metadata.user_id` to bind an upstream subscription account's
 /// `device_id`, `account_uuid`, and isolated `session_id` (or optional rolling
 /// `session_mask_id`), returning the updated payload and effective session ID.
+/// An existing JSON `user_id` keeps all of its other members; the legacy
+/// `user_<device>_account_<uuid>_session_<uuid>` form stays legacy when
+/// `preserve_legacy_format` is set.
 ///
 /// Used on both genuine Claude Code passthrough and non-CC mimicry for
 /// first-party OAuth subscriptions so shared upstream accounts do not leak
@@ -208,7 +262,13 @@ pub fn bind_account_metadata_user_id(
         session_id_for_payload(upstream_id, messages, first_user_session_text)?
     };
     let use_legacy = preserve_legacy_format && parsed_existing.as_ref().is_some_and(|p| !p.is_new_format);
-    let user_id = format_user_id(&effective_device, effective_account, &effective_session, use_legacy);
+    let user_id = match (existing_raw, &parsed_existing) {
+        (Some(raw), Some(parsed)) if parsed.is_new_format => {
+            rebind_json_user_id(raw, &effective_device, effective_account, &effective_session)
+        }
+        _ => None,
+    }
+    .unwrap_or_else(|| format_user_id(&effective_device, effective_account, &effective_session, use_legacy));
 
     let mut next = obj.clone();
     let mut metadata = obj
@@ -223,9 +283,8 @@ pub fn bind_account_metadata_user_id(
 
 /// `synthesizeMetadataUserId`.
 ///
-/// Runs BEFORE `hoist_user_system_to_messages` so `session_id` derives from the
-/// caller's real first user message rather than the synthetic
-/// `[System Instructions]` turn.
+/// Runs BEFORE `relocate_user_system` so `session_id` derives from the
+/// caller's real first user message, not from relocated system text.
 /// <https://github.com/Wei-Shaw/sub2api/blob/4a5665da5b2c6b83c4597844ea6e573746c821b1/backend/internal/service/metadata_userid.go#L15>
 pub fn synthesize_metadata_user_id(
     payload: Json,
@@ -246,61 +305,228 @@ pub fn synthesize_metadata_user_id(
     Ok(next)
 }
 
-/// `hoistUserSystemToMessages`.
-///
-/// Moves caller-supplied `system` content into a synthetic leading
-/// user/assistant turn so `payload.system` is reserved for the three mimicry
-/// blocks.
-/// <https://github.com/Wei-Shaw/sub2api/blob/4a5665da5b2c6b83c4597844ea6e573746c821b1/backend/internal/service/gateway_service.go#L4480-L4486>
-pub fn hoist_user_system_to_messages(payload: Json) -> Result<Json> {
-    let obj = payload.as_object().context("Expected a JSON object")?;
-    let captured = match obj.get("system") {
-        None => Text::from(""),
-        Some(system) => {
-            if let Some(text) = system.as_text() {
-                text.clone()
-            } else if let Some(blocks) = system.as_array() {
-                let sep = Text::from("\n\n");
-                let mut pieces: Vec<&Text> = Vec::new();
-                for block in blocks {
-                    if let Some(text) = block.get("text").and_then(Json::as_text)
-                        && !text.is_empty()
-                    {
-                        if !pieces.is_empty() {
-                            pieces.push(&sep);
-                        }
-                        pieces.push(text);
-                    }
-                }
-                Text::concat(pieces)
-            } else {
-                Text::from("")
-            }
-        }
-    };
+/// One caller `system` block carried out of the top-level slot.
+struct SystemBlock {
+    text: Text,
+    cache_control: Option<Json>,
+}
 
+fn is_mimicry_owned_system_text(text: &Text) -> bool {
+    match text {
+        Text::Inline(text) => text.starts_with("x-anthropic-billing-header") || text.trim() == IDENTITY_BLOCK_TEXT,
+        Text::Lazy(_) => false,
+    }
+}
+
+/// Caller `system` blocks worth forwarding. The billing attribution and the
+/// Claude Code identity banner are mimicry-owned and dropped, so a caller that
+/// already sent them does not duplicate them.
+fn collect_system_blocks(system: Option<&Json>) -> Vec<SystemBlock> {
+    let Some(system) = system else {
+        return Vec::new();
+    };
+    if let Some(text) = system.as_text() {
+        return if text.is_empty() || is_mimicry_owned_system_text(text) {
+            Vec::new()
+        } else {
+            vec![SystemBlock {
+                text: text.clone(),
+                cache_control: None,
+            }]
+        };
+    }
+    system
+        .as_array()
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|block| {
+            let text = block.get("text").and_then(Json::as_text)?;
+            if text.is_empty() || is_mimicry_owned_system_text(text) {
+                return None;
+            }
+            Some(SystemBlock {
+                text: text.clone(),
+                cache_control: block.get("cache_control").filter(|cc| cc.is_truthy()).cloned(),
+            })
+        })
+        .collect()
+}
+
+fn text_block(text: Text, cache_control: Option<Json>) -> Json {
+    let mut block = JsonObject::new();
+    block.set("type", "text");
+    block.set("text", text);
+    if let Some(cache_control) = cache_control {
+        block.set("cache_control", cache_control);
+    }
+    block.into()
+}
+
+/// Whether the request already involves an advisor tool. Anthropic binds an
+/// advisor result to the conversation layout, so inserting turns into the
+/// history would invalidate it; the caller's system text then stays top-level.
+fn involves_advisor(obj: &JsonObject) -> bool {
+    let advisor_tool = obj.get("tools").and_then(Json::as_array).is_some_and(|tools| {
+        tools.iter().any(|tool| {
+            tool.get("type")
+                .and_then(Json::as_str)
+                .is_some_and(|kind| kind.trim().to_ascii_lowercase().starts_with("advisor_"))
+        })
+    });
+    advisor_tool
+        || obj.get("messages").and_then(Json::as_array).is_some_and(|messages| {
+            messages.iter().any(|message| {
+                message.get("content").and_then(Json::as_array).is_some_and(|blocks| {
+                    blocks.iter().any(|block| {
+                        matches!(
+                            block.get("type").and_then(Json::as_str),
+                            Some("advisor_tool_result" | "advisor_redacted_result")
+                        ) || (block.get("type").and_then(Json::as_str) == Some("server_tool_use")
+                            && block.get("name").and_then(Json::as_str) == Some("advisor"))
+                    })
+                })
+            })
+        })
+}
+
+fn first_user_message_index(messages: &[Json]) -> Option<usize> {
+    messages
+        .iter()
+        .position(|message| message.get("role").and_then(Json::as_str) == Some("user"))
+}
+
+/// Inserts `blocks` after the leading run of user turns as `role=system`
+/// messages (one per block, original `cache_control` kept). Returns `false`
+/// when the request has no user turn to anchor them to.
+fn insert_system_messages(next: &mut JsonObject, blocks: &mut Vec<SystemBlock>) -> bool {
+    let Some(messages) = next.get("messages").and_then(Json::as_array) else {
+        return false;
+    };
+    let Some(first_user) = first_user_message_index(messages) else {
+        return false;
+    };
+    let insert_at = messages[first_user..]
+        .iter()
+        .take_while(|message| message.get("role").and_then(Json::as_str) == Some("user"))
+        .count()
+        + first_user;
+    let mut out: Vec<Json> = Vec::with_capacity(messages.len() + blocks.len());
+    out.extend(messages[..insert_at].iter().cloned());
+    for block in blocks.drain(..) {
+        out.push(json!({
+            "role": "system",
+            "content": json!([text_block(block.text, block.cache_control)]),
+        }));
+    }
+    out.extend(messages[insert_at..].iter().cloned());
+    next.set("messages", Json::array(out));
+    true
+}
+
+/// Prepends `blocks` to the first user turn as `<system-reminder>` text, for
+/// models that reject a `role=system` message. Leading `tool_result` blocks
+/// stay first, as the Messages API requires.
+fn prepend_system_reminders(next: &mut JsonObject, blocks: &mut Vec<SystemBlock>) -> bool {
+    let Some(messages) = next.get("messages").and_then(Json::as_array) else {
+        return false;
+    };
+    let Some(first_user) = first_user_message_index(messages) else {
+        return false;
+    };
+    let mut content: Vec<Json> = match messages[first_user].get("content") {
+        Some(content) if content.as_text().is_some() => {
+            vec![text_block(
+                content.as_text().cloned().unwrap_or_else(|| Text::from("")),
+                None,
+            )]
+        }
+        Some(content) => content.as_array().map(<[Json]>::to_vec).unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let insert_at = content
+        .iter()
+        .take_while(|block| block.get("type").and_then(Json::as_str) == Some("tool_result"))
+        .count();
+    let reminders: Vec<Json> = blocks
+        .drain(..)
+        .map(|block| {
+            let open = Text::from("<system-reminder>\n");
+            let close = Text::from(if block.text_ends_with_newline() {
+                "</system-reminder>"
+            } else {
+                "\n</system-reminder>"
+            });
+            text_block(Text::concat([&open, &block.text, &close]), block.cache_control)
+        })
+        .collect();
+    content.splice(insert_at..insert_at, reminders);
+    let mut message = messages[first_user].as_object().cloned().unwrap_or_default();
+    message.set("content", Json::array(content));
+    let mut out = messages.to_vec();
+    out[first_user] = message.into();
+    next.set("messages", Json::array(out));
+    true
+}
+
+impl SystemBlock {
+    fn text_ends_with_newline(&self) -> bool {
+        match &self.text {
+            Text::Inline(text) => text.ends_with('\n'),
+            Text::Lazy(_) => false,
+        }
+    }
+}
+
+/// Where the caller's system text goes after the mimicry blocks take
+/// `payload.system`.
+pub struct RelocatedSystem {
+    pub payload: Json,
+    /// Blocks that must stay in the top-level `system` array behind the
+    /// mimicry blocks (advisor requests, or no user turn to attach to).
+    pub carried: Vec<Json>,
+}
+
+/// Moves caller-supplied `system` content out of `payload.system`, which is
+/// reserved for the mimicry blocks.
+///
+/// - Models that accept a mid-conversation `role=system` turn get one such
+///   message per caller block behind the leading user turn, with no synthetic
+///   acknowledgement and the caller's `cache_control` intact.
+/// - Claude 3/4 models, which reject that turn, get `<system-reminder>` blocks
+///   at the start of the first user turn instead.
+/// - Advisor requests keep the text top-level (see [`involves_advisor`]).
+///
+/// <https://raw.githubusercontent.com/router-for-me/CLIProxyAPI/main/internal/runtime/executor/claude_executor_cloaking.go>
+pub fn relocate_user_system(payload: Json, model_id: &str) -> Result<RelocatedSystem> {
+    let obj = payload.as_object().context("Expected a JSON object")?;
+    let mut blocks = collect_system_blocks(obj.get("system"));
     let mut next = obj.clone();
     next.shift_remove("system");
-
-    if !captured.is_empty() {
-        let prefix = Text::from("[System Instructions]\n");
-        let hoisted_text = Text::concat([&prefix, &captured]);
-        let mut messages = vec![
-            json!({
-                "role": "user",
-                "content": json!([json!({ "type": "text", "text": hoisted_text })]),
-            }),
-            json!({
-                "role": "assistant",
-                "content": json!([json!({ "type": "text", "text": SYNTHETIC_ACK })]),
-            }),
-        ];
-        if let Some(existing) = next.get("messages").and_then(Json::as_array) {
-            messages.extend(existing.iter().cloned());
-        }
-        next.set("messages", Json::array(messages));
+    if blocks.is_empty() {
+        return Ok(RelocatedSystem {
+            payload: next.into(),
+            carried: Vec::new(),
+        });
     }
-    Ok(next.into())
+    let placed = if involves_advisor(obj) {
+        false
+    } else if ModelClass::of(model_id).legacy_system_reminder {
+        prepend_system_reminders(&mut next, &mut blocks)
+    } else {
+        insert_system_messages(&mut next, &mut blocks)
+    };
+    let carried = if placed {
+        Vec::new()
+    } else {
+        blocks
+            .into_iter()
+            .map(|block| text_block(block.text, block.cache_control))
+            .collect()
+    };
+    Ok(RelocatedSystem {
+        payload: next.into(),
+        carried,
+    })
 }
 
 /// `injectBillingBlock`.
@@ -373,21 +599,39 @@ fn has_1h_after_system(payload: &JsonObject) -> bool {
 /// longer-before-shorter TTL ordering holds.
 /// <https://platform.claude.com/docs/en/build-with-claude/prompt-caching#mixing-different-ttls>
 pub fn inject_default_template(payload: Json, model_id: &str) -> Result<Json> {
+    inject_default_template_with_carried(payload, model_id, Vec::new())
+}
+
+/// [`inject_default_template`] that also keeps `carried` caller system blocks
+/// behind the template (see [`RelocatedSystem::carried`]).
+pub fn inject_default_template_with_carried(payload: Json, model_id: &str, carried: Vec<Json>) -> Result<Json> {
     let obj = payload.as_object().context("Expected a JSON object")?;
     let Some(system) = obj.get("system").and_then(Json::as_array) else {
         bail!("inject-default-template: expected system to be an array (inject-billing-block must run first)");
     };
     let mut template_block = pick_default_template_block(model_id);
-    if has_1h_after_system(obj)
-        && let Some(block_obj) = template_block.as_object_mut()
-    {
-        block_obj.set("cache_control", json!({ "type": "ephemeral", "ttl": "1h" }));
+    let upgrade_ttl = has_1h_after_system(obj);
+    if upgrade_ttl && let Some(block_obj) = template_block.as_object_mut() {
+        block_obj.set("cache_control", default_cache_control(true));
     }
     let mut next_system = system.to_vec();
+    if upgrade_ttl {
+        // The identity breakpoint sits before the template, so it needs the
+        // longer TTL too.
+        for block in &mut next_system {
+            if block.get("text").and_then(Json::as_str) == Some(IDENTITY_BLOCK_TEXT)
+                && let Some(block_obj) = block.as_object_mut()
+            {
+                block_obj.set("cache_control", default_cache_control(true));
+            }
+        }
+    }
     next_system.push(template_block);
+    let template_index = next_system.len() - 1;
+    next_system.extend(carried);
 
     let mut protected = HashSet::new();
-    protected.insert(next_system.len() - 1);
+    protected.insert(template_index);
     if let Some(identity_index) = next_system.iter().position(|block| {
         block.get("text").and_then(Json::as_str) == Some(IDENTITY_BLOCK_TEXT)
             && block.get("cache_control").is_some_and(Json::is_truthy)
@@ -397,7 +641,10 @@ pub fn inject_default_template(payload: Json, model_id: &str) -> Result<Json> {
 
     let mut next = obj.clone();
     next.set("system", Json::array(next_system));
-    Ok(trim_caller_cache_breakpoints(next.into(), &protected))
+    Ok(normalize_cache_control_scope(trim_caller_cache_breakpoints(
+        next.into(),
+        &protected,
+    )))
 }
 
 /// Additional account context for first-party OAuth mimicry.
@@ -412,7 +659,7 @@ pub struct MimicryAccountContext<'a> {
 
 /// `applyClaudeCodeMimicry`.
 ///
-/// Order is load-bearing: backfill -> synthesize `user_id` -> hoist system ->
+/// Order is load-bearing: backfill -> synthesize `user_id` -> relocate system ->
 /// billing block -> identity block -> default template.
 pub fn apply_claude_code_mimicry(
     payload: Json,
@@ -447,15 +694,9 @@ pub fn apply_claude_code_mimicry_with_context(
     };
     let has_lazy_session = session_parts.iter().any(|part| matches!(part, Text::Lazy(_)));
 
-    // When `payload.system` is non-empty, `hoist_user_system_to_messages`
-    // prepends the 22-byte inline `[System Instructions]\n` banner as the first
-    // user turn, covering all fingerprint indices (`[4, 7, 20]`) without
-    // reading blobs.
-    let first_text = if !has_non_empty_system_prompt(obj.get("system")) {
-        extract_first_user_text(&payload)
-    } else {
-        None
-    };
+    // The fingerprint reads the first real user text (internal reminder blocks
+    // are skipped), which relocating the caller's system text never changes.
+    let first_text = extract_fingerprint_user_text(&payload);
     let has_lazy_fingerprint = first_user_fingerprint_needs_unspill(first_text);
 
     let mut first_user_session_text: Option<String> = None;
@@ -493,7 +734,10 @@ pub fn apply_claude_code_mimicry_with_context(
     } else {
         synthesize_metadata_user_id(step1, upstream_id, first_user_session_text.as_deref())?
     };
-    let step3 = hoist_user_system_to_messages(step2)?;
+    let RelocatedSystem {
+        payload: step3,
+        carried,
+    } = relocate_user_system(step2, &model.upstream_model_id)?;
     let cli_version = ctx.cli_version.unwrap_or(CLAUDE_CLI_VERSION);
     let step4 = if model.options.anthropic_messages_strip_billing_attribution {
         let mut next = step3.as_object().context("Expected a JSON object")?.clone();
@@ -503,7 +747,7 @@ pub fn apply_claude_code_mimicry_with_context(
         inject_billing_block_with_version(step3, cli_version, first_user_fingerprint_text.as_deref())?
     };
     let step5 = inject_identity_block(step4)?;
-    inject_default_template(step5, &model.upstream_model_id)
+    inject_default_template_with_carried(step5, &model.upstream_model_id, carried)
 }
 
 #[cfg(test)]
@@ -513,7 +757,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mimicry_hoists_system_and_trims_cache_breakpoints() {
+    fn mimicry_relocates_system_as_role_system_and_trims_cache_breakpoints() {
         let mut model = UpstreamModel::listed("claude-opus-5-5");
         model.limits.max_output_tokens = Some(16384.0);
 
@@ -551,7 +795,7 @@ mod tests {
                 .get("text")
                 .and_then(Json::as_str)
                 .unwrap()
-                .starts_with("x-anthropic-billing-header: cc_version=2.1.333.")
+                .starts_with("x-anthropic-billing-header: cc_version=2.1.358.")
         );
         assert_eq!(system[1].get("text").and_then(Json::as_str), Some(IDENTITY_BLOCK_TEXT));
         assert_eq!(
@@ -563,12 +807,21 @@ mod tests {
         );
 
         let messages = out.get("messages").and_then(Json::as_array).unwrap();
-        assert_eq!(messages.len(), 3);
-        // Synthetic user + assistant turns hoisted before original user turn.
+        // The caller's system text becomes one `role=system` turn behind the
+        // user turn, with no synthetic acknowledgement.
+        assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].get("role").and_then(Json::as_str), Some("user"));
-        assert_eq!(messages[1].get("role").and_then(Json::as_str), Some("assistant"));
+        assert_eq!(messages[1].get("role").and_then(Json::as_str), Some("system"));
+        assert_eq!(
+            messages[1]
+                .get("content")
+                .and_then(Json::as_array)
+                .and_then(|blocks| blocks[0].get("text"))
+                .and_then(Json::as_str),
+            Some("Be helpful.")
+        );
         // 2 protected system breakpoints leave 2 for caller -> last 2 content blocks keep theirs; first & tool lose theirs.
-        let user_blocks = messages[2].get("content").and_then(Json::as_array).unwrap();
+        let user_blocks = messages[0].get("content").and_then(Json::as_array).unwrap();
         assert!(user_blocks[0].get("cache_control").is_none());
         assert!(user_blocks[1].get("cache_control").is_some());
         assert!(user_blocks[2].get("cache_control").is_some());
@@ -577,5 +830,117 @@ mod tests {
                 .get("cache_control")
                 .is_none()
         );
+        // Outside first-party OAuth the 5.x defaults stay off.
+        assert!(out.get("diagnostics").is_none());
+        // The template blocks are cached globally.
+        assert_eq!(
+            system[2]
+                .get("cache_control")
+                .and_then(|cc| cc.get("scope"))
+                .and_then(Json::as_str),
+            Some("global")
+        );
+    }
+
+    fn first_party(model_id: &str) -> Json {
+        let mut model = UpstreamModel::listed(model_id);
+        model.limits.max_output_tokens = Some(16384.0);
+        let payload = json!({ "messages": json!([json!({ "role": "user", "content": "hi" })]) });
+        apply_claude_code_mimicry_with_context(
+            payload,
+            &model,
+            "up-1",
+            None,
+            MimicryAccountContext {
+                first_party_oauth: true,
+                ..MimicryAccountContext::default()
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn modern_models_get_effort_diagnostics_and_thinking_defaults_on_first_party() {
+        let out = first_party("claude-opus-5-6");
+        assert_eq!(
+            out.get("diagnostics")
+                .and_then(|d| d.get("previous_message_id"))
+                .map(Json::is_null),
+            Some(true)
+        );
+        assert_eq!(
+            out.get("output_config")
+                .and_then(|config| config.get("effort"))
+                .and_then(Json::as_str),
+            Some("medium")
+        );
+        let thinking = out.get("thinking").unwrap();
+        assert_eq!(thinking.get("type").and_then(Json::as_str), Some("adaptive"));
+        assert_eq!(thinking.get("display").and_then(Json::as_str), Some("updates"));
+    }
+
+    #[test]
+    fn old_models_are_not_blindly_patched_on_first_party() {
+        let out = first_party("claude-sonnet-4-5-20250929");
+        assert!(out.get("diagnostics").is_none());
+        assert!(out.get("output_config").is_none());
+        assert!(out.get("thinking").is_none());
+    }
+
+    #[test]
+    fn legacy_models_get_system_reminders_and_no_modern_defaults() {
+        let mut model = UpstreamModel::listed("claude-sonnet-4-5-20250929");
+        model.limits.max_output_tokens = Some(8192.0);
+        let payload = json!({
+            "system": json!([json!({ "type": "text", "text": "Speak French.", "cache_control": json!({ "type": "ephemeral" }) })]),
+            "messages": json!([json!({ "role": "user", "content": "hi" })])
+        });
+
+        let out = apply_claude_code_mimicry(payload, &model, "up-1", None).unwrap();
+        let messages = out.get("messages").and_then(Json::as_array).unwrap();
+        assert_eq!(messages.len(), 1);
+        let blocks = messages[0].get("content").and_then(Json::as_array).unwrap();
+        assert_eq!(
+            blocks[0].get("text").and_then(Json::as_str),
+            Some("<system-reminder>\nSpeak French.\n</system-reminder>")
+        );
+        assert!(blocks[0].get("cache_control").is_some());
+        assert_eq!(blocks[1].get("text").and_then(Json::as_str), Some("hi"));
+        // Old models are not blindly patched with fields they may reject.
+        assert!(out.get("diagnostics").is_none());
+        assert!(out.get("output_config").is_none());
+        assert!(out.get("thinking").is_none());
+    }
+
+    #[test]
+    fn advisor_requests_keep_caller_system_after_the_template() {
+        let model = UpstreamModel::listed("claude-opus-5-5");
+        let payload = json!({
+            "system": "Be helpful.",
+            "tools": json!([json!({ "type": "advisor_20260301", "name": "advisor" })]),
+            "messages": json!([json!({ "role": "user", "content": "hi" })])
+        });
+
+        let out = apply_claude_code_mimicry(payload, &model, "up-1", None).unwrap();
+        let system = out.get("system").and_then(Json::as_array).unwrap();
+        assert_eq!(system.len(), 4);
+        assert_eq!(system[3].get("text").and_then(Json::as_str), Some("Be helpful."));
+        assert_eq!(out.get("messages").and_then(Json::as_array).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn caller_billing_and_identity_blocks_are_not_duplicated() {
+        let model = UpstreamModel::listed("claude-opus-5-5");
+        let payload = json!({
+            "system": json!([
+                json!({ "type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.1.abc; cc_entrypoint=cli; cch=00000;" }),
+                json!({ "type": "text", "text": IDENTITY_BLOCK_TEXT }),
+            ]),
+            "messages": json!([json!({ "role": "user", "content": "hi" })])
+        });
+
+        let out = apply_claude_code_mimicry(payload, &model, "up-1", None).unwrap();
+        assert_eq!(out.get("system").and_then(Json::as_array).unwrap().len(), 3);
+        assert_eq!(out.get("messages").and_then(Json::as_array).unwrap().len(), 1);
     }
 }

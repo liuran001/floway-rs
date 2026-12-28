@@ -127,7 +127,7 @@ fn prepare(request: &FetchRequest) -> Result<(ProxyRequestTarget, HttpRequest), 
         method: request.method.clone(),
         path,
         headers: headers
-            .map(|(name, value)| (name.to_lowercase(), value.clone()))
+            .map(|(name, value)| (if bun { name.clone() } else { name.to_lowercase() }, value.clone()))
             .collect(),
         body: request.body.clone(),
     };

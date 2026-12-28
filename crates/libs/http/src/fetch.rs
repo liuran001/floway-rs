@@ -1,33 +1,36 @@
 //! `Fetcher`, and the one that Node's own `fetch` was: HTTP/1.1 over pooled
 //! connections. Port of `platforms/node/src/fetch.ts` with what undici does
 //! under it.
+//!
+//! The head goes out as the caller wrote it: every line in its order and the
+//! case of its name, repeated names as separate lines, a credential where the
+//! caller put it. The lines the client adds itself follow the caller's, and
+//! only for names the caller did not give: undici's, or for the host Claude
+//! Code reaches with Bun's `fetch`, the ones Bun adds. The caller's
+//! Content-Length keeps its place with the body's real length; without one, it
+//! comes last.
 
 use std::future::Future;
-use std::io;
 use std::pin::Pin;
-use std::task::{Context, Poll};
+use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt, TryStreamExt};
-use http::header::{ACCEPT, ACCEPT_ENCODING, ACCEPT_LANGUAGE, CONTENT_LENGTH, LOCATION, USER_AGENT};
-use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
+use http::header::LOCATION;
+use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::{BodyExt, BodyStream as HttpBodyStream, Full, StreamBody};
 use hyper::body::{Frame, Incoming};
-use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::{Connected, Connection};
-use hyper_util::rt::{TokioExecutor, TokioIo};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tower_service::Service;
-use url::{Host, Url};
+use url::{Host, Position, Url};
 
 use crate::body::{ReplayableBody, RequestBody, ResponseBody};
+use crate::bun_fetch::{self, is_bun_fetch_target};
 use crate::client::HttpResponse;
 use crate::decode::decode_content_encoding;
 use crate::error::HttpError;
-use crate::io::BoxedIo;
-use crate::socket::{NOT_PUBLIC, connect_tcp, connect_tcp_public, is_public, normalize_dial_host};
-use crate::tls::{TlsClientProfile, TlsOptions, start_tls};
+use crate::ordered_head::WireLine;
+use crate::pool::{Origin, OutgoingBody, Pool};
+use crate::socket::{NOT_PUBLIC, is_public, normalize_dial_host};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -47,93 +50,17 @@ pub trait Fetcher: Send + Sync {
     fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>>;
 }
 
-struct Pooled(BoxedIo);
-
-impl AsyncRead for Pooled {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for Pooled {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.0).poll_write(cx, buf)
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_shutdown(cx)
-    }
-}
-
-impl Connection for Pooled {
-    fn connected(&self) -> Connected {
-        Connected::new()
-    }
-}
-
-/// Opens the pool's connections as a direct dial does.
-#[derive(Clone)]
-struct Connector {
-    only_public: bool,
-}
-
-impl Service<Uri> for Connector {
-    type Response = TokioIo<Pooled>;
-    type Error = io::Error;
-    type Future = BoxFuture<'static, io::Result<Self::Response>>;
-
-    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, uri: Uri) -> Self::Future {
-        let only_public = self.only_public;
-        Box::pin(async move {
-            let tls = uri.scheme_str() == Some("https");
-            let host = normalize_dial_host(uri.host().unwrap_or_default()).to_owned();
-            let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-            let connected = match only_public {
-                true => connect_tcp_public(&host, port).await?,
-                false => connect_tcp(&host, port).await?,
-            };
-            let mut stream: BoxedIo = Box::new(connected);
-            if tls {
-                let profile = TlsClientProfile::for_host(&host);
-                let alpn = match profile {
-                    TlsClientProfile::ClaudeCodeOAuth => None,
-                    _ => Some(vec!["http/1.1".to_owned()]),
-                };
-                let options = TlsOptions {
-                    host,
-                    alpn,
-                    profile,
-                    ..TlsOptions::default()
-                };
-                stream = start_tls(stream, &options).await?.0;
-            }
-            Ok(TokioIo::new(Pooled(stream)))
-        })
-    }
-}
-
-type OutgoingBody = UnsyncBoxBody<Bytes, HttpError>;
-
 /// The runtime's `fetch`. Clones share the pool.
 #[derive(Clone)]
 pub struct PooledFetcher {
-    client: Client<Connector, OutgoingBody>,
+    pool: Arc<Pool>,
     follows_redirects: bool,
 }
 
 impl PooledFetcher {
     fn new(only_public: bool, follows_redirects: bool) -> Self {
-        let client = Client::builder(TokioExecutor::new()).build(Connector { only_public });
         Self {
-            client,
+            pool: Arc::new(Pool::new(only_public)),
             follows_redirects,
         }
     }
@@ -209,38 +136,139 @@ fn outgoing(body: Option<&RequestBody>) -> OutgoingBody {
     }
 }
 
-/// The headers undici's `fetch` sends unless the caller does.
-/// <https://github.com/nodejs/undici/blob/7392d6f9f565e550e9047458c275ae77aeaefbb9/lib/web/fetch/index.js>
-fn default_headers(is_https: bool) -> [(HeaderName, &'static str); 5] {
-    let codings = if is_https { "br, gzip, deflate" } else { "gzip, deflate" };
-    [
-        (ACCEPT, "*/*"),
-        (ACCEPT_LANGUAGE, "*"),
-        (HeaderName::from_static("sec-fetch-mode"), "cors"),
-        (USER_AGENT, "node"),
-        (ACCEPT_ENCODING, codings),
-    ]
+/// The client whose own header lines a request carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Client {
+    /// undici under Node's `fetch`.
+    Undici,
+    /// Bun's `fetch`, which Claude Code reaches `api.anthropic.com` with:
+    /// see [`is_bun_fetch_target`].
+    BunFetch,
 }
 
-fn header_map(lines: &[(String, String)]) -> Result<HeaderMap, HttpError> {
-    let mut headers = HeaderMap::new();
+impl Client {
+    fn for_url(url: &Url) -> Self {
+        match is_bun_fetch_target(url.host_str().unwrap_or_default(), url.scheme() == "https") {
+            true => Self::BunFetch,
+            false => Self::Undici,
+        }
+    }
+
+    /// The lines it adds behind the caller's, in this order, unless the
+    /// caller gave one of that name.
+    fn own_lines(self, url: &Url) -> Vec<(&'static str, String)> {
+        let host = url.host_str().unwrap_or_default();
+        let authority = match url.port() {
+            Some(port) => format!("{host}:{port}"),
+            None => host.to_owned(),
+        };
+        match self {
+            // undici writes `host` and `connection` itself, and `fetch` adds
+            // the rest to the header list.
+            // <https://github.com/nodejs/undici/blob/7392d6f9f565e550e9047458c275ae77aeaefbb9/lib/web/fetch/index.js>
+            // <https://github.com/nodejs/undici/blob/7392d6f9f565e550e9047458c275ae77aeaefbb9/lib/dispatcher/client-h1.js>
+            Self::Undici => {
+                let codings = if url.scheme() == "https" {
+                    "br, gzip, deflate"
+                } else {
+                    "gzip, deflate"
+                };
+                vec![
+                    ("host", authority),
+                    ("connection", "keep-alive".to_owned()),
+                    ("accept", "*/*".to_owned()),
+                    ("accept-language", "*".to_owned()),
+                    ("sec-fetch-mode", "cors".to_owned()),
+                    ("user-agent", "node".to_owned()),
+                    ("accept-encoding", codings.to_owned()),
+                ]
+            }
+            Self::BunFetch => bun_fetch::own_lines(&authority),
+        }
+    }
+
+    fn content_length_name(self) -> &'static str {
+        match self {
+            Self::Undici => "content-length",
+            Self::BunFetch => bun_fetch::CONTENT_LENGTH,
+        }
+    }
+}
+
+/// The caller's lines as they go out. The body says how it is framed, so a
+/// Transfer-Encoding line is dropped, and only the first Content-Length line
+/// stays, to mark where the length goes.
+fn caller_lines(lines: &[(String, String)]) -> Result<Vec<WireLine>, HttpError> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut has_length = false;
     for (name, value) in lines {
         let invalid = || HttpError::Local(format!("Headers.append: {name:?} is an invalid header."));
-        let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| invalid())?;
+        HeaderName::from_bytes(name.as_bytes()).map_err(|_| invalid())?;
         // One byte per character, as a ByteString is sent.
         let bytes: Option<Vec<u8>> = value
             .trim_matches([' ', '\t', '\r', '\n'])
             .chars()
             .map(latin1)
             .collect();
-        let value = bytes.and_then(|bytes| HeaderValue::from_bytes(&bytes).ok());
-        headers.append(name, value.ok_or_else(invalid)?);
+        let value = bytes
+            .filter(|bytes| HeaderValue::from_bytes(bytes).is_ok())
+            .ok_or_else(invalid)?;
+        let is_length = name.eq_ignore_ascii_case("content-length");
+        if name.eq_ignore_ascii_case("transfer-encoding") || (is_length && has_length) {
+            continue;
+        }
+        has_length |= is_length;
+        out.push(WireLine {
+            name: name.clone(),
+            value: value.into(),
+        });
     }
-    Ok(headers)
+    Ok(out)
 }
 
 fn latin1(character: char) -> Option<u8> {
     u8::try_from(u32::from(character)).ok()
+}
+
+/// Every line of the head of a request to `url`, in wire order.
+fn head_lines(caller: &[WireLine], url: &Url, length: Option<u64>) -> Vec<WireLine> {
+    let client = Client::for_url(url);
+    let mut lines: Vec<(String, Bytes)> = caller
+        .iter()
+        .map(|line| (line.name.clone(), line.value.clone()))
+        .collect();
+    bun_fetch::fill_in(&mut lines, client.own_lines(url), length, client.content_length_name());
+    lines
+        .into_iter()
+        .map(|(name, value)| WireLine { name, value })
+        .collect()
+}
+
+/// The same lines for hyper, which frames the request by them.
+fn header_map(lines: &[WireLine]) -> Result<HeaderMap, HttpError> {
+    let mut map = HeaderMap::with_capacity(lines.len());
+    for line in lines {
+        let invalid = || HttpError::Local(format!("Headers.append: {:?} is an invalid header.", line.name));
+        let name = HeaderName::from_bytes(line.name.as_bytes()).map_err(|_| invalid())?;
+        let value = HeaderValue::from_maybe_shared(line.value.clone()).map_err(|_| invalid())?;
+        map.append(name, value);
+    }
+    Ok(map)
+}
+
+fn origin(url: &Url) -> Result<Origin, HttpError> {
+    let tls = match url.scheme() {
+        "https" => true,
+        "http" => false,
+        _ => return Err(failed("unknown scheme")),
+    };
+    let host = url.host_str().filter(|host| !host.is_empty());
+    let host = host.ok_or_else(|| failed("URL has no host"))?;
+    Ok(Origin {
+        tls,
+        host: normalize_dial_host(host).to_owned(),
+        port: url.port_or_known_default().unwrap_or(if tls { 443 } else { 80 }),
+    })
 }
 
 /// Fetch §http-network-fetch allows this many.
@@ -252,22 +280,19 @@ impl PooledFetcher {
             .map_err(|error| HttpError::Local(format!("Failed to parse URL from {}: {error}", request.url)))?;
         let mut method = Method::from_bytes(request.method.as_bytes())
             .map_err(|_| HttpError::Local(format!("'{}' is not a valid HTTP method.", request.method)))?;
-        let mut headers = header_map(&request.headers)?;
-        for (name, value) in default_headers(url.scheme() == "https") {
-            headers.entry(name).or_insert(HeaderValue::from_static(value));
-        }
-        headers.remove(CONTENT_LENGTH);
+        let mut headers = caller_lines(&request.headers)?;
         let mut body = request.body;
 
         for _ in 0..=MAX_REDIRECTS {
+            let origin = origin(&url)?;
+            let lines = head_lines(&headers, &url, body.as_ref().map(RequestBody::content_length));
             let mut sent = http::Request::new(outgoing(body.as_ref()));
             *sent.method_mut() = method.clone();
-            *sent.uri_mut() = url.as_str().parse().map_err(failed)?;
-            *sent.headers_mut() = headers.clone();
-            if let Some(body) = &body {
-                sent.headers_mut().insert(CONTENT_LENGTH, body.content_length().into());
-            }
-            let response = self.client.request(sent).await.map_err(failed)?;
+            *sent.uri_mut() = url[Position::BeforePath..Position::AfterQuery]
+                .parse()
+                .map_err(failed)?;
+            *sent.headers_mut() = header_map(&lines)?;
+            let response = self.pool.send(&origin, &lines, sent).await.map_err(failed)?;
             let Some(next) = redirect(&url, &response).filter(|_| self.follows_redirects) else {
                 return to_response(response);
             };
@@ -277,23 +302,22 @@ impl PooledFetcher {
                 StatusCode::SEE_OTHER => method != Method::GET,
                 _ => false,
             };
+            let mut drop_lines = |names: &[&str]| {
+                headers.retain(|line| !names.iter().any(|name| line.name.eq_ignore_ascii_case(name)));
+            };
             if drops_body {
                 method = Method::GET;
                 body = None;
-                for name in [
+                drop_lines(&[
                     "content-encoding",
                     "content-language",
                     "content-location",
                     "content-type",
-                ] {
-                    headers.remove(name);
-                }
+                ]);
             }
             // Fetch §http-redirect-fetch: credentials stay with their origin.
             if next.origin() != url.origin() {
-                for name in ["authorization", "proxy-authorization", "cookie", "host"] {
-                    headers.remove(name);
-                }
+                drop_lines(&["authorization", "proxy-authorization", "cookie", "host"]);
             }
             url = next;
         }
@@ -346,5 +370,92 @@ fn to_response(response: http::Response<Incoming>) -> Result<HttpResponse, HttpE
 impl Fetcher for PooledFetcher {
     fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
         Box::pin(self.run(request))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn caller(lines: &[(&str, &str)]) -> Vec<WireLine> {
+        let lines: Vec<(String, String)> = lines.iter().map(|(n, v)| ((*n).into(), (*v).into())).collect();
+        caller_lines(&lines).unwrap()
+    }
+
+    fn wire(lines: &[WireLine]) -> Vec<(String, String)> {
+        let text = |value: &Bytes| String::from_utf8(value.to_vec()).unwrap();
+        lines
+            .iter()
+            .map(|line| (line.name.clone(), text(&line.value)))
+            .collect()
+    }
+
+    fn pairs(lines: &[(&str, &str)]) -> Vec<(String, String)> {
+        lines.iter().map(|(n, v)| ((*n).into(), (*v).into())).collect()
+    }
+
+    #[test]
+    fn own_lines_only_fill_in_behind_the_callers() {
+        let url = Url::parse("http://[::1]:8080/a").unwrap();
+        let given = caller(&[
+            ("Accept", "application/json"),
+            ("Authorization", " Bearer k "),
+            ("x-a", "1"),
+            ("transfer-encoding", "chunked"),
+            ("Content-Length", "999"),
+            ("x-a", "2"),
+            ("content-length", "1"),
+            ("User-Agent", "agent"),
+        ]);
+        assert_eq!(
+            wire(&head_lines(&given, &url, Some(4))),
+            pairs(&[
+                ("Accept", "application/json"),
+                ("Authorization", "Bearer k"),
+                ("x-a", "1"),
+                ("Content-Length", "4"),
+                ("x-a", "2"),
+                ("User-Agent", "agent"),
+                ("host", "[::1]:8080"),
+                ("connection", "keep-alive"),
+                ("accept-language", "*"),
+                ("sec-fetch-mode", "cors"),
+                ("accept-encoding", "gzip, deflate"),
+            ])
+        );
+        // Without a body there is no length to give.
+        let lines = head_lines(&given, &url, None);
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.name.eq_ignore_ascii_case("content-length"))
+        );
+    }
+
+    #[test]
+    fn bun_adds_its_own_tail_for_claude_code_messages() {
+        let url = Url::parse("https://api.anthropic.com/v1/messages?beta=true").unwrap();
+        let given = caller(&[("Accept", "application/json"), ("Authorization", "Bearer k")]);
+        assert_eq!(
+            wire(&head_lines(&given, &url, Some(2))),
+            pairs(&[
+                ("Accept", "application/json"),
+                ("Authorization", "Bearer k"),
+                ("Connection", "keep-alive"),
+                ("Host", "api.anthropic.com"),
+                ("Accept-Encoding", "gzip, deflate, br, zstd"),
+                ("Content-Length", "2"),
+            ])
+        );
+        let url = Url::parse("https://platform.claude.com/v1/oauth/token").unwrap();
+        assert_eq!(Client::for_url(&url), Client::Undici);
+    }
+
+    #[test]
+    fn invalid_lines_are_refused_before_anything_is_sent() {
+        for (name, value) in [("bad name", "v"), ("x", "line\nbreak"), ("x", "\u{100}")] {
+            let error = caller_lines(&[(name.into(), value.into())]).unwrap_err();
+            assert!(matches!(error, HttpError::Local(message) if message.contains("is an invalid header")));
+        }
     }
 }

@@ -10,7 +10,7 @@ use crate::decode::decode_content_encoding;
 use crate::error::{HttpError, ProtocolErrorCode};
 use crate::io::BoxedIo;
 use crate::parser::{RawResponse, parse_http_response};
-use crate::request::{HttpRequest, normalize_request_head};
+use crate::request::{HttpRequest, StreamHead, bun_fetch_head, normalize_request_head};
 
 /// Plaintext size of one body write. Each write maps 1:1 to one record on a
 /// record-framed stream (TLS, Shadowsocks), as in the TS layer.
@@ -32,11 +32,24 @@ pub struct HttpResponse {
 /// connection is single-use (`Connection: close`) and closes once the body
 /// is read to its end or dropped.
 pub async fn fetch_on_stream(
-    mut stream: BoxedIo,
+    stream: BoxedIo,
     request: &HttpRequest,
     prefix: Option<Bytes>,
 ) -> Result<HttpResponse, HttpError> {
-    let headers = normalize_request_head(request)?;
+    fetch_on_stream_with(stream, request, prefix, &StreamHead::FetchOnStream).await
+}
+
+/// [`fetch_on_stream`] with the head of `head`.
+pub async fn fetch_on_stream_with(
+    mut stream: BoxedIo,
+    request: &HttpRequest,
+    prefix: Option<Bytes>,
+    head: &StreamHead,
+) -> Result<HttpResponse, HttpError> {
+    let headers = match head {
+        StreamHead::FetchOnStream => normalize_request_head(request)?,
+        StreamHead::BunFetch { authority } => bun_fetch_head(request, authority)?,
+    };
 
     let prefix = prefix.unwrap_or_default();
     let mut head = Vec::with_capacity(prefix.len() + 256);

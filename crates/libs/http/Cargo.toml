@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 async-compression.workspace = true
+# BoringSSL, the TLS library of Bun, for the hosts Claude Code reaches.
+boring = "5.7.2"
 bytes.workspace = true
 futures-util.workspace = true
 http.workspace = true
@@ -18,6 +20,7 @@ sha1.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-boring = "5.7.2"
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 tower-service.workspace = true
@@ -29,6 +32,7 @@ http.workspace = true
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde_json.workspace = true
 sha1.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

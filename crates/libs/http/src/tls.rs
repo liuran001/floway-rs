@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
+use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::client::{Resumption, WebPkiServerVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
@@ -19,27 +19,36 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
+use crate::boringssl::{self, ClaudeCodeStack, Handshake};
 use crate::io::{BoxedIo, PrefixedIo};
 use crate::socket::normalize_dial_host;
 
-/// TLS client profile controlling cipher suite order, ALPN, and session
-/// resumption so Anthropic first-party hosts see Node.js/OpenSSL-shaped
-/// handshakes (including ALPN-free HTTP/1.1 for OAuth control-plane hosts).
+/// The TLS client a host is reached as. `Default` is rustls. The Claude Code
+/// profiles are BoringSSL, the TLS library of Bun, set up as Claude Code's
+/// own stacks set it up, so that the ClientHello is the native one in every
+/// field and in its order (see `crate::boringssl`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TlsClientProfile {
     #[default]
     Default,
-    /// Node.js/OpenSSL-ordered cipher suites with HTTP/1.1 ALPN and session
-    /// resumption for `api.anthropic.com`.
+    /// Bun 1.5.0's `fetch`, which Claude Code 2.1.351 reaches
+    /// `api.anthropic.com` with, ALPN `http/1.1`: JA4
+    /// `t13d1713h1_5b57614c22b0_cede769a2fb3`. The
+    /// `t13d1713h1_5b57614c22b0_7f527383e249` of issue 8842 is the same
+    /// hello without the ML-DSA signature algorithms of later builds.
+    /// <https://github.com/router-for-me/CLIProxyAPI/blob/d7cf8b619c3f817540e4b9ec5761bf1eec1cf7b2/internal/runtime/executor/helps/utls_client.go#L199-L273>
+    /// <https://github.com/router-for-me/CLIProxyAPI/issues/8842>
     ClaudeCodeMessages,
-    /// Node.js/OpenSSL-ordered cipher suites with ALPN omitted (matching
-    /// Claude Code's OAuth control-plane HTTP/1.1 transport).
+    /// The ALPN-less stack of Claude Code, as captured from 2.1.332 (the
+    /// newest capture of it): undici's suite order, Bun's groups and key
+    /// shares, signature_algorithms without ML-DSA, and neither OCSP nor SCT
+    /// requests: JA4 `t13d181000_5d04281c6031_25d8bb11352d`.
+    /// <https://github.com/Wei-Shaw/sub2api/blob/02bf0d0/backend/internal/pkg/tlsfingerprint/claude_code_bun_profile.go>
     ClaudeCodeOAuth,
 }
 
 impl TlsClientProfile {
-    /// Automatically selects a first-party Claude TLS profile for known
-    /// Anthropic/Claude hosts.
+    /// The Claude Code profile of a host Claude Code reaches, or `Default`.
     pub fn for_host(host: &str) -> Self {
         let lower = host.trim_end_matches('.').to_ascii_lowercase();
         match lower.as_str() {
@@ -71,37 +80,6 @@ fn provider() -> Arc<CryptoProvider> {
     PROVIDER
         .get_or_init(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .clone()
-}
-
-/// Node.js (OpenSSL 3.x) cipher suite ordering over `aws-lc-rs`: TLS 1.3
-/// AES-256 -> ChaCha20 -> AES-128 followed by ECDHE TLS 1.2 suites.
-fn node_openssl_provider() -> Arc<CryptoProvider> {
-    static PROVIDER: OnceLock<Arc<CryptoProvider>> = OnceLock::new();
-    PROVIDER
-        .get_or_init(|| {
-            use rustls::crypto::aws_lc_rs::cipher_suite as cs;
-            let mut p = rustls::crypto::aws_lc_rs::default_provider();
-            p.cipher_suites = vec![
-                cs::TLS13_AES_256_GCM_SHA384,
-                cs::TLS13_CHACHA20_POLY1305_SHA256,
-                cs::TLS13_AES_128_GCM_SHA256,
-                cs::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-                cs::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-                cs::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
-                cs::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
-                cs::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-                cs::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-            ];
-            Arc::new(p)
-        })
-        .clone()
-}
-
-fn provider_for(profile: TlsClientProfile) -> Arc<CryptoProvider> {
-    match profile {
-        TlsClientProfile::Default => provider(),
-        TlsClientProfile::ClaudeCodeMessages | TlsClientProfile::ClaudeCodeOAuth => node_openssl_provider(),
-    }
 }
 
 fn roots() -> Arc<RootCertStore> {
@@ -209,92 +187,87 @@ impl ServerCertVerifier for InsecureVerifier {
     }
 }
 
-fn base_builder(profile: TlsClientProfile) -> rustls::ConfigBuilder<ClientConfig, rustls::WantsVerifier> {
-    ClientConfig::builder_with_provider(provider_for(profile))
+fn default_builder() -> rustls::ConfigBuilder<ClientConfig, rustls::WantsVerifier> {
+    ClientConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .expect("aws-lc-rs supports the default protocol versions")
 }
 
-fn client_config(options: &TlsOptions, host: &str) -> io::Result<Arc<ClientConfig>> {
-    let profile = options.profile;
-    let alpn: Vec<Vec<u8>> = match profile {
-        // Claude Code's OAuth HTTP/1.1 transport intentionally omits ALPN.
-        TlsClientProfile::ClaudeCodeOAuth => Vec::new(),
-        TlsClientProfile::ClaudeCodeMessages => match &options.alpn {
-            Some(list) => list.iter().map(|p| p.as_bytes().to_vec()).collect(),
-            None => vec![b"http/1.1".to_vec()],
-        },
-        TlsClientProfile::Default => options.alpn.iter().flatten().map(|p| p.as_bytes().to_vec()).collect(),
-    };
+/// The certificate check `options` asks for when it is not the Mozilla roots
+/// for `host`: none with `insecure`, else the roots for `verify_host`.
+fn custom_verifier(options: &TlsOptions, host: &str) -> io::Result<Option<Arc<dyn ServerCertVerifier>>> {
+    if options.insecure {
+        return Ok(Some(Arc::new(InsecureVerifier)));
+    }
     let identity = options
         .verify_host
         .as_deref()
         .map(normalize_dial_host)
         .filter(|v| *v != host);
+    match identity {
+        Some(identity) => Ok(Some(Arc::new(IdentityVerifier {
+            identity: server_name(identity)?,
+        }))),
+        None => Ok(None),
+    }
+}
 
-    // Cached common configs share TLS session resumption memory per profile.
-    if !options.insecure && identity.is_none() {
-        if profile == TlsClientProfile::Default && alpn.is_empty() {
+/// The rustls config of a `Default` host.
+fn client_config(options: &TlsOptions, verifier: Option<Arc<dyn ServerCertVerifier>>) -> Arc<ClientConfig> {
+    let alpn: Vec<Vec<u8>> = options.alpn.iter().flatten().map(|p| p.as_bytes().to_vec()).collect();
+    let Some(verifier) = verifier else {
+        if alpn.is_empty() {
+            // The common config is shared, and with it the sessions to resume.
             static DEFAULT: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-            return Ok(DEFAULT
-                .get_or_init(|| {
-                    Arc::new(
-                        base_builder(TlsClientProfile::Default)
-                            .with_root_certificates(roots())
-                            .with_no_client_auth(),
-                    )
-                })
-                .clone());
+            return DEFAULT
+                .get_or_init(|| Arc::new(default_builder().with_root_certificates(roots()).with_no_client_auth()))
+                .clone();
         }
-        if profile == TlsClientProfile::ClaudeCodeMessages && alpn.as_slice() == [b"http/1.1".to_vec()] {
-            static CC_MESSAGES: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-            return Ok(CC_MESSAGES
-                .get_or_init(|| {
-                    let mut cfg = base_builder(TlsClientProfile::ClaudeCodeMessages)
-                        .with_root_certificates(roots())
-                        .with_no_client_auth();
-                    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
-                    cfg.resumption = Resumption::in_memory_sessions(256);
-                    Arc::new(cfg)
-                })
-                .clone());
-        }
-        if profile == TlsClientProfile::ClaudeCodeOAuth {
-            static CC_OAUTH: OnceLock<Arc<ClientConfig>> = OnceLock::new();
-            return Ok(CC_OAUTH
-                .get_or_init(|| {
-                    let mut cfg = base_builder(TlsClientProfile::ClaudeCodeOAuth)
-                        .with_root_certificates(roots())
-                        .with_no_client_auth();
-                    cfg.alpn_protocols = Vec::new();
-                    cfg.resumption = Resumption::in_memory_sessions(64);
-                    Arc::new(cfg)
-                })
-                .clone());
-        }
-    }
-
-    let mut config = if options.insecure {
-        base_builder(profile)
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(InsecureVerifier))
-            .with_no_client_auth()
-    } else if let Some(identity) = identity {
-        let identity = server_name(identity)?;
-        base_builder(profile)
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(IdentityVerifier { identity }))
-            .with_no_client_auth()
-    } else {
-        base_builder(profile)
-            .with_root_certificates(roots())
-            .with_no_client_auth()
+        let mut config = default_builder().with_root_certificates(roots()).with_no_client_auth();
+        config.alpn_protocols = alpn;
+        return Arc::new(config);
     };
+    let mut config = default_builder()
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
     config.alpn_protocols = alpn;
-    if profile != TlsClientProfile::Default {
-        config.resumption = Resumption::in_memory_sessions(128);
+    Arc::new(config)
+}
+
+/// The BoringSSL handshake of a Claude Code profile.
+fn claude_code_handshake(
+    options: &TlsOptions,
+    stack: ClaudeCodeStack,
+    host: &str,
+    name: ServerName<'static>,
+    verifier: Option<Arc<dyn ServerCertVerifier>>,
+) -> Handshake {
+    let alpn = match stack {
+        // Claude Code's ALPN-less stack offers none, whatever was asked.
+        ClaudeCodeStack::Undici => Vec::new(),
+        ClaudeCodeStack::BunFetch => match &options.alpn {
+            Some(list) => list.iter().map(|p| p.as_bytes().to_vec()).collect(),
+            None => vec![b"http/1.1".to_vec()],
+        },
+    };
+    // Sessions are resumed only with a host checked the way it was then.
+    let check = if options.insecure {
+        "insecure".to_owned()
+    } else {
+        format!(
+            "roots {}",
+            options.verify_host.as_deref().map_or(host, normalize_dial_host)
+        )
+    };
+    Handshake {
+        stack,
+        host: host.to_owned(),
+        alpn,
+        verifier: verifier.unwrap_or_else(|| webpki_verifier()),
+        name,
+        check,
     }
-    Ok(Arc::new(config))
 }
 
 fn server_name(host: &str) -> io::Result<ServerName<'static>> {
@@ -308,9 +281,15 @@ fn server_name(host: &str) -> io::Result<ServerName<'static>> {
 /// is returned beside the stream.
 pub async fn start_tls(transport: BoxedIo, options: &TlsOptions) -> io::Result<(BoxedIo, Option<Vec<u8>>)> {
     let host = normalize_dial_host(&options.host);
-    let config = client_config(options, host)?;
     let name = server_name(host)?;
-    let transport = PrefixedIo::new(transport, options.prefix.clone());
+    let verifier = custom_verifier(options, host)?;
+    let transport: BoxedIo = Box::new(PrefixedIo::new(transport, options.prefix.clone()));
+    if let Some(stack) = ClaudeCodeStack::of(options.profile) {
+        let handshake = claude_code_handshake(options, stack, host, name, verifier);
+        let (stream, alpn) = boringssl::connect(transport, handshake).await?;
+        return Ok((hangup_ends(stream), alpn));
+    }
+    let config = client_config(options, verifier);
     let stream = TlsConnector::from(config).connect(name, transport).await?;
     let alpn = stream.get_ref().1.alpn_protocol().map(<[u8]>::to_vec);
     Ok((tls_stream(stream), alpn))
@@ -320,10 +299,15 @@ pub async fn start_tls(transport: BoxedIo, options: &TlsOptions) -> io::Result<(
 /// `close_notify` ends the stream like one that sends it, as it does in
 /// Node; whether a message was complete is for its own framing to say.
 pub fn tls_stream<T: AsyncRead + AsyncWrite + Send + Unpin + 'static>(stream: TlsStream<T>) -> BoxedIo {
+    hangup_ends(stream)
+}
+
+/// `stream`, read to its end when its peer hangs up without a `close_notify`.
+fn hangup_ends<S: AsyncRead + AsyncWrite + Send + Unpin + 'static>(stream: S) -> BoxedIo {
     Box::new(HangupEnds(stream))
 }
 
-struct HangupEnds<T>(TlsStream<T>);
+struct HangupEnds<S>(S);
 
 impl<T: AsyncRead + AsyncWrite + Unpin> AsyncRead for HangupEnds<T> {
     fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {

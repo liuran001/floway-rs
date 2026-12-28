@@ -18,8 +18,23 @@ pub fn identity_block() -> Json {
     json!({
         "type": "text",
         "text": IDENTITY_BLOCK_TEXT,
-        "cache_control": json!({ "type": "ephemeral" }),
+        "cache_control": default_cache_control(false),
     })
+}
+
+/// The default Claude Code breakpoint on the static system prefix: `ephemeral`
+/// with `scope: "global"`, the shape of the prefix blocks in the 2.1.346
+/// capture. `ttl_1h` upgrades it to the 1h pool. Anthropic only accepts a
+/// global scope when every earlier breakpoint is global too, so the identity
+/// block carries it as well and [`normalize_cache_control_scope`] falls back
+/// to the organization scope when a caller breakpoint precedes it.
+/// <https://github.com/Wei-Shaw/sub2api/pull/9489>
+pub fn default_cache_control(ttl_1h: bool) -> Json {
+    if ttl_1h {
+        json!({ "type": "ephemeral", "ttl": "1h", "scope": "global" })
+    } else {
+        json!({ "type": "ephemeral", "scope": "global" })
+    }
 }
 
 /// `system[2]` Classic boilerplate aligned to sub2api's
@@ -43,7 +58,7 @@ pub fn default_template_block() -> Json {
     json!({
         "type": "text",
         "text": DEFAULT_TEMPLATE_TEXT,
-        "cache_control": json!({ "type": "ephemeral" }),
+        "cache_control": default_cache_control(false),
     })
 }
 
@@ -64,7 +79,7 @@ pub fn lean_template_block() -> Json {
     json!({
         "type": "text",
         "text": LEAN_TEMPLATE_TEXT,
-        "cache_control": json!({ "type": "ephemeral" }),
+        "cache_control": default_cache_control(false),
     })
 }
 
@@ -133,6 +148,72 @@ pub fn extract_first_user_text(body: &Json) -> Option<&Text> {
     None
 }
 
+/// Prefixes of the context blocks Claude Code injects into the first user turn
+/// itself. The build fingerprint is taken from the first text that is none of
+/// these, not from `content[0]`. `<command-name>` slash-command echoes and
+/// `<tools-used-before-summary>` blocks are NOT internal here: the 2.1.346
+/// captures only reproduce (`/login` -> `ead`, title helper -> `7ea`) when they
+/// count as the user input.
+/// <https://github.com/Wei-Shaw/sub2api/pull/9489> (2.1.346 capture vectors)
+const INTERNAL_USER_BLOCK_PREFIXES: &[&str] = &[
+    "<system-reminder>",
+    "<local-command-caveat>",
+    "<local-command-stdout>",
+    "<local-command-stderr>",
+];
+
+fn text_head(text: &Text) -> Option<&str> {
+    match text {
+        Text::Inline(s) => Some(s),
+        Text::Lazy(lazy) => match lazy.chunks().first() {
+            Some(LazyTextChunk::Inline(prefix)) => Some(prefix),
+            _ => None,
+        },
+    }
+}
+
+/// Whether `text` is a Claude Code internal block rather than user input.
+pub fn is_internal_user_text(text: &str) -> bool {
+    let head = text.trim_start();
+    INTERNAL_USER_BLOCK_PREFIXES
+        .iter()
+        .any(|prefix| head.starts_with(prefix))
+}
+
+fn is_internal_user_text_lazy(text: &Text) -> bool {
+    text_head(text).is_some_and(is_internal_user_text)
+}
+
+/// The text the version fingerprint is taken from: in the first user message,
+/// the first text block that is not an internal context block, falling back to
+/// the first text block when every block is internal. A plain string content is
+/// used as is. Same rule as sub2api's `extractFirstUserText`.
+/// <https://github.com/Wei-Shaw/sub2api/pull/9489>
+pub fn extract_fingerprint_user_text(body: &Json) -> Option<&Text> {
+    let messages = body.get("messages")?.as_array()?;
+    let message = messages
+        .iter()
+        .find(|msg| msg.get("role").and_then(Json::as_str) == Some("user"))?;
+    let content = message.get("content")?;
+    if let Some(text) = content.as_text() {
+        return Some(text);
+    }
+    let mut first = None;
+    for block in content.as_array()? {
+        if block.get("type").and_then(Json::as_str) != Some("text") {
+            continue;
+        }
+        let Some(text) = block.get("text").and_then(Json::as_text) else {
+            continue;
+        };
+        if !is_internal_user_text_lazy(text) {
+            return Some(text);
+        }
+        first.get_or_insert(text);
+    }
+    first
+}
+
 fn inline_fingerprint_str(text: Option<&Text>) -> Option<&str> {
     let Some(text) = text else {
         return Some("");
@@ -160,7 +241,7 @@ pub fn compute_cc_version_fingerprint(
     body: &Json,
     first_user_text_override: Option<&str>,
 ) -> Result<String> {
-    let source = match inline_fingerprint_str(extract_first_user_text(body)) {
+    let source = match inline_fingerprint_str(extract_fingerprint_user_text(body)) {
         Some(text) => text,
         None => match first_user_text_override {
             Some(override_text) => override_text,
@@ -281,6 +362,55 @@ fn normalize_cch_value(value: &mut serde_json::Value) {
     }
 }
 
+/// Byte range of the five `cch=` digits of the billing block. The search starts
+/// at the billing header itself so a user message that happens to contain
+/// `cch=` earlier in the body is never mistaken for it.
+fn cch_digits_range(body: &str) -> Option<std::ops::Range<usize>> {
+    const HEADER: &str = "x-anthropic-billing-header:";
+    const MARKER: &str = "cch=";
+    let header = body.find(HEADER)?;
+    let digits_start = header + body[header..].find(MARKER)? + MARKER.len();
+    let digits_end = digits_start + 5;
+    (digits_end <= body.len()
+        && body.as_bytes()[digits_start..digits_end]
+            .iter()
+            .all(u8::is_ascii_hexdigit))
+    .then_some(digits_start..digits_end)
+}
+
+/// Byte range of the five `cch=` digits inside the text of the billing
+/// attribution block itself (`payload.system[0].text`), not a whole body.
+pub fn billing_text_cch_range(text: &str) -> Option<std::ops::Range<usize>> {
+    const MARKER: &str = "cch=";
+    if !text.starts_with("x-anthropic-billing-header:") {
+        return None;
+    }
+    let digits_start = text.find(MARKER)? + MARKER.len();
+    let digits_end = digits_start + 5;
+    (digits_end <= text.len()
+        && text.as_bytes()[digits_start..digits_end]
+            .iter()
+            .all(u8::is_ascii_hexdigit))
+    .then_some(digits_start..digits_end)
+}
+
+/// The CCH digest of a serialized body whose real `system[0]` billing block
+/// already carries `cch=00000`: normalize the parsed JSON and hash it. Nothing
+/// is searched for or rewritten in the raw string, so a pasted billing header in
+/// a user message or tool result neither moves the digits nor changes the hash.
+pub fn compute_billing_cch_hex_from_zeroed_json(body: &str) -> Option<String> {
+    let mut parsed = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    normalize_cch_value(&mut parsed);
+    let hash_input = serde_json::to_vec(&parsed).ok()?;
+    let digest = xxhash64(&hash_input, BILLING_CCH_XXH64_SEED) & 0xF_FFFF;
+    Some(format!("{digest:05x}"))
+}
+
+/// The five `cch=` digits of the billing block inside a serialized body.
+pub fn billing_cch_digits(body: &str) -> Option<&str> {
+    cch_digits_range(body).map(|range| &body[range])
+}
+
 /// Computes the 5-hex CCH digest over the normalized Claude Code JSON body
 /// view (matching CLIProxyAPI's `normalizeClaudeCCHInput` / Claude Code
 /// 2.1.220+):
@@ -290,19 +420,9 @@ fn normalize_cch_value(value: &mut serde_json::Value) {
 /// - hashes the normalized JSON bytes with XXH64 (`BILLING_CCH_XXH64_SEED`),
 ///   returning the low 20 bits formatted as 5 lowercase hex digits.
 pub fn compute_billing_cch_hex(body: &str) -> Option<String> {
-    const MARKER: &str = "cch=";
-    let start = body.find(MARKER)?;
-    let digits_start = start + MARKER.len();
-    let digits_end = digits_start + 5;
-    if digits_end > body.len()
-        || !body.as_bytes()[digits_start..digits_end]
-            .iter()
-            .all(u8::is_ascii_hexdigit)
-    {
-        return None;
-    }
+    let digits = cch_digits_range(body)?;
     let mut zeroed = body.as_bytes().to_vec();
-    zeroed[digits_start..digits_end].copy_from_slice(b"00000");
+    zeroed[digits].copy_from_slice(b"00000");
     let zeroed_str = std::str::from_utf8(&zeroed).ok()?;
 
     let hash_input: Vec<u8> = if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(zeroed_str) {
@@ -317,15 +437,12 @@ pub fn compute_billing_cch_hex(body: &str) -> Option<String> {
 
 /// Signs the `cch=<5-hex>` token inside a serialized Anthropic Messages JSON
 /// body while keeping the outgoing JSON byte-for-byte intact apart from the 5
-/// hex digits. Returns `None` if no `cch=<5-hex>` marker is present.
+/// hex digits. Returns `None` if no billing `cch=<5-hex>` marker is present.
 pub fn sign_billing_cch_in_json(body: &str) -> Option<String> {
-    const MARKER: &str = "cch=";
-    let start = body.find(MARKER)?;
-    let digits_start = start + MARKER.len();
-    let digits_end = digits_start + 5;
+    let digits = cch_digits_range(body)?;
     let hex = compute_billing_cch_hex(body)?;
     let mut out = body.as_bytes().to_vec();
-    out[digits_start..digits_end].copy_from_slice(hex.as_bytes());
+    out[digits].copy_from_slice(hex.as_bytes());
     String::from_utf8(out).ok()
 }
 
@@ -493,6 +610,72 @@ pub fn trim_caller_cache_breakpoints(payload: Json, protected_system_indices: &H
     next.into()
 }
 
+/// Anthropic accepts `cache_control.scope = "global"` only when every earlier
+/// breakpoint (tools, then system, then messages) is global too. Once a
+/// non-global breakpoint is seen, later global scopes fall back to the default
+/// organization scope instead of failing the request with a 400.
+pub fn normalize_cache_control_scope(payload: Json) -> Json {
+    fn is_global(cc: &Json) -> bool {
+        cc.get("scope").and_then(Json::as_str) == Some("global")
+    }
+    fn visit(item: &mut Json, seen_narrower: &mut bool) {
+        let Some(obj) = item.as_object_mut() else { return };
+        let Some(cc) = obj.get_mut("cache_control").filter(|cc| cc.is_truthy()) else {
+            return;
+        };
+        if !is_global(cc) {
+            *seen_narrower = true;
+        } else if *seen_narrower && let Some(cc_obj) = cc.as_object_mut() {
+            cc_obj.shift_remove("scope");
+        }
+    }
+    let needs_visit = payload.as_object().is_some_and(|obj| {
+        ["tools", "system", "messages"]
+            .iter()
+            .any(|key| obj.get(*key).and_then(Json::as_array).is_some())
+    });
+    if !needs_visit {
+        return payload;
+    }
+    let mut payload = payload;
+    let Some(obj) = payload.as_object_mut() else {
+        return payload;
+    };
+    let mut seen_narrower = false;
+    for key in ["tools", "system"] {
+        if let Some(items) = obj.get_mut(key).and_then(Json::as_array_mut) {
+            for item in items {
+                visit(item, &mut seen_narrower);
+            }
+        }
+    }
+    if let Some(messages) = obj.get_mut("messages").and_then(Json::as_array_mut) {
+        for message in messages {
+            let Some(blocks) = message
+                .as_object_mut()
+                .and_then(|m| m.get_mut("content"))
+                .and_then(Json::as_array_mut)
+            else {
+                continue;
+            };
+            for block in blocks {
+                visit(block, &mut seen_narrower);
+                if let Some(inner) = block
+                    .as_object_mut()
+                    .filter(|b| b.get("type").and_then(Json::as_str) == Some("tool_result"))
+                    .and_then(|b| b.get_mut("content"))
+                    .and_then(Json::as_array_mut)
+                {
+                    for item in inner {
+                        visit(item, &mut seen_narrower);
+                    }
+                }
+            }
+        }
+    }
+    payload
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -561,5 +744,117 @@ mod tests {
         let diff_msg = r#"{"model":"claude-sonnet-4-6","max_tokens":4096,"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.333.abc; cc_entrypoint=cli; cch=00000;"}],"messages":[{"role":"user","content":"bye"}]}"#;
         assert_eq!(compute_billing_cch_hex(raw), compute_billing_cch_hex(diff_dispatch));
         assert_ne!(compute_billing_cch_hex(raw), compute_billing_cch_hex(diff_msg));
+    }
+
+    fn user_texts(texts: &[&str]) -> Json {
+        let blocks: Vec<Json> = texts
+            .iter()
+            .map(|text| json!({ "type": "text", "text": *text }))
+            .collect();
+        json!({ "messages": json!([json!({ "role": "user", "content": Json::array(blocks) })]) })
+    }
+
+    const ATTRIBUTION: &str =
+        "<system-reminder>\nAttribution for git commits and pull requests you create from here on.\n</system-reminder>";
+
+    /// Capture vectors of Claude Code 2.1.346 and 2.1.341 from sub2api PR 9489
+    /// (`TestClaudeCodeFingerprint_21346CaptureVectors`,
+    /// `TestClaudeCodeFingerprint_21341Vector`).
+    #[test]
+    fn fingerprint_matches_the_2_1_346_and_2_1_341_capture_vectors() {
+        let vectors: &[(&str, &[&str], &str)] = &[
+            ("2.1.346", &[ATTRIBUTION, "say ok"], "5fd"),
+            ("2.1.346", &[ATTRIBUTION, "Reply with pong. Do not use tools."], "7a4"),
+            (
+                "2.1.346",
+                &[ATTRIBUTION, "run the Bash tool with the command `echo capture-test`"],
+                "e2b",
+            ),
+            (
+                "2.1.346",
+                &[
+                    "<system-reminder>\nAs you answer the user's questions, you can use the following context.\n</system-reminder>",
+                    ATTRIBUTION,
+                    "<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>",
+                    "<command-name>/login</command-name>\n            <command-message>login</command-message>",
+                    "<local-command-stdout>Login successful</local-command-stdout>",
+                    "Run the Bash tool with the command: echo capture-test",
+                ],
+                "ead",
+            ),
+            (
+                "2.1.346",
+                &[
+                    "<tools-used-before-summary>unreadable-tools-used</tools-used-before-summary>",
+                    "Generate a title",
+                ],
+                "7ea",
+            ),
+            ("2.1.341", &[ATTRIBUTION, "say ok"], "8a5"),
+        ];
+        for (version, texts, expected) in vectors {
+            let body = user_texts(texts);
+            assert_eq!(
+                compute_cc_version_fingerprint(version, &body, None).unwrap(),
+                *expected,
+                "{version} {texts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn fingerprint_text_skips_internal_blocks_of_the_first_user_message() {
+        let body = user_texts(&[
+            ATTRIBUTION,
+            "<local-command-stdout>ok</local-command-stdout>",
+            "the real prompt",
+        ]);
+        let text = extract_fingerprint_user_text(&body).and_then(|text| inline_fingerprint_str(Some(text)));
+        assert_eq!(text, Some("the real prompt"));
+
+        // Only internal blocks: fall back to the first text block.
+        let only_internal = user_texts(&[ATTRIBUTION, "<local-command-stdout>ok</local-command-stdout>"]);
+        let text = extract_fingerprint_user_text(&only_internal).and_then(|text| inline_fingerprint_str(Some(text)));
+        assert_eq!(text, Some(ATTRIBUTION));
+
+        assert!(is_internal_user_text(
+            "  <local-command-caveat>x</local-command-caveat>"
+        ));
+        assert!(!is_internal_user_text("<command-name>/x</command-name>"));
+        assert!(!is_internal_user_text("<b>bold</b> prompt"));
+    }
+
+    fn scope_of(block: &Json) -> Option<&str> {
+        block
+            .get("cache_control")
+            .and_then(|cc| cc.get("scope"))
+            .and_then(Json::as_str)
+    }
+
+    #[test]
+    fn default_prefix_blocks_carry_global_scope_and_downgrade_behind_narrower_breakpoints() {
+        for block in [identity_block(), default_template_block(), lean_template_block()] {
+            assert_eq!(scope_of(&block), Some("global"));
+            assert_eq!(
+                block
+                    .get("cache_control")
+                    .and_then(|cc| cc.get("type"))
+                    .and_then(Json::as_str),
+                Some("ephemeral")
+            );
+        }
+        let payload = json!({
+            "tools": json!([json!({ "name": "t", "cache_control": json!({ "type": "ephemeral" }) })]),
+            "system": json!([identity_block(), default_template_block()]),
+        });
+        let out = normalize_cache_control_scope(payload);
+        let system = out.get("system").and_then(Json::as_array).unwrap();
+        assert_eq!(scope_of(&system[0]), None);
+        assert_eq!(scope_of(&system[1]), None);
+        assert!(system[0].get("cache_control").is_some());
+
+        let clean = json!({ "system": json!([identity_block(), default_template_block()]) });
+        let kept = normalize_cache_control_scope(clean.clone());
+        assert_eq!(kept, clean);
     }
 }
