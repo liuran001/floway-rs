@@ -24,8 +24,11 @@ pub fn parse_upstream_ids_value(raw: Option<&Value>) -> Result<Option<Vec<String
     Ok(Some(ids))
 }
 
+/// What a key may be limited to: upstreams and, here only, groups of them.
 pub fn load_known_upstream_ids(repo: Ctx<'_>) -> anyhow::Result<HashSet<String>> {
-    Ok(repo.upstreams().list_ids()?.into_iter().collect())
+    let mut known: HashSet<String> = repo.upstreams().list_ids()?.into_iter().collect();
+    known.extend(repo.upstream_groups().list()?.into_iter().map(|group| group.id));
+    Ok(known)
 }
 
 pub fn unknown_upstream_ids_error(ids: Option<&[String]>, known: &HashSet<String>) -> Option<String> {

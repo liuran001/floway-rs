@@ -281,6 +281,16 @@ struct UpstreamOption {
     enabled: bool,
     hue: i64,
     model_count: Option<i64>,
+    /// The group it is in, which may be picked in its place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<GroupOption>,
+}
+
+#[derive(Serialize)]
+struct GroupOption {
+    id: String,
+    name: String,
+    hue: i64,
 }
 
 /// The upstreams to pick from, for example those that a key may be limited to.
@@ -322,7 +332,13 @@ pub async fn options(State(control_plane): Service, caller: Caller, Query(query)
         let ids: Vec<String> = upstreams.iter().map(|upstream| upstream.id.clone()).collect();
         let counts = repo.upstream_models().count_active_by_upstream(Some(&ids))?;
         let counts: HashMap<String, Option<i64>> = counts.into_iter().collect();
+        let mut groups = groups_of_upstreams(repo)?;
         let options = upstreams.into_iter().map(|upstream| {
+            let group = groups.remove(&upstream.id).map(|(group, _)| GroupOption {
+                id: group.id,
+                name: group.name,
+                hue: group.hue,
+            });
             let active = counts.get(&upstream.id).copied().flatten();
             let narrowed = uses.as_ref().and_then(|uses| uses.get(&upstream.id)?.allowed_models);
             UpstreamOption {
@@ -332,6 +348,7 @@ pub async fn options(State(control_plane): Service, caller: Caller, Query(query)
                 kind: upstream.kind,
                 enabled: upstream.enabled,
                 hue: upstream.hue,
+                group,
             }
         });
         Ok(options.collect())

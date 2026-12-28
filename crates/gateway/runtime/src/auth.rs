@@ -14,6 +14,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use floway_gateway_contracts::client_settings::ResolvedClientSettings;
 use floway_gateway_repo::api_keys::ApiKey;
+use floway_gateway_repo::key_limits::upstreams_of_key;
 use floway_gateway_repo::users::{SEED_ADMIN_USER_ID, User};
 use floway_gateway_repo::{Ctx, Repo};
 use floway_json::string::{is_js_whitespace, trim};
@@ -39,6 +40,8 @@ pub enum AuthMethod {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiKeyCaller {
     pub user: Arc<User>,
+    /// Its `upstream_ids` are those of single upstreams, as
+    /// [`upstreams_of_key`] has them, not what the key states.
     pub api_key: Arc<ApiKey>,
     pub client_settings: Arc<ResolvedClientSettings>,
 }
@@ -239,6 +242,10 @@ pub fn resolve_api_key(repo: Ctx<'_>, raw_key: &str) -> anyhow::Result<Result<Ap
             "API key is disabled.",
         )));
     }
+    let api_key = ApiKey {
+        upstream_ids: upstreams_of_key(repo, &api_key, &user)?,
+        ..api_key
+    };
     let layers = repo.client_settings().get_effective_layers(user.id, &api_key.id)?;
     Ok(Ok(ApiKeyCaller {
         user: Arc::new(user),

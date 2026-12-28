@@ -1,5 +1,7 @@
 //! API keys. Port of `SqlApiKeyRepo` in `gateway/repo/src/sql.ts`.
 
+use std::collections::HashSet;
+
 use floway_gateway_contracts::compare_api_keys_by_name;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -23,7 +25,8 @@ pub struct ApiKey {
     pub last_used_at: Option<String>,
     pub enabled: bool,
     /// `None` = do not narrow the user's Model.Use grants; a list limits them
-    /// to these upstreams in this priority order.
+    /// to these upstreams in this priority order. Groups of upstreams may be
+    /// among them; see [`crate::key_limits`].
     pub upstream_ids: Option<Vec<String>>,
     pub deleted_at: Option<String>,
     /// `None` = dump capture disabled; a positive integer = seconds of retention.
@@ -233,6 +236,33 @@ impl ApiKeys<'_> {
                 id,
             ],
         )
+    }
+
+    /// Puts the upstreams of a group into the limits of keys that name it.
+    pub(crate) fn replace_upstream_group(&self, group_id: &str) -> anyhow::Result<()> {
+        let rows = self.0.all(
+            "SELECT id, upstream_ids FROM api_keys
+             WHERE EXISTS (SELECT 1 FROM json_each(api_keys.upstream_ids) WHERE value = ?)",
+            [group_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+        )?;
+        for (id, limit) in rows {
+            let limit = parse_upstream_ids(limit.as_deref(), &format!("api_keys.id={id}"))?.unwrap_or_default();
+            // Other groups in the limit stay what they are.
+            let (mut kept, mut known) = (Vec::new(), HashSet::new());
+            for named in limit {
+                let ids = match named == group_id {
+                    true => self.0.upstream_groups().expand(&[named])?,
+                    false => vec![named],
+                };
+                kept.extend(ids.into_iter().filter(|id| id != group_id && known.insert(id.clone())));
+            }
+            self.0.run(
+                "UPDATE api_keys SET upstream_ids = ? WHERE id = ?",
+                params![serialize_upstream_ids(Some(&kept)), id],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn set_last_used_at(&self, id: &str, last_used_at: &str) -> anyhow::Result<()> {

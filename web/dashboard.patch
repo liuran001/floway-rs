@@ -314,6 +314,35 @@ index 0000000..b39f14b
 +  expect(lossesOf(change).users.map(({ id }) => id)).toEqual([1, 2, 4]);
 +  expect(lossesOf(change, 1)).toMatchObject({ users: [{ id: 2 }, { id: 4 }], codes: [{ code: 'TWO' }] });
 +});
+diff --git a/web/app/__tests__/components/api-keys/list_test.tsx b/web/app/__tests__/components/api-keys/list_test.tsx
+index 3b1db51..83c6abd 100644
+--- a/web/app/__tests__/components/api-keys/list_test.tsx
++++ b/web/app/__tests__/components/api-keys/list_test.tsx
+@@ -69,6 +69,24 @@ describe('API keys card list', () => {
+     expect(screen.getByRole('link', { name: 'Restricted Key' }).getAttribute('href')).toBe('/dashboard/services/api-keys/k-many');
+   });
+ 
++  it('calls a group in a limit by its name', () => {
++    const [openai, ...others] = upstreams;
++    const key = { ...keys[1]!, upstream_ids: ['ug_relays', 'u2'], resolved_upstream_ids: ['u1', 'u2'] };
++    renderInApp(
++      <MemoryRouter>
++        <ApiKeysList
++          busyIds={new Set()}
++          clipboard={clipboard}
++          keys={[key]}
++          onDelete={vi.fn(async () => null)}
++          onToggleEnabled={vi.fn(async () => {})}
++          upstreams={[{ ...openai!, group: { id: 'ug_relays', name: 'Relays', hue: 10 } }, ...others]}
++        />
++      </MemoryRouter>,
++    );
++    expect(screen.getByText('Relays, Anthropic')).toBeTruthy();
++  });
++
+   it('copies a key and confirms delete via flyout from the overflow menu', async () => {
+     const onDelete = vi.fn(async () => null);
+     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
 diff --git a/web/app/__tests__/components/sidebar/nav_test.tsx b/web/app/__tests__/components/sidebar/nav_test.tsx
 index 71cc620..c41fd2c 100644
 --- a/web/app/__tests__/components/sidebar/nav_test.tsx
@@ -423,6 +452,80 @@ index 0000000..56a7de4
 +    { upstreamId: 'c', ownSections: [] },
 +  ]);
 +});
+diff --git a/web/app/__tests__/components/upstreams/access-control_test.tsx b/web/app/__tests__/components/upstreams/access-control_test.tsx
+index 228a4b3..43bf0ae 100644
+--- a/web/app/__tests__/components/upstreams/access-control_test.tsx
++++ b/web/app/__tests__/components/upstreams/access-control_test.tsx
+@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
+ 
+ import type { UpstreamOption } from '../../../src/api/types';
+ import { UpstreamAccessControl } from '../../../src/components/upstreams/access-control';
++import { draftReach, savedReach } from '../../../src/components/upstreams/option-groups';
+ import { i18n } from '../../../src/i18n';
+ import { renderInApp } from '@floway-dev/web-winui/testing';
+ 
+@@ -12,9 +13,16 @@ const available: UpstreamOption[] = [
+   { id: 'up_b', name: 'Beta', kind: 'custom', enabled: false, hue: 120, modelCount: null },
+ ];
+ 
+-const Control = ({ initialIds, initialOverride = true }: { initialIds: string[]; initialOverride?: boolean }) => {
++const relays = { id: 'ug_relays', name: 'Relays', hue: 10 };
++const grouped: UpstreamOption[] = [
++  { id: 'up_a', name: 'Alpha', kind: 'custom', enabled: true, hue: 210, modelCount: 5, group: relays },
++  { id: 'up_b', name: 'Beta', kind: 'custom', enabled: false, hue: 120, modelCount: 7, group: relays },
++  { id: 'up_c', name: 'Gamma', kind: 'custom', enabled: true, hue: 60, modelCount: 2 },
++];
++
++const Control = ({ initialIds, initialOverride = true, options = available }: { initialIds: string[]; initialOverride?: boolean; options?: UpstreamOption[] }) => {
+   const [value, setValue] = useState({ override: initialOverride, ids: initialIds });
+-  return <UpstreamAccessControl available={available} disabled={false} ids={value.ids} onChange={setValue} override={value.override} />;
++  return <UpstreamAccessControl available={options} disabled={false} ids={value.ids} onChange={setValue} override={value.override} />;
+ };
+ 
+ const click = async (element: HTMLElement) => {
+@@ -64,4 +72,42 @@ describe('upstream access selection', () => {
+     expect(screen.getByText(i18n.t('apiKeys.upstreamAccess.emptyWarning'))).toBeTruthy();
+     rerender(<Control initialIds={['up_a']} />);
+   });
++
++  it('selects a group, which brings its upstreams along', async () => {
++    renderInApp(<Control initialIds={['up_b']} options={grouped} />);
++    await click(screen.getByRole('button', { name: i18n.t('apiKeys.upstreamAccess.title') }));
++    const box = (name: string) => screen.getByRole('checkbox', { name: `Enabled: ${name}` }) as HTMLInputElement;
++    expect(screen.getAllByRole('checkbox').map(row => row.getAttribute('aria-label'))).toEqual(['Enabled: Beta', 'Enabled: Relays', 'Enabled: Alpha', 'Enabled: Gamma']);
++    expect(screen.getByText(i18n.t('apiKeys.upstreamAccess.groupMembers', { count: 2 }))).toBeTruthy();
++    expect(screen.getByText(i18n.t('apiKeys.upstreamAccess.modelCountAtLeast', { count: 7 }))).toBeTruthy();
++
++    await click(box('Relays'));
++    const note = i18n.t('apiKeys.upstreamAccess.viaGroup', { group: 'Relays' });
++    expect([box('Alpha').checked, box('Alpha').disabled]).toEqual([true, true]);
++    expect([box('Beta').checked, box('Beta').disabled]).toEqual([true, false]);
++    expect([box('Gamma').checked, box('Gamma').disabled]).toEqual([false, false]);
++    expect(screen.getAllByText(note)).toHaveLength(1);
++
++    // One that was selected by itself still comes with the group.
++    await click(box('Beta'));
++    expect([box('Beta').checked, box('Beta').disabled]).toEqual([true, true]);
++    await click(box('Relays'));
++    expect([box('Alpha').checked, box('Beta').checked]).toEqual([false, false]);
++    expect(screen.getByText(i18n.t('apiKeys.upstreamAccess.emptyWarning'))).toBeTruthy();
++  });
++});
++
++describe('what a limit reaches', () => {
++  it('has the upstreams of the groups it names', () => {
++    expect(draftReach(['up_c', 'ug_relays', 'up_a'], grouped, null)).toEqual(['up_c', 'up_a', 'up_b']);
++    expect(draftReach(['ug_gone'], grouped, null)).toEqual(['ug_gone']);
++  });
++
++  it('keeps the members that are not seen while it names a group it was saved with', () => {
++    const saved = { upstream_ids: ['ug_relays'], resolved_upstream_ids: ['up_a', 'up_hidden'] };
++    expect(draftReach(['ug_relays'], grouped, saved)).toEqual(['up_a', 'up_b', 'up_hidden']);
++    expect(draftReach(['up_a'], grouped, saved)).toEqual(['up_a']);
++    expect(savedReach(saved)).toEqual(['up_a', 'up_hidden']);
++    expect(savedReach({ upstream_ids: null })).toBeNull();
++  });
+ });
 diff --git a/web/app/__tests__/page-prefetch_test.ts b/web/app/__tests__/page-prefetch_test.ts
 index 11b0fc5..632ae40 100644
 --- a/web/app/__tests__/page-prefetch_test.ts
@@ -1133,7 +1236,7 @@ index 0000000..06b53bf
 +export const deleteInvitationGrant = (principal: AccessPrincipal, extras?: RequestExtras): Done =>
 +  request(grantPath(principal), 'DELETE', undefined, undefined, extras);
 diff --git a/web/app/src/api/types.ts b/web/app/src/api/types.ts
-index 1e59c40..6b0f7d0 100644
+index 1e59c40..2fa5d30 100644
 --- a/web/app/src/api/types.ts
 +++ b/web/app/src/api/types.ts
 @@ -1,6 +1,8 @@
@@ -1145,9 +1248,14 @@ index 1e59c40..6b0f7d0 100644
  import type { SerializedBackoffRow, SerializedProxyRecord } from '@floway-dev/gateway-contracts';
  
  export type {
-@@ -13,7 +15,8 @@ export type BackoffRow = SerializedBackoffRow;
+@@ -11,9 +13,12 @@ export type {
+ export type ProxyRecord = SerializedProxyRecord;
+ export type BackoffRow = SerializedBackoffRow;
  
- export type ApiKey = InferResponseType<typeof api.api.keys.$get, 200>[number];
+-export type ApiKey = InferResponseType<typeof api.api.keys.$get, 200>[number];
++// `upstream_ids` may name groups of upstreams. `resolved_upstream_ids` are the
++// upstreams it stands for, told only where it does.
++export type ApiKey = InferResponseType<typeof api.api.keys.$get, 200>[number] & { resolved_upstream_ids?: string[] };
  export type AccessRecord = InferResponseType<typeof api.api['access-records']['$get'], 200>[number];
 -export type ControlPlaneUserDirectory = InferResponseType<(typeof api.api)['user-directory']['$get'], 200>;
 +// `sponsors` and `groupOwners` are left out where no account is under another.
@@ -1155,9 +1263,12 @@ index 1e59c40..6b0f7d0 100644
  // `/api/permissions` projects its own directory: it carries membership ids
  // inline and the principals this caller may view, neither of which the user
  // directory exposes.
-@@ -24,7 +27,9 @@ export type ControlPlaneUser = ControlPlaneUserDirectory['users'][number];
+@@ -22,9 +27,11 @@ export type PermissionsUser = PermissionsDirectory['users'][number];
+ export type PermissionsGroup = PermissionsDirectory['groups'][number];
+ export type ControlPlaneUser = ControlPlaneUserDirectory['users'][number];
  export type ControlPlaneGroup = ControlPlaneUserDirectory['groups'][number];
- export type UpstreamOption = InferResponseType<typeof api.api['upstream-options']['$get'], 200>[number];
+-export type UpstreamOption = InferResponseType<typeof api.api['upstream-options']['$get'], 200>[number];
++export type UpstreamOption = InferResponseType<typeof api.api['upstream-options']['$get'], 200>[number] & { group?: Pick<UpstreamGroupOfUpstream, 'id' | 'name' | 'hue'> };
  
 -export type ControlPlaneModel = InferResponseType<typeof api.api.models.$get, 200>['data'][number];
 -export type ListedUpstreamRecord = InferResponseType<typeof api.api.upstreams.$get, 200>[number];
@@ -1911,10 +2022,40 @@ index 732e21a..dd524a7 100644
        <ResourceListPanel>
          {results.records.length === 0 ? <EmptyState
 diff --git a/web/app/src/components/api-keys/detail-page.tsx b/web/app/src/components/api-keys/detail-page.tsx
-index 3afad3c..48133c9 100644
+index 3afad3c..fb0f384 100644
 --- a/web/app/src/components/api-keys/detail-page.tsx
 +++ b/web/app/src/components/api-keys/detail-page.tsx
-@@ -390,7 +390,8 @@ export function ApiKeyDetailPage({
+@@ -23,6 +23,7 @@ import {
+ import { ClientSettingsSectionHeader } from '../client-settings/section-header';
+ import { reachableModels } from '../models/reachability';
+ import { UpstreamAccessControl } from '../upstreams/access-control';
++import { draftReach, savedReach } from '../upstreams/option-groups';
+ import { AgentSetupCard } from './agent-setup-card';
+ import { reloadApiKeys, useApiKeysDataStore } from './data-store';
+ import { KeyIcon } from './key-icons';
+@@ -150,10 +151,10 @@ export function ApiKeyDetailPage({
+     status: 'ready',
+     modelIds: reachableModels(
+       models,
+-      values.upstreamOverride ? values.upstreamIds : null,
++      values.upstreamOverride ? draftReach(values.upstreamIds, upstreams, savedKey) : null,
+       model => modelSupportsTextChat(model) && model.unlisted !== true,
+     ).map(model => model.id),
+-  }), [models, values.upstreamOverride, values.upstreamIds]);
++  }), [models, savedKey, upstreams, values.upstreamOverride, values.upstreamIds]);
+   const comparableClientSettings = hasInvalidClientSettingsDraft(clientSettings)
+     ? clientSettings
+     : toClientSettingsOverrides(clientSettings);
+@@ -205,7 +206,7 @@ export function ApiKeyDetailPage({
+     && values.dumpRetention === savedKey.dump_retention_seconds;
+ 
+   const agentSetupModels = useMemo(
+-    () => (savedKey ? reachableModels(models, savedKey.upstream_ids) : []),
++    () => (savedKey ? reachableModels(models, savedReach(savedKey)) : []),
+     [models, savedKey],
+   );
+ 
+@@ -390,7 +391,8 @@ export function ApiKeyDetailPage({
          icon={<TextEditStyle24Regular />}
        />
  
@@ -1924,7 +2065,7 @@ index 3afad3c..48133c9 100644
          available={upstreams}
          disabled={saving}
          ids={values.upstreamIds}
-@@ -399,7 +400,7 @@ export function ApiKeyDetailPage({
+@@ -399,7 +401,7 @@ export function ApiKeyDetailPage({
            setValue('upstreamOverride', next.override);
            setValue('upstreamIds', next.ids);
          }}
@@ -1933,6 +2074,109 @@ index 3afad3c..48133c9 100644
  
        <Controller
          control={control}
+diff --git a/web/app/src/components/api-keys/list.tsx b/web/app/src/components/api-keys/list.tsx
+index 47dd901..f262e35 100644
+--- a/web/app/src/components/api-keys/list.tsx
++++ b/web/app/src/components/api-keys/list.tsx
+@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
+ 
+ import type { ApiKey, UpstreamOption } from '../../api/types';
+ import { type TFunction, useTranslation } from '../../i18n/translation';
++import { namesOfLimit } from '../upstreams/option-groups';
+ import { KeyIcon } from './key-icons';
+ import { sortApiKeysByName } from '@floway-dev/gateway-contracts';
+ import { useLocale } from '@floway-dev/web-i18n';
+@@ -110,8 +111,8 @@ export function ApiKeysList({
+   const locale = useLocale();
+   const now = useNow(RELATIVE_REFRESH_MS);
+   const sortedKeys = useMemo(() => sortApiKeysByName(keys), [keys]);
+-  const upstreamById = useMemo(
+-    () => new Map(upstreams.map(upstream => [upstream.id, upstream])),
++  const nameById = useMemo(
++    () => namesOfLimit(upstreams),
+     [upstreams],
+   );
+ 
+@@ -137,7 +138,7 @@ export function ApiKeysList({
+             now={now}
+             onDelete={onDelete}
+             onToggleEnabled={onToggleEnabled}
+-            upstreamById={upstreamById}
++            nameById={nameById}
+             upstreams={upstreams}
+           />
+         ))}
+@@ -152,7 +153,7 @@ function ApiKeyCardRow({
+   now,
+   onDelete,
+   onToggleEnabled,
+-  upstreamById,
++  nameById,
+   upstreams,
+ }: {
+   apiKey: ApiKey;
+@@ -162,7 +163,7 @@ function ApiKeyCardRow({
+   now: number;
+   onDelete: (key: ApiKey) => Promise<string | null>;
+   onToggleEnabled: (key: ApiKey, enabled: boolean) => Promise<void>;
+-  upstreamById: Map<string, UpstreamOption>;
++  nameById: Map<string, string>;
+   upstreams: UpstreamOption[];
+ }) {
+   const { t } = useTranslation();
+@@ -175,12 +176,12 @@ function ApiKeyCardRow({
+   const detailPath = `/dashboard/services/api-keys/${encodeURIComponent(apiKey.id)}`;
+   const metaAddress = useRouteAddress(detailPath, undefined, slideForwardNavigation);
+   const copyTag = `key-${apiKey.id}`;
+-  const upstreamsSummary = formatUpstreamsSummary(apiKey, upstreamById, t);
++  const upstreamsSummary = formatUpstreamsSummary(apiKey, nameById, t);
+   const lastUsedSummary = formatLastUsedSummary(apiKey, locale, now, t);
+   const tooltipContent = <ApiKeyMetaTooltip
+     apiKey={apiKey}
+     locale={locale}
+-    upstreamById={upstreamById}
++    nameById={nameById}
+     upstreams={upstreams}
+   />;
+ 
+@@ -265,19 +266,19 @@ function ApiKeyCardRow({
+ function ApiKeyMetaTooltip({
+   apiKey,
+   locale,
+-  upstreamById,
++  nameById,
+   upstreams,
+ }: {
+   apiKey: ApiKey;
+   locale: string;
+-  upstreamById: Map<string, UpstreamOption>;
++  nameById: Map<string, string>;
+   upstreams: UpstreamOption[];
+ }) {
+   const { t } = useTranslation();
+   const styles = useStyles();
+   const resolvedUpstreams = apiKey.upstream_ids === null
+     ? upstreams.map(upstream => ({ id: upstream.id, name: upstream.name }))
+-    : apiKey.upstream_ids.map(id => ({ id, name: upstreamById.get(id)?.name ?? id }));
++    : apiKey.upstream_ids.map(id => ({ id, name: nameById.get(id) ?? id }));
+ 
+   return <div className={styles.tooltipGrid}>
+     <div className={styles.tooltipSection}>
+@@ -306,12 +307,12 @@ function ApiKeyMetaTooltip({
+ 
+ const formatUpstreamsSummary = (
+   key: ApiKey,
+-  upstreamById: Map<string, UpstreamOption>,
++  nameById: Map<string, string>,
+   t: TFunction,
+ ): string => {
+   if (key.upstream_ids === null) return t('apiKeys.upstreams.all');
+   if (key.upstream_ids.length === 0) return t('apiKeys.upstreams.none');
+-  const names = key.upstream_ids.map(id => upstreamById.get(id)?.name ?? id);
++  const names = key.upstream_ids.map(id => nameById.get(id) ?? id);
+   return names.length <= 2
+     ? names.join(', ')
+     : t('apiKeys.upstreams.summary', {
 diff --git a/web/app/src/components/document-title-sync.tsx b/web/app/src/components/document-title-sync.tsx
 index c19afd3..c1e317a 100644
 --- a/web/app/src/components/document-title-sync.tsx
@@ -5372,6 +5616,204 @@ index 0000000..592fefd
 +    </Table>
 +  </ScrollArea>;
 +}
+diff --git a/web/app/src/components/upstreams/access-control.tsx b/web/app/src/components/upstreams/access-control.tsx
+index 612a554..18ad388 100644
+--- a/web/app/src/components/upstreams/access-control.tsx
++++ b/web/app/src/components/upstreams/access-control.tsx
+@@ -3,6 +3,8 @@ import { useCallback, useId, useMemo } from 'react';
+ 
+ import type { UpstreamOption } from '../../api/types';
+ import { useTranslation } from '../../i18n/translation';
++import { GroupIdentity } from '../groups/identity';
++import { type OptionGroup, optionGroups } from './option-groups';
+ import { UpstreamBadge } from './upstream-kind-badge';
+ import { moveItem, ReorderHandle, type ReorderList, useReorderList, SettingsExpander, SettingsSwitch, TableColumns } from '@floway-dev/web-ui';
+ import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
+@@ -16,16 +18,20 @@ import {
+   TableHeader,
+   TableHeaderCell,
+   TableRow,
++  Text,
+ } from '@floway-dev/web-winui';
+ 
+ interface UpstreamAccessRow {
+   id: string;
+-  // Null when the upstream has never populated a model catalog yet.
++  // Null when no catalog has ever been populated yet. Upstreams of a group may
++  // offer the same models, so what is known of a group is a lower bound.
+   modelCount: number | null;
++  modelCountIsExact: boolean;
+   name: string;
+   selected: boolean;
+-  unavailable: boolean;
+-  upstream: { hue: number; kind: UpstreamOption['kind'] | null };
++  what:
++    | { type: 'upstream'; hue: number; kind: UpstreamOption['kind'] | null; viaGroup: string | null }
++    | { type: 'group'; hue: number; memberCount: number };
+ }
+ 
+ export function UpstreamAccessControl({
+@@ -101,7 +107,9 @@ export function UpstreamAccessControl({
+ }
+ 
+ // An index outside the cap is a row the cap does not order: it renders the same
+-// grip, dead, beside its checkbox so the enabled column keeps one shape.
++// grip, dead, beside its checkbox so the enabled column keeps one shape. An
++// upstream that a selected group brings along is enabled for as long as the
++// group is, so its checkbox only tells of it.
+ function AccessRow({ disabled, index, onToggle, reorder, row }: {
+   disabled: boolean;
+   index: number;
+@@ -110,21 +118,30 @@ function AccessRow({ disabled, index, onToggle, reorder, row }: {
+   row: UpstreamAccessRow;
+ }) {
+   const { t } = useTranslation();
++  const viaGroup = row.what.type === 'upstream' ? row.what.viaGroup : null;
++  const note = row.what.type === 'group'
++    ? t('apiKeys.upstreamAccess.groupMembers', { count: row.what.memberCount })
++    : viaGroup !== null && !row.selected ? t('apiKeys.upstreamAccess.viaGroup', { group: viaGroup }) : null;
+   return <TableRow {...(index < 0 ? {} : reorder.itemProps(index))}>
+     <TableCell><div className="inline-flex items-center gap-1">
+       <Checkbox
+         aria-label={`${t('apiKeys.upstreamAccess.enabled')}: ${row.name}`}
+-        checked={row.selected}
+-        disabled={disabled}
++        checked={row.selected || viaGroup !== null}
++        disabled={disabled || (viaGroup !== null && !row.selected)}
+         onChange={(_, data) => onToggle(row.id, !!data.checked)}
+       />
+       <ReorderHandle {...reorder.handleProps(index)} label={t('upstreams.actions.reorder', { name: row.name })} />
+     </div></TableCell>
+-    <TableCell><UpstreamBadge label={row.name} upstream={row.upstream} /></TableCell>
++    <TableCell><div className="inline-flex items-center gap-2">
++      {row.what.type === 'group'
++        ? <GroupIdentity group={{ name: row.name, hue: row.what.hue }} />
++        : <UpstreamBadge label={row.name} upstream={row.what} />}
++      {note !== null && <Text className="text-fui-fg2" size={200}>{note}</Text>}
++    </div></TableCell>
+     <TableCell><span className="whitespace-nowrap tabular-nums">
+       {row.modelCount === null
+         ? t('apiKeys.upstreamAccess.modelCountUnknown')
+-        : t('apiKeys.upstreamAccess.modelCount', { count: row.modelCount })}
++        : t(row.modelCountIsExact ? 'apiKeys.upstreamAccess.modelCount' : 'apiKeys.upstreamAccess.modelCountAtLeast', { count: row.modelCount })}
+     </span></TableCell>
+   </TableRow>;
+ }
+@@ -135,29 +152,50 @@ const accessRows = (
+ ): UpstreamAccessRow[] => {
+   const selected = new Set(ids);
+   const byId = new Map(available.map(upstream => [upstream.id, upstream]));
+-  const rowFor = (upstream: UpstreamOption, isSelected: boolean): UpstreamAccessRow => ({
++  const groups = optionGroups(available);
++  const upstreamRow = (upstream: UpstreamOption): UpstreamAccessRow => ({
+     id: upstream.id,
+     modelCount: upstream.modelCount,
++    modelCountIsExact: true,
+     name: upstream.name,
+-    selected: isSelected,
+-    unavailable: false,
+-    upstream: { hue: upstream.hue, kind: upstream.kind },
++    selected: selected.has(upstream.id),
++    what: {
++      type: 'upstream',
++      hue: upstream.hue,
++      kind: upstream.kind,
++      viaGroup: upstream.group !== undefined && selected.has(upstream.group.id) ? upstream.group.name : null,
++    },
+   });
++  const groupRow = (group: OptionGroup): UpstreamAccessRow => {
++    const counts = group.members.flatMap(member => member.modelCount ?? []);
++    return {
++      id: group.id,
++      modelCount: counts.length === 0 ? null : Math.max(...counts),
++      modelCountIsExact: group.members.length === 1,
++      name: group.name,
++      selected: selected.has(group.id),
++      what: { type: 'group', hue: group.hue, memberCount: group.members.length },
++    };
++  };
+   // Selected first, in the order the cap states, then the rest. A saved id
+   // that is no longer in the caller's addressable surface stays visible so the
+   // owner can remove or reorder it instead of silently persisting a hidden cap.
+   return [
+-    ...ids.flatMap((id): UpstreamAccessRow[] => {
++    ...ids.map((id): UpstreamAccessRow => {
+       const upstream = byId.get(id);
+-      return upstream ? [rowFor(upstream, true)] : [{
++      const group = groups.get(id);
++      if (upstream) return upstreamRow(upstream);
++      if (group) return groupRow(group);
++      return {
+         id,
+         modelCount: null,
++        modelCountIsExact: true,
+         name: id,
+         selected: true,
+-        unavailable: true,
+-        upstream: { hue: 0, kind: null },
+-      }];
++        what: { type: 'upstream', hue: 0, kind: null, viaGroup: null },
++      };
+     }),
+-    ...available.filter(upstream => !selected.has(upstream.id)).map(upstream => rowFor(upstream, false)),
++    ...[...groups.values()].filter(group => !selected.has(group.id)).map(groupRow),
++    ...available.filter(upstream => !selected.has(upstream.id)).map(upstreamRow),
+   ];
+ };
+diff --git a/web/app/src/components/upstreams/option-groups.ts b/web/app/src/components/upstreams/option-groups.ts
+new file mode 100644
+index 0000000..d9b8777
+--- /dev/null
++++ b/web/app/src/components/upstreams/option-groups.ts
+@@ -0,0 +1,48 @@
++import type { ApiKey, UpstreamOption } from '../../api/types';
++
++/** A group of upstreams, with those of its members that the caller may choose from. */
++export interface OptionGroup extends NonNullable<UpstreamOption['group']> {
++  members: UpstreamOption[];
++}
++
++export const optionGroups = (options: readonly UpstreamOption[]): Map<string, OptionGroup> => {
++  const groups = new Map<string, OptionGroup>();
++  for (const option of options) {
++    if (option.group === undefined) continue;
++    const known = groups.get(option.group.id);
++    if (known) known.members.push(option);
++    else groups.set(option.group.id, { ...option.group, members: [option] });
++  }
++  return groups;
++};
++
++/** What the ids of a key's limit are called. One that nothing is told of goes by its id. */
++export const namesOfLimit = (options: readonly UpstreamOption[]): Map<string, string> => new Map([
++  ...options.map(option => [option.id, option.name] as const),
++  ...[...optionGroups(options).values()].map(group => [group.id, group.name] as const),
++]);
++
++/** The upstreams that a saved key is limited to, those of its groups included. */
++export const savedReach = (key: Pick<ApiKey, 'upstream_ids' | 'resolved_upstream_ids'>): string[] | null =>
++  key.resolved_upstream_ids ?? key.upstream_ids;
++
++/**
++ * The upstreams that a limit under edit reaches. The options lack those members
++ * of a group that its owner does not see; the saved key knows them, as long as
++ * the limit still names a group that it was saved with.
++ */
++export const draftReach = (
++  ids: readonly string[],
++  options: readonly UpstreamOption[],
++  saved: Pick<ApiKey, 'upstream_ids' | 'resolved_upstream_ids'> | null,
++): string[] => {
++  const groups = optionGroups(options);
++  const seen = new Set(options.map(option => option.id));
++  const stated = new Set(saved?.upstream_ids);
++  const viaSavedGroup = (saved?.resolved_upstream_ids ?? []).filter(id => !seen.has(id) && !stated.has(id));
++  const keepsSavedGroup = ids.some(id => stated.has(id) && !seen.has(id));
++  return [...new Set([
++    ...ids.flatMap(id => groups.get(id)?.members.map(member => member.id) ?? [id]),
++    ...keepsSavedGroup ? viaSavedGroup : [],
++  ])];
++};
 diff --git a/web/app/src/components/users/dialog.tsx b/web/app/src/components/users/dialog.tsx
 index f8ecd72..a7cdb43 100644
 --- a/web/app/src/components/users/dialog.tsx
@@ -5684,7 +6126,7 @@ index 349e062..5556d4c 100644
                        disabled={disabled}
                        icon={<KeyRegular />}
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index a0cb52c..97e7234 100644
+index a0cb52c..0d094ed 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,39 @@ const en = {
@@ -5895,7 +6337,19 @@ index a0cb52c..97e7234 100644
        aliases: {
          title: 'Model aliases',
          listTitle: 'Aliases',
-@@ -1886,6 +2073,277 @@ const en = {
+@@ -1142,6 +1329,11 @@ const en = {
+         modelCount_one: '{{count, number}} model',
+         modelCount_other: '{{count, number}} models',
+         modelCountUnknown: 'Count unavailable',
++        modelCountAtLeast_one: 'At least {{count, number}} model',
++        modelCountAtLeast_other: 'At least {{count, number}} models',
++        groupMembers_one: 'Group of {{count, number}} upstream',
++        groupMembers_other: 'Group of {{count, number}} upstreams',
++        viaGroup: 'Enabled with {{group}}',
+         emptyWarning: 'No upstreams are selected.',
+       },
+       empty: 'No API keys yet. Create one to call Floway.',
+@@ -1886,6 +2078,277 @@ const en = {
            },
          },
        },
@@ -6173,7 +6627,7 @@ index a0cb52c..97e7234 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -1948,12 +2406,14 @@ const en = {
+@@ -1948,12 +2411,14 @@ const en = {
          unknown: 'Unknown {{id}}',
          unknownLabel: 'Unknown',
          unknownUpstreamId: 'Unknown upstream ID “{{id}}”',
@@ -6188,7 +6642,7 @@ index a0cb52c..97e7234 100644
            user: 'User',
            group: 'Group',
          },
-@@ -2005,6 +2465,7 @@ const en = {
+@@ -2005,6 +2470,7 @@ const en = {
          emptyRecord: 'Set at least one permission explicitly (including Off).',
          invalidJson: 'Enter valid JSON for the scope.',
          invalidScope: 'Enter a valid scope object.',
@@ -6196,7 +6650,7 @@ index a0cb52c..97e7234 100644
          invalidModelRegex: 'Invalid model regular expression: {{error}}',
        },
        delete: {
-@@ -2014,6 +2475,40 @@ const en = {
+@@ -2014,6 +2480,40 @@ const en = {
          groupMessage: 'Delete this rule for {{name}}? It applies to the whole group.',
        },
        empty: 'No rules',
@@ -6237,7 +6691,7 @@ index a0cb52c..97e7234 100644
        administratorBypass: 'Administrators have full access and are not limited by access rules.',
      },
      backupRestore: {
-@@ -2193,12 +2688,12 @@ const en = {
+@@ -2193,12 +2693,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -6255,7 +6709,7 @@ index a0cb52c..97e7234 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index b93060e..2cafc4e 100644
+index b93060e..1e1ab44 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,39 @@ const zhHansCN = {
@@ -6466,7 +6920,17 @@ index b93060e..2cafc4e 100644
        aliases: {
          title: '模型别名',
          listTitle: '别名',
-@@ -1873,6 +2060,265 @@ const zhHansCN = {
+@@ -1133,6 +1320,9 @@ const zhHansCN = {
+         models: '模型',
+         modelCount_other: '{{count, number}} 个模型',
+         modelCountUnknown: '数量不可用',
++        modelCountAtLeast_other: '至少 {{count, number}} 个模型',
++        groupMembers_other: '组内 {{count, number}} 个上游',
++        viaGroup: '随 {{group}} 启用',
+         emptyWarning: '未选择任何上游。',
+       },
+       empty: '还没有 API 密钥。创建一个后即可调用 Floway。',
+@@ -1873,6 +2063,265 @@ const zhHansCN = {
            },
          },
        },
@@ -6732,7 +7196,7 @@ index b93060e..2cafc4e 100644
      },
      permissions: {
        title: '权限',
-@@ -1935,12 +2381,14 @@ const zhHansCN = {
+@@ -1935,12 +2384,14 @@ const zhHansCN = {
          unknown: '未知 {{id}}',
          unknownLabel: '未知',
          unknownUpstreamId: '未知上游 ID “{{id}}”',
@@ -6747,7 +7211,7 @@ index b93060e..2cafc4e 100644
            user: '用户',
            group: '用户组',
          },
-@@ -1992,6 +2440,7 @@ const zhHansCN = {
+@@ -1992,6 +2443,7 @@ const zhHansCN = {
          emptyRecord: '至少显式设置一项权限（包括“关”）。',
          invalidJson: '请输入有效的范围 JSON。',
          invalidScope: '请输入有效的范围对象。',
@@ -6755,7 +7219,7 @@ index b93060e..2cafc4e 100644
          invalidModelRegex: '模型正则表达式无效：{{error}}',
        },
        delete: {
-@@ -2001,6 +2450,35 @@ const zhHansCN = {
+@@ -2001,6 +2453,35 @@ const zhHansCN = {
          groupMessage: '删除 {{name}} 的这条规则？它适用于整个用户组。',
        },
        empty: '没有规则',
@@ -6791,7 +7255,7 @@ index b93060e..2cafc4e 100644
        administratorBypass: '管理员拥有完整权限，不受权限规则限制。',
      },
      backupRestore: {
-@@ -2166,12 +2644,12 @@ const zhHansCN = {
+@@ -2166,12 +2647,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -7541,6 +8005,27 @@ index da9ce0e..c7cfe4e 100644
              membersByGroup={tableView.membersByGroup}
              onSortChange={setSort} percentile={percentile} rows={tableView.rows} sort={sort} />}
          </Panel>
+diff --git a/web/app/src/routes/dashboard-playground.tsx b/web/app/src/routes/dashboard-playground.tsx
+index aade6e9..b28f4a7 100644
+--- a/web/app/src/routes/dashboard-playground.tsx
++++ b/web/app/src/routes/dashboard-playground.tsx
+@@ -30,6 +30,7 @@ import {
+   type PlaygroundMessage,
+ } from '../components/playground/request';
+ import { streamPlaygroundText } from '../components/playground/stream';
++import { savedReach } from '../components/upstreams/option-groups';
+ import { useTranslation } from '../i18n/translation';
+ import { loadPage } from '../page-data';
+ import { usePageData, useSeededState } from '../use-page-data';
+@@ -338,7 +339,7 @@ export default function DashboardPlayground({ loaderData: shownData }: Route.Com
+     () => sortedKeys?.find(key => key.id === keyId) ?? null,
+     [keyId, sortedKeys],
+   );
+-  const cap = selectedKey?.upstream_ids ?? null;
++  const cap = selectedKey && savedReach(selectedKey);
+   const catalog = useMemo(() => indexCatalog(loaderData.models), [loaderData.models]);
+   const models = useMemo(
+     () => reachableModels(loaderData.models ?? [], cap, model => playgroundApisFor(model).length > 0),
 diff --git a/web/app/src/routes/dashboard-providers-upstreams-copy.tsx b/web/app/src/routes/dashboard-providers-upstreams-copy.tsx
 index 68938c6..8d60452 100644
 --- a/web/app/src/routes/dashboard-providers-upstreams-copy.tsx

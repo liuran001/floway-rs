@@ -253,3 +253,44 @@ async fn recorded_requests_do_not_tell_what_served_them() {
         "Secret"
     );
 }
+
+#[tokio::test]
+async fn a_limit_counts_only_for_who_sees_what_it_is_about() {
+    let site = Site::new().await;
+    let [plain, secret] = &site.upstreams;
+    let path = format!("/api/keys/{}", site.key);
+    let (_, key) = site.ask_user("PATCH", &path, json!({ "upstream_ids": [plain] })).await;
+    let raw = key["key"].as_str().unwrap().to_owned();
+    let reached = async || {
+        let (_, models) = site.ask("GET", "/api/models", ("x-api-key", &raw), Value::Null).await;
+        let models = models["data"].as_array().unwrap().iter();
+        models.map(|model| model["id"].clone()).collect::<Vec<_>>()
+    };
+    // Its owner sees no upstream: the limit is neither told nor followed, while
+    // the rules on permissions are.
+    assert_eq!(key["upstream_ids"], Value::Null);
+    assert_eq!(reached().await, ["chat", "s/chat"]);
+    // To save the key as it was told keeps the limit, which counts again below.
+    let unlimited = json!({ "name": "renamed", "upstream_ids": null });
+    site.ask_user("PATCH", &path, unlimited).await;
+    site.ask_user("PATCH", &path, json!({ "upstream_ids": null })).await;
+    let scope = json!({ "kind": "upstream", "upstreamId": plain });
+    site.allow(scope, json!({ "Model.Use": false })).await;
+    assert_eq!(reached().await, ["s/chat"]);
+
+    // To see one that may not be used is no choice.
+    let scope = json!({ "kind": "upstream", "upstreamId": plain });
+    let rule = json!({ "Model.Use": false, "Upstream.View": true });
+    site.allow(scope, rule).await;
+    assert_eq!(reached().await, ["s/chat"]);
+
+    // As soon as there is a choice, it is as the key states it.
+    site.see_secret("Upstream.View", true.into()).await;
+    assert_eq!(reached().await, [] as [&str; 0]);
+    let keys = site.get("/api/keys").await;
+    let shown = keys.as_array().unwrap().iter().find(|shown| shown["id"] == key["id"]);
+    assert_eq!(shown.unwrap()["upstream_ids"], json!([plain]));
+    let (_, key) = site.ask_user("PATCH", &path, json!({ "upstream_ids": [secret] })).await;
+    assert_eq!(key["upstream_ids"], json!([secret]));
+    assert_eq!(reached().await, ["s/chat"]);
+}

@@ -10,6 +10,7 @@ pub mod delegation;
 pub mod expiration_sweeps;
 pub mod image_cache;
 pub mod invitation_codes;
+pub mod key_limits;
 pub mod migrations;
 pub mod model_aliases;
 pub mod monitoring;

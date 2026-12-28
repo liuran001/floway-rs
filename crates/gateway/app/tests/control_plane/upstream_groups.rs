@@ -239,3 +239,102 @@ async fn a_group_may_take_its_upstreams_at_random() {
     site.admin("POST", "/api/import", import).await;
     assert_eq!(routing().await, "random");
 }
+
+/// What the user's key may reach, asked for with the key itself.
+async fn reached(site: &Site, raw_key: &str) -> Vec<Value> {
+    let (status, models) = site
+        .ask("GET", "/api/models", ("x-api-key", raw_key), Value::Null)
+        .await;
+    assert_eq!(status, 200, "{models}");
+    let models = models["data"].as_array().unwrap().iter();
+    models.map(|model| model["id"].clone()).collect()
+}
+
+async fn limit(site: &Site, ids: Value) -> Value {
+    let path = format!("/api/keys/{}", site.key);
+    let (status, key) = site.ask_user("PATCH", &path, json!({ "upstream_ids": ids })).await;
+    assert_eq!(status, 200, "{key}");
+    key
+}
+
+#[tokio::test]
+async fn a_key_may_be_limited_to_a_group() {
+    let site = Site::new().await;
+    let [plain, secret] = &site.upstreams;
+    for upstream in &site.upstreams {
+        let scope = json!({ "kind": "upstream", "upstreamId": upstream });
+        site.allow(scope, json!({ "Upstream.View": true })).await;
+    }
+    let body = json!({ "name": "Relays", "hue": 10, "members": [{ "upstreamId": plain }], "sections": [] });
+    let id = site.admin("POST", "/api/upstream-groups", body).await["id"].clone();
+    let path = format!("/api/upstream-groups/{}", id.as_str().unwrap());
+
+    let options = site.get("/api/upstream-options?view=key").await;
+    let group = json!({ "id": id, "name": "Relays", "hue": 10 });
+    assert_eq!(options[0]["group"], group, "{options}");
+    assert_eq!(options[1].get("group"), None, "{options}");
+
+    let key = limit(&site, json!([id])).await;
+    assert_eq!(key["upstream_ids"], json!([id]));
+    assert_eq!(key["resolved_upstream_ids"], json!([plain]));
+    let raw = key["key"].as_str().unwrap();
+    assert_eq!(reached(&site, raw).await, ["chat"]);
+
+    // Whoever joins the group is within the limit at once, and who leaves is not.
+    let both = json!([{ "upstreamId": plain }, { "upstreamId": secret }]);
+    site.admin("PATCH", &path, json!({ "members": both })).await;
+    assert_eq!(reached(&site, raw).await, ["chat", "s/chat"]);
+    let keys = site.get("/api/keys").await;
+    let key = keys
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|key| key["id"] == site.key.as_str());
+    assert_eq!(key.unwrap()["resolved_upstream_ids"], json!([plain, secret]));
+    site.admin("PATCH", &path, json!({ "members": [{ "upstreamId": secret }] }))
+        .await;
+    assert_eq!(reached(&site, raw).await, ["s/chat"]);
+
+    // Without any it allows nothing, rather than everything.
+    site.admin("PATCH", &path, json!({ "members": [] })).await;
+    assert_eq!(reached(&site, raw).await, [] as [&str; 0]);
+
+    // The upstreams of a group are tried where the group is, each once.
+    site.admin("PATCH", &path, json!({ "members": both })).await;
+    let key = limit(&site, json!([secret, id])).await;
+    assert_eq!(key["resolved_upstream_ids"], json!([secret, plain]));
+    let single = limit(&site, json!([secret])).await;
+    assert_eq!(single.get("resolved_upstream_ids"), None);
+
+    let path_of_key = format!("/api/keys/{}", site.key);
+    let unknown = json!({ "upstream_ids": ["ug_none"] });
+    let (status, _) = site.ask_user("PATCH", &path_of_key, unknown).await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn a_key_limited_to_a_group_outlives_it() {
+    let site = Site::new().await;
+    let [plain, secret] = &site.upstreams;
+    site.see_secret("Upstream.View", true.into()).await;
+    let id = group(&site, json!([])).await;
+    let key = limit(&site, json!([id])).await;
+    let raw = key["key"].as_str().unwrap();
+    let limit_of_key = async || {
+        let export = site.admin("GET", "/api/export", Value::Null).await;
+        let keys = export["data"]["apiKeys"].as_array().unwrap();
+        let key = keys.iter().find(|key| key["id"] == site.key.as_str()).unwrap();
+        key["upstreamIds"].clone()
+    };
+
+    let export = site.admin("GET", "/api/export", Value::Null).await;
+    let import = json!({ "version": export["version"], "mode": "replace", "data": export["data"] });
+    site.admin("POST", "/api/import", import).await;
+    assert_eq!(reached(&site, raw).await, ["chat", "s/chat"]);
+    assert_eq!(limit_of_key().await, json!([id]));
+
+    site.admin("DELETE", &format!("/api/upstream-groups/{id}"), Value::Null)
+        .await;
+    assert_eq!(limit_of_key().await, json!([plain, secret]));
+    assert_eq!(reached(&site, raw).await, ["chat", "s/chat"]);
+}

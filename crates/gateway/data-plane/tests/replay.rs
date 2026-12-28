@@ -862,7 +862,13 @@ async fn say(
 async fn replay(vectors: &str) {
     let mut connections = BTreeMap::new();
     let vectors: Vectors = serde_json::from_str(vectors).unwrap();
-    let setup = vectors.setup.join(";\n");
+    let mut setup = vectors.setup.join(";\n");
+    // Here the limit of a key counts only for an owner who sees upstreams, which
+    // the user of the vectors does not.
+    setup.push_str(
+        r#";
+UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}' WHERE principal_id = 2"#,
+    );
     let server = match vectors.vendors {
         true => Server::with(vendors(), setup).await,
         false => Server::new(setup).await,

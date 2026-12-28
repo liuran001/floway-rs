@@ -3,7 +3,7 @@
 //! spread over. Of this server only: the
 //! TypeScript one has the tables and does not read them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use floway_gateway_access_control::UpstreamGroups;
 use rusqlite::params;
@@ -250,6 +250,29 @@ impl UpstreamGroupsRepo<'_> {
         Ok(self.members_by_group()?.remove(id).unwrap_or_default())
     }
 
+    /// `ids` with the upstreams of each group among them in its place. What is
+    /// named twice keeps its first place. A group without upstreams, and one
+    /// that is gone, stays as an id that no upstream has.
+    pub fn expand(&self, ids: &[String]) -> anyhow::Result<Vec<String>> {
+        let rows = self.0.all(
+            "SELECT members.group_id, members.upstream_id
+             FROM upstream_group_members AS members JOIN upstreams ON upstreams.id = members.upstream_id
+             WHERE members.group_id IN (SELECT value FROM json_each(?))
+             ORDER BY upstreams.sort_order, upstreams.created_at, upstreams.id",
+            [serde_json::to_string(ids)?],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
+        let mut members: HashMap<String, Vec<String>> = HashMap::new();
+        for (group_id, upstream_id) in rows {
+            members.entry(group_id).or_default().push(upstream_id);
+        }
+        let expanded = ids
+            .iter()
+            .flat_map(|id| members.get(id).cloned().unwrap_or_else(|| vec![id.clone()]));
+        let mut known = HashSet::new();
+        Ok(expanded.filter(|id| known.insert(id.clone())).collect())
+    }
+
     pub fn save(&self, group: &UpstreamGroup) -> anyhow::Result<()> {
         self.0.run(
             "INSERT INTO upstream_groups (id, name, hue, kind, shared_json, routing, created_at, updated_at)
@@ -301,9 +324,11 @@ impl UpstreamGroupsRepo<'_> {
         Ok(removed > 0)
     }
 
-    /// Its upstreams stay as they are; the rules about it go.
+    /// Its upstreams stay as they are; the rules about it go. Keys that are
+    /// limited to it are from then on to the upstreams it had.
     pub fn delete(&self, id: &str) -> anyhow::Result<bool> {
         self.0.atomic(|| {
+            self.0.api_keys().replace_upstream_group(id)?;
             self.0
                 .run("DELETE FROM upstream_group_members WHERE group_id = ?", [id])?;
             self.0.access_records().delete_by_upstream_group(id)?;
