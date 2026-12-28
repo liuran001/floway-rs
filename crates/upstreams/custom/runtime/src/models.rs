@@ -136,7 +136,10 @@ fn page(listing: &Value) -> Option<Page> {
 /// `customFetchModels`: the request for a page.
 fn listing_request(config: &CustomUpstreamConfig, page_token: Option<&str>) -> FetchRequest {
     let fetch = &config.models_fetch;
-    let mut path = fetch.endpoint.clone().unwrap_or_else(|| "/v1/models".to_owned());
+    let mut path = match &fetch.endpoint {
+        Some(endpoint) => endpoint.clone(),
+        None => fetch.auth_style.default_models_endpoint().to_owned(),
+    };
     if let Some(token) = page_token {
         path.push(if path.contains('?') { '&' } else { '?' });
         path += &format!("pageToken={}", encode_uri_component(token));

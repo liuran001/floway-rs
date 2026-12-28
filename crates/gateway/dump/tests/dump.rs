@@ -659,6 +659,35 @@ async fn broken_captures_fail_before_or_in_the_stream() {
     );
 }
 
+/// The files of a record are closed once its reader leaves, whether or not it
+/// has read anything: the task that holds them ends, which a runtime waits for
+/// as it is dropped.
+#[test]
+fn a_reader_that_leaves_ends_the_rendering() {
+    for pieces in [0, 1] {
+        let (sender, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            runtime.block_on(async {
+                let body = vec![b'x'; 4 << 20];
+                let column = ", response_headers_json, response_body_descriptor";
+                let value = r#", '[]', '{"key":"down","type":"bytes"}'"#;
+                let fixture = with_record(&[("down", &body)], column, value).await;
+                let store = &fixture.dumps.store;
+                let stream = store.open_wire_stream("kept".into(), "r".into(), None).await;
+                let mut stream = stream.unwrap().unwrap();
+                for _ in 0..pieces {
+                    stream.next().await.unwrap().unwrap();
+                }
+            });
+            drop(runtime);
+            sender.send(()).unwrap();
+        });
+        let ended = ended.recv_timeout(std::time::Duration::from_secs(30));
+        assert_eq!(ended, Ok(()), "after {pieces} pieces");
+    }
+}
+
 #[tokio::test]
 async fn upstreams_that_may_not_be_seen_are_left_out() {
     let body = |length: u64| json!({ "encoding": "utf8", "byteLength": length });

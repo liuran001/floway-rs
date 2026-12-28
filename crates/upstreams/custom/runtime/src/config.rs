@@ -75,6 +75,17 @@ impl CustomAuthStyle {
             Self::XGoogApiKey => "x-goog-api-key",
         }
     }
+
+    /// `defaultCustomModelsFetchEndpoint` of `upstreams/custom/shared`: Gemini
+    /// lists its models under a path of its own, which goes with its header,
+    /// while upstreams like OpenAI and Anthropic share one.
+    /// <https://ai.google.dev/api/models#method:-models.list>
+    pub(crate) fn default_models_endpoint(self) -> &'static str {
+        match self {
+            Self::XGoogApiKey => "/v1beta/models",
+            Self::Bearer | Self::XApiKey => "/v1/models",
+        }
+    }
 }
 
 /// Whether the provider's listing is asked, how and where. It has no protocol
