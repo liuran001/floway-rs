@@ -68,6 +68,12 @@ const GLOBAL_TABLE_TRANSFORMS = {
   },
 };
 
+// What only the Node target writes down: requests that an upstream refused as
+// the client's mistake count as errors of its there, and for nothing in Rust.
+const NODE_TABLE_TRANSFORMS = {
+  performance_summary: rows => rows.filter(row => row.model !== 'err-400-json'),
+};
+
 // Identifiers the gateway generates per request (`chatcmpl-<hex>`,
 // `up_<hex>`, ...): numbered by first appearance, so reuse stays checked.
 const GLOBAL_ID_PATTERNS = [
@@ -222,6 +228,7 @@ const runScenario = async (scenario, kind, seed) => {
   const db = Object.fromEntries(
     Object.entries(exportRows(join(dir, 'floway.db')))
       .filter(([table]) => !ignored.has(table))
+      .map(([table, rows]) => [table, (kind === 'node' && NODE_TABLE_TRANSFORMS[table]?.(rows)) || rows])
       .map(([table, rows]) => [table, GLOBAL_TABLE_TRANSFORMS[table]?.(rows) ?? rows]),
   );
   const files = Object.fromEntries(Object.entries(exportFiles(join(dir, 'files'))).map(([k, v]) => [k, fileFingerprint(v)]));

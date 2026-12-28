@@ -526,7 +526,16 @@ pub fn dispatch(ctx: Ctx<'_>, call: &str, args: &[Value]) -> anyhow::Result<Valu
         "requestLogs.insert" => out(ctx.request_logs().insert(&arg(a, 0))?),
         "requestLogs.list" => out(ctx.request_logs().list(&arg(a, 0))?),
         "requestLogs.getById" => out(ctx.request_logs().get_by_id(&arg::<String>(a, 0), arg(a, 1))?),
-        "requestLogs.stats" => out(ctx.request_logs().stats(&arg(a, 0), arg(a, 1))?),
+        "requestLogs.stats" => {
+            let mut stats = out(ctx.request_logs().stats(&arg(a, 0), arg(a, 1))?)?;
+            // Only this server tells it: `tests/request_log_stats.rs`.
+            stats
+                .as_object_mut()
+                .unwrap()
+                .shift_remove("clientErrorRequests")
+                .unwrap();
+            Ok(stats)
+        }
         "requestLogs.deleteBeforeBatch" => out(ctx.request_logs().delete_before_batch(arg(a, 0), arg(a, 1))?),
         "requestLogs.countBefore" => out(ctx.request_logs().count_before(arg(a, 0))?),
         "requestLogs.deleteAll" => out(ctx.request_logs().delete_all()?),

@@ -9,6 +9,7 @@ use std::time::Instant;
 use anyhow::Result;
 use floway_gateway_catalog::GatewayModelCandidate;
 use floway_gateway_contracts::metrics::PerformanceOperation;
+use floway_gateway_contracts::request_log::REFUSED_REQUEST_STATUSES;
 use floway_gateway_contracts::usage_metrics::{
     TokenUsage, UsageQuantities, merge_usage_quantities, output_token_quantity, token_usage_quantities,
 };
@@ -339,6 +340,18 @@ impl<T> Drop for MeteredStream<T> {
     }
 }
 
+/// Whether the upstream refused the request as the client's mistake. Such an
+/// attempt is no sample of how well the upstream serves, as little as one whose
+/// client left. The TypeScript records it as an error.
+fn is_refused_request(error: &OperationError) -> bool {
+    match error {
+        OperationError::Protocol { head, .. } | OperationError::Raw { head, .. } => {
+            REFUSED_REQUEST_STATUSES.contains(&head.status)
+        }
+        OperationError::Transport { .. } | OperationError::Internal(_) => false,
+    }
+}
+
 impl Metered {
     pub fn new(services: &Services, candidate: &GatewayModelCandidate, operation: PerformanceOperation) -> Self {
         Self {
@@ -394,7 +407,7 @@ impl Metered {
     /// Records an attempt that failed before it had a response, and passes its
     /// error on.
     fn failed(&self, error: OperationError) -> OperationError {
-        if matches!(error, OperationError::Internal(_)) {
+        if matches!(error, OperationError::Internal(_)) || is_refused_request(&error) {
             return error;
         }
         let head = match &error {

@@ -13,7 +13,7 @@ use axum::body::{Body, HttpBody};
 use axum::extract::{ConnectInfo, Request};
 use axum::response::Response;
 use bytes::{Bytes, BytesMut};
-use floway_gateway_contracts::request_log::RequestLogOperation;
+use floway_gateway_contracts::request_log::{CLIENT_LEFT_STREAM, RequestLogOperation};
 use floway_gateway_dump::accumulator::one_line_error;
 use floway_gateway_dump::record::HeaderLines;
 use floway_gateway_dump::{CapturedResponse, DumpAccumulator, RequestLogConfig, RequestSnapshot};
@@ -313,7 +313,7 @@ impl Stream for Recorded {
 impl Drop for Recorded {
     fn drop(&mut self) {
         if self.record.is_some() {
-            self.finish(Some("Client cancelled response stream".to_owned()));
+            self.finish(Some(CLIENT_LEFT_STREAM.to_owned()));
         }
     }
 }

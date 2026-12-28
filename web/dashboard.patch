@@ -277,6 +277,19 @@ index d3b2666..89656f4 100644
      if (input.scope.model.value.length === 0) throw new Error('Model pattern must not be empty');
      if (input.scope.model.kind === 'regex') new RegExp(input.scope.model.value);
    }
+diff --git a/gateway/contracts/src/request-log-types.ts b/gateway/contracts/src/request-log-types.ts
+index 71b5168..276cae5 100644
+--- a/gateway/contracts/src/request-log-types.ts
++++ b/gateway/contracts/src/request-log-types.ts
+@@ -155,6 +155,8 @@ export interface RequestLogDetail extends RequestLogListItem {
+ export interface RequestLogStats {
+   totalRequests: number;
+   errorRequests: number;
++  /** Those of `errorRequests` that failed because of the client: it left, or its request was refused. Told by the Rust server only. */
++  clientErrorRequests?: number;
+   totalInputTokens: number;
+   totalOutputTokens: number;
+   totalCacheReadTokens: number;
 diff --git a/web/app/__tests__/api/impact_test.ts b/web/app/__tests__/api/impact_test.ts
 new file mode 100644
 index 0000000..b39f14b
@@ -614,6 +627,41 @@ index 27b3dfd..b41b579 100644
  };
  
  beforeEach(() => {
+diff --git a/web/app/__tests__/routes/dashboard-index_test.tsx b/web/app/__tests__/routes/dashboard-index_test.tsx
+index 333a422..96b64e9 100644
+--- a/web/app/__tests__/routes/dashboard-index_test.tsx
++++ b/web/app/__tests__/routes/dashboard-index_test.tsx
+@@ -15,7 +15,8 @@ import { renderInApp } from '@floway-dev/web-winui/testing';
+ 
+ const sampleStats: RequestLogStats = {
+   totalRequests: 42,
+-  errorRequests: 2,
++  errorRequests: 4,
++  clientErrorRequests: 2,
+   totalInputTokens: 120_000,
+   totalOutputTokens: 30_000,
+   totalCacheReadTokens: 45_000,
+@@ -165,6 +166,8 @@ describe('dashboard overview page', () => {
+ 
+     expect(screen.getByText('Welcome back, admin')).toBeTruthy();
+     expect(screen.getByText('Site announcement')).toBeTruthy();
++    // Of 42 requests, 2 failed because of the client and count for nothing.
++    expect(screen.getByText('95.0% success (2 failed)')).toBeTruthy();
+     expect(screen.getByText('Maintenance')).toBeTruthy();
+     expect(screen.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('https://example.com');
+     expect(screen.getByText('System status')).toBeTruthy();
+diff --git a/web/app/__tests__/routes/dashboard-monitor-requests_test.tsx b/web/app/__tests__/routes/dashboard-monitor-requests_test.tsx
+index 1128df9..a3e23c9 100644
+--- a/web/app/__tests__/routes/dashboard-monitor-requests_test.tsx
++++ b/web/app/__tests__/routes/dashboard-monitor-requests_test.tsx
+@@ -53,6 +53,7 @@ const makeItem = (id: string, overrides: Partial<RequestLogListItem> = {}): Requ
+ const sampleStats: RequestLogStats = {
+   totalRequests: 2,
+   errorRequests: 0,
++  clientErrorRequests: 0,
+   totalInputTokens: 240,
+   totalOutputTokens: 120,
+   totalCacheReadTokens: 40,
 diff --git a/web/app/__tests__/routes/dashboard-providers-upstreams-new_test.ts b/web/app/__tests__/routes/dashboard-providers-upstreams-new_test.ts
 new file mode 100644
 index 0000000..596ec70
@@ -8013,6 +8061,26 @@ index 9397a04..3e42c49 100644
          {deleteDialog.invocation && <ConfirmDialog
            open={deleteDialog.isOpen}
            actionLabel={t('directory.users.actions.delete')}
+diff --git a/web/app/src/routes/dashboard-index.tsx b/web/app/src/routes/dashboard-index.tsx
+index 532a811..816a1c0 100644
+--- a/web/app/src/routes/dashboard-index.tsx
++++ b/web/app/src/routes/dashboard-index.tsx
+@@ -273,9 +273,12 @@ export default function DashboardIndex({ loaderData: shownData }: Route.Componen
+ 
+   const stats = data.stats;
+   const totalRequests = stats?.totalRequests ?? 0;
+-  const errorRequests = stats?.errorRequests ?? 0;
+-  const successRate = totalRequests > 0
+-    ? (((totalRequests - errorRequests) / totalRequests) * 100).toFixed(1)
++  // What failed because of the client is no failure of the service.
++  const clientErrorRequests = stats?.clientErrorRequests ?? 0;
++  const judgedRequests = totalRequests - clientErrorRequests;
++  const errorRequests = (stats?.errorRequests ?? 0) - clientErrorRequests;
++  const successRate = judgedRequests > 0
++    ? (((judgedRequests - errorRequests) / judgedRequests) * 100).toFixed(1)
+     : '100.0';
+   const totalTokens = stats ? stats.totalInputTokens + stats.totalOutputTokens : 0;
+   const rangeLabel = t(`overview.range.${range}`);
 diff --git a/web/app/src/routes/dashboard-models.tsx b/web/app/src/routes/dashboard-models.tsx
 new file mode 100644
 index 0000000..134063c

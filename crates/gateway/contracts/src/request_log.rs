@@ -171,11 +171,24 @@ pub struct RequestLogRecord {
     pub has_dump: bool,
 }
 
+/// The error summary of a client that left while it was sent events.
+pub const CLIENT_LEFT_STREAM: &str = "Client cancelled response stream";
+/// The same of a turn over a WebSocket.
+pub const CLIENT_LEFT_WEB_SOCKET: &str = "responses ws turn failed (stopped=true, source-failed=false)";
+/// The statuses by which an upstream says that the request itself is at fault.
+/// Others of 4xx may as well be about its account, its limits or its models.
+pub const REFUSED_REQUEST_STATUSES: [u16; 4] = [400, 413, 415, 422];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestLogStats {
     pub total_requests: i64,
+    /// Every request that did not succeed.
     pub error_requests: i64,
+    /// Those of `error_requests` that failed because of the client: it left,
+    /// or its request was refused. They say nothing about how well Floway and
+    /// its upstreams serve, so no success rate counts them.
+    pub client_error_requests: i64,
     pub total_input_tokens: i64,
     pub total_output_tokens: i64,
     pub total_cache_read_tokens: i64,

@@ -8,6 +8,7 @@ mod support;
 use std::time::Duration;
 
 use axum::body::Body;
+use floway_gateway_contracts::request_log::CLIENT_LEFT_WEB_SOCKET;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use support::{Answer, Connection, Sent, Server};
@@ -320,7 +321,7 @@ async fn a_client_that_leaves_ends_its_response() {
     // The server says goodbye too.
     assert!(matches!(socket.next().await, Some(Ok(Message::Close(_)))));
     drop(socket);
-    let failure = "responses ws turn failed (stopped=true, source-failed=false)";
+    let failure = CLIENT_LEFT_WEB_SOCKET;
     let logs = logs(&server).await;
     assert!(started.elapsed() < Duration::from_secs(1));
     assert_eq!(logs, json!([["failed", 500, failure]]));

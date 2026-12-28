@@ -4,7 +4,10 @@ use std::sync::Mutex;
 
 use anyhow::Context as _;
 use floway_gateway_contracts::dump::DumpUpstreamRef;
-use floway_gateway_contracts::request_log::{RequestLogRecord, RequestLogStats, nanodollars_to_decimal_usd};
+use floway_gateway_contracts::request_log::{
+    CLIENT_LEFT_STREAM, CLIENT_LEFT_WEB_SOCKET, REFUSED_REQUEST_STATUSES, RequestLogRecord, RequestLogStats,
+    nanodollars_to_decimal_usd,
+};
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter};
 use serde::{Deserialize, Serialize};
@@ -250,11 +253,25 @@ const STATS_CACHE_MIN_ROWS: i64 = 50_000;
 const STATS_CACHE_MAX_ENTRIES: usize = 64;
 const STATS_CACHE_BUCKET_MS: i64 = 30_000;
 
+/// Whether a request failed because of the client. A client that leaves before
+/// its answer is `aborted`, one that leaves during it `failed` with a summary
+/// of its own.
+fn is_client_error_sql() -> String {
+    let refused = REFUSED_REQUEST_STATUSES.map(|status| status.to_string()).join(", ");
+    format!(
+        "(r.outcome = 'aborted'
+          OR (r.outcome = 'failed' AND r.error_summary IN ('{CLIENT_LEFT_STREAM}', '{CLIENT_LEFT_WEB_SOCKET}'))
+          OR (r.outcome = 'gateway_error' AND r.status BETWEEN 400 AND 499)
+          OR (r.outcome = 'upstream_error' AND r.status IN ({refused})))"
+    )
+}
+
 /// The range totals of [`RequestLogs::stats`].
 #[derive(Debug, Clone, Copy)]
 struct RangeTotals {
     requests: i64,
     errors: i64,
+    client_errors: i64,
     input_tokens: i64,
     output_tokens: i64,
     cache_read_tokens: i64,
@@ -426,6 +443,7 @@ impl RequestLogs<'_> {
             return Ok(RequestLogStats {
                 total_requests: 0,
                 error_requests: 0,
+                client_error_requests: 0,
                 total_input_tokens: 0,
                 total_output_tokens: 0,
                 total_cache_read_tokens: 0,
@@ -471,6 +489,7 @@ impl RequestLogs<'_> {
         Ok(RequestLogStats {
             total_requests: totals.requests,
             error_requests: totals.errors,
+            client_error_requests: totals.client_errors,
             total_input_tokens: totals.input_tokens,
             total_output_tokens: totals.output_tokens,
             total_cache_read_tokens: totals.cache_read_tokens,
@@ -483,11 +502,13 @@ impl RequestLogs<'_> {
     }
 
     fn range_totals(&self, joins: &str, where_sql: &str, params: &[SqlValue]) -> anyhow::Result<RangeTotals> {
+        let client_error = is_client_error_sql();
         let totals = self.0.first(
             &format!(
                 "SELECT
                    COUNT(*),
                    COALESCE(SUM(CASE WHEN r.outcome != 'ok' THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN {client_error} THEN 1 ELSE 0 END), 0),
                    COALESCE(SUM(r.input_tokens), 0),
                    COALESCE(SUM(r.output_tokens), 0),
                    COALESCE(SUM(r.cache_read_tokens), 0),
@@ -500,11 +521,12 @@ impl RequestLogs<'_> {
                 Ok(RangeTotals {
                     requests: row.get(0)?,
                     errors: row.get(1)?,
-                    input_tokens: row.get(2)?,
-                    output_tokens: row.get(3)?,
-                    cache_read_tokens: row.get(4)?,
-                    cache_write_tokens: row.get(5)?,
-                    cost_nanodollars: row.get(6)?,
+                    client_errors: row.get(2)?,
+                    input_tokens: row.get(3)?,
+                    output_tokens: row.get(4)?,
+                    cache_read_tokens: row.get(5)?,
+                    cache_write_tokens: row.get(6)?,
+                    cost_nanodollars: row.get(7)?,
                 })
             },
         )?;
@@ -554,6 +576,7 @@ mod tests {
     const TOTALS: RangeTotals = RangeTotals {
         requests: 0,
         errors: 0,
+        client_errors: 0,
         input_tokens: 0,
         output_tokens: 0,
         cache_read_tokens: 0,

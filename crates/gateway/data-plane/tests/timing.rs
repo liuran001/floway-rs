@@ -7,6 +7,7 @@ mod support;
 use std::time::Duration;
 
 use axum::body::{Body, BodyDataStream};
+use floway_gateway_repo::request_logs::RequestLogFilter;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use support::{Answer, Sent, Server};
@@ -159,5 +160,49 @@ async fn a_client_that_leaves_is_written_down() {
         let expected =
             json!({ "logs": [["failed", 200, "Client cancelled response stream", input]], "requests": requests });
         assert_eq!(record(&server).await, expected);
+    }
+}
+
+/// The samples of an upstream's performance, and the failures and those of the
+/// client among them that the request log counts.
+async fn judged(server: &Server) -> (Vec<(i64, i64)>, i64, i64) {
+    server.settle().await;
+    let read = server.repo.call(|repo| {
+        let samples = "SELECT requests, errors_with_output + errors_no_output FROM performance_summary";
+        let samples = repo.all(samples, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let stats = repo.request_logs().stats(&RequestLogFilter::default(), None)?;
+        Ok((samples, stats.error_requests, stats.client_error_requests))
+    });
+    read.await.unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_failures_of_the_service_count_against_it() {
+    // The client left before the answer, and within it.
+    let server = Server::new(SETUP.into()).await;
+    let left = tokio::time::timeout(Duration::from_secs(3), ask(&server, events((10, 0), &[TEXT]))).await;
+    assert!(left.is_err());
+    assert_eq!(judged(&server).await, (vec![], 1, 1));
+    let server = Server::new(SETUP.into()).await;
+    let response = ask(&server, events((0, 1), &[TEXT, TEXT, USAGE, "[DONE]"])).await;
+    let mut body = response.into_body().into_data_stream();
+    next(&mut body).await.unwrap();
+    drop(body);
+    assert_eq!(judged(&server).await, (vec![], 1, 1));
+
+    for (status, expected) in [
+        (400, (vec![], 1, 1)),
+        (429, (vec![(1, 1)], 1, 0)),
+        (500, (vec![(1, 1)], 1, 0)),
+    ] {
+        let server = Server::new(SETUP.into()).await;
+        let refusal = Answer {
+            status: Some(status),
+            headers: vec![("content-type".into(), "application/json".into())],
+            chunks: Some(vec![floway_json::encode_base64(br#"{"error":{"message":"no"}}"#)]),
+            ..Answer::default()
+        };
+        assert_eq!(ask(&server, refusal).await.status().as_u16(), status);
+        assert_eq!(judged(&server).await, expected, "{status}");
     }
 }

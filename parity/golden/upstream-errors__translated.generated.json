@@ -362,22 +362,6 @@
     {
      "hour": "<hour>",
      "key_id": "<uuid#1>",
-     "model": "err-400-json",
-     "upstream": "<id#2>",
-     "operation": "chat",
-     "runtime_location": "LOCAL",
-     "requests": 1,
-     "ttft_samples_ok": 0,
-     "errors_with_output": 0,
-     "errors_no_output": 1,
-     "neutral": 0,
-     "tpot_samples": 0,
-     "ttft_ms_sum": "<volatile>",
-     "tpot_us_sum": "<volatile>"
-    },
-    {
-     "hour": "<hour>",
-     "key_id": "<uuid#1>",
      "model": "err-429",
      "upstream": "<id#2>",
      "operation": "chat",

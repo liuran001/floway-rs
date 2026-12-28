@@ -10,6 +10,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use axum::body::Body;
+use floway_gateway_contracts::request_log::REFUSED_REQUEST_STATUSES;
 use floway_gateway_data_plane::pipelines::chat::affinity::{AffinityCodec, Carried};
 use floway_gateway_data_plane::pipelines::chat::sidecar::{SidecarDomain, Sidecars, to_json};
 use floway_platform::gzip::{gunzip_bytes, inflate_bytes};
@@ -637,6 +638,43 @@ fn settled_rows(mut rows: Recorded, varies: Varies) -> Value {
     Value::Object(settled)
 }
 
+/// Takes the samples of requests that upstreams `refused` out of what the
+/// TypeScript recorded, which counts them as errors; here they are none. There
+/// is at most one for each such answer among all `answers`, and for each
+/// attempt that got none: what an upstream's protocol cannot state, Floway
+/// refuses itself.
+fn without_refused(theirs: &mut Recorded, ours: &Recorded, refused: usize, answers: usize) {
+    const COUNTS: [&str; 2] = ["requests", "errors_no_output"];
+    let none = Vec::new();
+    let ours = ours.get("performance_summary").unwrap_or(&none);
+    let Some(rows) = theirs.get_mut("performance_summary") else {
+        return;
+    };
+    let count = |row: &serde_json::Map<String, Value>, name: &str| row[name].as_i64().unwrap();
+    let attempts: i64 = rows.iter().map(|row| count(row, "requests")).sum();
+    let unanswered = usize::try_from(attempts).unwrap().saturating_sub(answers);
+    let mut left = i64::try_from(refused + unanswered).unwrap();
+    rows.retain_mut(|row| {
+        let is_same = |known: &&serde_json::Map<String, Value>| {
+            ["hour", "key_id", "model", "upstream", "operation", "runtime_location"]
+                .iter()
+                .all(|name| known[*name] == row[*name])
+        };
+        let known = ours.iter().find(is_same);
+        let [requests, errors] = COUNTS.map(|name| count(row, name) - known.map_or(0, |known| count(known, name)));
+        if requests > 0 && requests == errors && requests <= left {
+            left -= requests;
+            for name in COUNTS {
+                row[name] = json!(count(row, name) - requests);
+            }
+        }
+        count(row, "requests") > 0
+    });
+    if rows.is_empty() {
+        theirs.remove("performance_summary");
+    }
+}
+
 fn rows(repo: floway_gateway_repo::Ctx<'_>, sql: &str) -> anyhow::Result<Vec<serde_json::Map<String, Value>>> {
     let mut statement = repo.conn.prepare(sql)?;
     let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
@@ -889,6 +927,13 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
                     .collect::<Vec<_>>()
             })
             .collect();
+        let is_refusal = |status: u16| REFUSED_REQUEST_STATUSES.contains(&status);
+        let refused = upstream
+            .iter()
+            .filter(|(_, answer)| answer.status.is_some_and(is_refusal));
+        let is_attempt = |sent: &Sent| !sent.url.ends_with("/copilot_internal/v2/token");
+        let answered_there = upstream.iter().filter(|(sent, _)| is_attempt(sent)).count();
+        let refused = refused.count();
         let mut outside_sent: Vec<_> = outside.iter().map(|(sent, _)| format!("{sent:?}")).collect();
         outside_sent.sort();
         *server.script.answers.lock().unwrap() = upstream.into();
@@ -967,6 +1012,9 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
         let outside = std::mem::take(&mut *server.script.sent_outside.lock().unwrap());
         let mut outside: Vec<_> = outside.iter().map(|sent| format!("{sent:?}")).collect();
         outside.sort();
+        let recorded = recorded(&server, &mut seen).await;
+        let mut recorded_there = case.recorded;
+        without_refused(&mut recorded_there, &recorded, refused, answered_there);
         let theirs = &case.response;
         let expected = unbase64(&theirs.body);
         let expected_text = String::from_utf8_lossy(&expected);
@@ -997,8 +1045,8 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
             compare("sent to the web", &json!(outside), &json!(outside_sent), &label),
             compare(
                 "rows",
-                &settled_rows(recorded(&server, &mut seen).await, varies),
-                &settled_rows(case.recorded, varies),
+                &settled_rows(recorded, varies),
+                &settled_rows(recorded_there, varies),
                 &label,
             ),
             compare(
