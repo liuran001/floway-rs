@@ -8,7 +8,7 @@ use floway_protocols::gemini_generate_content::{GenerateContentAccumulator, Part
 use super::openai::OpenAiImageRequest;
 use super::{
     Background, Dimensions, ImageFormat, ImageOperation, ImageRequest, InlineImage, Produced, Size, Usage,
-    aspect_ratio, gemini_error_of_event, integer, ir_error, number, pixels,
+    aspect_ratio, gemini_error_of_event, ir_error, number, pixels,
 };
 use crate::error::TranslateError;
 use crate::protocols::gemini_part_name;
@@ -237,14 +237,15 @@ pub fn parse_gemini_request(payload: &Json) -> Result<GeminiImageRequest, Transl
     let is_percentage = |compression: &f64| (0.0..=100.0).contains(compression);
     let compression = compression.map(|compression| {
         const PARAM: &str = "generationConfig.imageConfig.imageOutputOptions.compressionQuality";
-        integer(compression)
+        compression
+            .as_safe_integer()
             .filter(is_percentage)
             .ok_or_else(|| TranslateError::input_at(format!("{PARAM} must be an integer between 0 and 100."), PARAM))
     });
     let output_compression = compression.transpose()?;
     let count = config.get("candidateCount").map(|count| {
         const PARAM: &str = "generationConfig.candidateCount";
-        let count = integer(count).filter(|count| *count >= 1.0);
+        let count = count.as_safe_integer().filter(|count| *count >= 1.0);
         count.ok_or_else(|| TranslateError::input_at(format!("{PARAM} must be a positive integer."), PARAM))
     });
     let count = count.transpose()?.unwrap_or(1.0);

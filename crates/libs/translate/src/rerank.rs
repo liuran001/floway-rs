@@ -47,7 +47,8 @@ pub struct RerankRequest {
 #[derive(Debug, Clone, PartialEq)]
 struct Ranked {
     index: f64,
-    relevance_score: f64,
+    /// As the upstream spells it.
+    relevance_score: Json,
     embedding: Option<Vec<Json>>,
 }
 
@@ -88,10 +89,18 @@ fn number(value: Option<&Json>, field: &str) -> Result<Option<f64>> {
     }
 }
 
+fn integer(value: Option<&Json>, field: &str) -> Result<Option<f64>> {
+    match value.map(Json::as_safe_integer) {
+        Some(None) => fail(format!("{field} must be an integer")),
+        value => Ok(value.flatten()),
+    }
+}
+
 fn positive_integer(value: Option<&Json>, field: &str) -> Result<Option<f64>> {
-    match number(value, field)? {
-        Some(value) if value.fract() != 0.0 || value < 1.0 => fail(format!("{field} must be a positive integer")),
-        value => Ok(value),
+    let is_positive = |value: &f64| *value >= 1.0;
+    match value.map(|value| value.as_safe_integer().filter(is_positive)) {
+        Some(None) => fail(format!("{field} must be a positive integer")),
+        value => Ok(value.flatten()),
     }
 }
 
@@ -217,10 +226,7 @@ pub fn parse_rerank_request(source: RerankProtocol, body: &Json) -> Result<Reran
         RerankProtocol::CohereV2 => {
             request.top_n = positive_integer(field("top_n"), "top_n")?;
             request.max_tokens_per_document = positive_integer(field("max_tokens_per_doc"), "max_tokens_per_doc")?;
-            request.priority = number(field("priority"), "priority")?;
-            if request.priority.is_some_and(|priority| priority.fract() != 0.0) {
-                return fail("priority must be an integer");
-            }
+            request.priority = integer(field("priority"), "priority")?;
             request.query = required_string(fields, "query")?.into();
             request.documents = string_array(field("documents"), "documents")?.to_vec();
         }
@@ -364,16 +370,9 @@ impl RerankRequest {
 
 fn parse_embedding(value: Option<&Json>, field: &str) -> Result<Option<Vec<Json>>> {
     let Some(value) = present(value) else { return Ok(None) };
-    let numbers = value.as_array().map(|numbers| numbers.iter().map(finite));
-    let numbers = numbers.and_then(|mut numbers| {
-        numbers.try_fold(Vec::new(), |mut read, number| {
-            read.push(Json::from(number?));
-            Some(read)
-        })
-    });
-    match numbers {
-        None => fail(format!("{field} must be an array of finite numbers")),
-        numbers => Ok(numbers),
+    match value.as_array() {
+        Some(numbers) if numbers.iter().all(|number| finite(number).is_some()) => Ok(Some(numbers.to_vec())),
+        _ => fail(format!("{field} must be an array of finite numbers")),
     }
 }
 
@@ -381,11 +380,12 @@ fn parse_result(value: &Json, field: &str) -> Result<Ranked> {
     if value.as_object().is_none() {
         return fail(format!("{field} must be an object"));
     }
-    let index = value.get("index").and_then(finite);
-    let Some(index) = index.filter(|index| index.fract() == 0.0 && *index >= 0.0) else {
+    let index = value.get("index").and_then(Json::as_safe_integer);
+    let Some(index) = index.filter(|index| *index >= 0.0) else {
         return fail(format!("{field}.index must be a non-negative integer"));
     };
-    let Some(relevance_score) = value.get("relevance_score").and_then(finite) else {
+    let score = value.get("relevance_score");
+    let Some(relevance_score) = score.filter(|score| finite(score).is_some()).cloned() else {
         return fail(format!("{field}.relevance_score must be a finite number"));
     };
     let embedding = parse_embedding(value.get("embedding"), &format!("{field}.embedding"))?;
@@ -525,7 +525,7 @@ impl RerankResponse {
             let results = self.results.iter().map(|result| {
                 let mut rendered = json_object! {
                     "index": result.index,
-                    "relevance_score": result.relevance_score,
+                    "relevance_score": &result.relevance_score,
                 };
                 rendered.spread(&more(result)?);
                 Ok(rendered.into())

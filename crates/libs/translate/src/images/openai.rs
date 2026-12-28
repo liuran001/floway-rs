@@ -8,7 +8,7 @@ use floway_protocols::openai_images::{ImagesEditsRequest, is_completed_event, is
 use super::gemini::check_compatible;
 use super::{
     Background, Dimensions, ImageFormat, ImageOperation, ImageRequest, Produced, Size, Usage, chat_error_of_event,
-    integer, ir_error, number, pixels,
+    ir_error, number, pixels,
 };
 use crate::Protocol;
 use crate::error::TranslateError;
@@ -65,7 +65,7 @@ impl<'j> Parameters<'j> {
             let value: f64 = is_integer.then(|| text.parse().ok())??;
             (value.abs() <= 9_007_199_254_740_991.0).then_some(value)
         };
-        let value = integer(value).or_else(of_form);
+        let value = value.as_safe_integer().or_else(of_form);
         value.map(Some).ok_or_else(|| unlike(field, "an integer"))
     }
 

@@ -192,3 +192,26 @@ impl StreamMeter for Meter {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use floway_json::{Json, json};
+
+    use super::{Ending, Meter, StreamMeter};
+
+    /// The answer is there already: a count that its usage lacks is none.
+    #[test]
+    fn a_usage_without_its_counts_fails_no_answer() {
+        for usage in [
+            json!({}),
+            json!({ "prompt_tokens": Json::Null, "completion_tokens": "7" }),
+            json!({ "prompt_tokens_details": json!({ "cached_tokens": Json::Null }) }),
+        ] {
+            let mut meter = Meter::default();
+            meter
+                .observe(&json!({ "usage": usage }))
+                .expect("a usage that is taken as it is");
+            assert_eq!(meter.finish(Ending::Completed).expect("what was measured").len(), 1);
+        }
+    }
+}

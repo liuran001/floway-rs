@@ -914,7 +914,11 @@ impl Reader {
         }
         if !self.started {
             ir.choice(0)?;
-            ir.start(Some(id), response.get("created_at"));
+            let created = response
+                .get("created_at")
+                .and_then(Json::as_safe_integer)
+                .map(Json::from);
+            ir.start(Some(id), created.as_ref());
             self.started = true;
         }
         Ok(())

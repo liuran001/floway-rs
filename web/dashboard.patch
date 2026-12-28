@@ -1247,63 +1247,6 @@ index 0000000..175d1a3
 +
 +export const joinUpstreamGroup = (id: string, upstreamId: string): Promise<ApiResult<UpstreamGroup>> =>
 +  request(`${pathOf(id)}/members/${encodeURIComponent(upstreamId)}`, 'PUT');
-diff --git a/web/app/src/api/upstream-trials.ts b/web/app/src/api/upstream-trials.ts
-new file mode 100644
-index 0000000..0778911
---- /dev/null
-+++ b/web/app/src/api/upstream-trials.ts
-@@ -0,0 +1,51 @@
-+import { abortOptions, authFetch, callApi, type ApiResult } from './client';
-+import type { UpstreamKind, UpstreamModelConfig } from '@floway-dev/upstream-shared';
-+
-+/** What a model is asked for when it is tried. `image` makes a real image. */
-+export type TrialKind = 'chat' | 'completion' | 'image' | 'embedding' | 'rerank' | 'transcription' | 'decision';
-+
-+export interface TrialModel {
-+  id: string;
-+  kind: UpstreamModelConfig['kind'];
-+  displayName: string | null;
-+  enabled: boolean;
-+  /** `null` where the model cannot be tried. */
-+  trial: TrialKind | null;
-+}
-+
-+export interface TrialUpstream {
-+  id: string;
-+  name: string;
-+  kind: UpstreamKind;
-+  hue: number;
-+  enabled: boolean;
-+  models: TrialModel[];
-+  /** The index of the model that stands for the whole upstream. */
-+  representative: number | null;
-+}
-+
-+export interface Trial {
-+  ok: boolean;
-+  /** What the upstream answered with, `null` when it did not. */
-+  status: number | null;
-+  /** Until the first output of a chat, until the whole answer of anything else. */
-+  durationMs: number;
-+  error: string | null;
-+}
-+
-+// The routes of trials are this server's own, so the typed client does not
-+// know them.
-+const request = <T>(path: string, init: RequestInit): Promise<ApiResult<T>> =>
-+  callApi(() => authFetch(path, init) as Promise<Response & { status: 200; json(): Promise<T> }>);
-+
-+/** The upstreams the user may edit and the models each of them has. */
-+export const listTrialModels = (signal?: AbortSignal): Promise<ApiResult<TrialUpstream[]>> =>
-+  request('/api/upstreams/trial-models', { ...abortOptions(signal).init });
-+
-+export const tryModel = (upstreamId: string, model: Pick<TrialModel, 'id' | 'kind'>, signal?: AbortSignal): Promise<ApiResult<Trial>> =>
-+  request(`/api/upstreams/${encodeURIComponent(upstreamId)}/trial`, {
-+    method: 'POST',
-+    body: JSON.stringify({ model: model.id, kind: model.kind }),
-+    headers: { 'content-type': 'application/json' },
-+    ...abortOptions(signal).init,
-+  });
 diff --git a/web/app/src/components/access-control/caps.tsx b/web/app/src/components/access-control/caps.tsx
 new file mode 100644
 index 0000000..4e9d21f
@@ -2461,7 +2404,7 @@ index 0000000..3818108
 +}
 diff --git a/web/app/src/components/invitation-codes/access-summary.tsx b/web/app/src/components/invitation-codes/access-summary.tsx
 new file mode 100644
-index 0000000..206ff9a
+index 0000000..d89a675
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/access-summary.tsx
 @@ -0,0 +1,22 @@
@@ -2481,7 +2424,7 @@ index 0000000..206ff9a
 +  const joined = groups.filter(group => access.groupIds.includes(group.id));
 +  if (joined.length === 0 && access.rules.length === 0) return <span className="floway-control-label">{t('directory.registration.access.nothing')}</span>;
 +  const ruleCount = access.rules.length > 0 ? t('directory.registration.access.ruleCount', { count: access.rules.length }) : null;
-+  if (plain) return <span className="floway-control-label block max-w-[280px] truncate">{[...joined.map(group => group.name), ruleCount].filter(part => part !== null).join(' \u00b7 ')}</span>;
++  if (plain) return <span className="floway-control-label block max-w-[280px] truncate">{[...joined.map(group => group.name), ruleCount].filter(part => part !== null).join(t('permissions.impact.separator'))}</span>;
 +  return <span className="flex w-full min-w-0 items-center gap-2">
 +    {joined.length > 0 && <span className="min-w-[60px] flex-1"><GroupMemberships groups={joined} /></span>}
 +    {ruleCount !== null && <span className="floway-control-label flex-none whitespace-nowrap">{ruleCount}</span>}
@@ -2734,7 +2677,7 @@ index 0000000..a771717
 +}
 diff --git a/web/app/src/components/invitation-codes/grants-dialog.tsx b/web/app/src/components/invitation-codes/grants-dialog.tsx
 new file mode 100644
-index 0000000..01eecd0
+index 0000000..9b08992
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/grants-dialog.tsx
 @@ -0,0 +1,239 @@
@@ -2790,7 +2733,7 @@ index 0000000..01eecd0
 +    ...LIMITS.flatMap(({ name }) => grant[name] === null ? [] : [t(`directory.team.grants.${name}Of`, { count: grant[name] })]),
 +    ...(grant.principal.kind === 'group' && grant.passesOn ? [t('directory.team.grants.passesOnShort')] : []),
 +  ];
-+  return parts.length === 0 ? t('directory.team.grants.unlimited') : parts.join(' \u00b7 ');
++  return parts.length === 0 ? t('directory.team.grants.unlimited') : parts.join(t('permissions.impact.separator'));
 +};
 +
 +/** Which accounts may invite others, and how far. */
@@ -3042,10 +2985,10 @@ index 0000000..13abede
 +}
 diff --git a/web/app/src/components/invitation-codes/table.tsx b/web/app/src/components/invitation-codes/table.tsx
 new file mode 100644
-index 0000000..017b80f
+index 0000000..f043daa
 --- /dev/null
 +++ b/web/app/src/components/invitation-codes/table.tsx
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,165 @@
 +import { DeleteRegular, EditRegular } from '@fluentui/react-icons';
 +
 +import type { InvitationCode } from '../../api/invitation-codes';
@@ -3175,8 +3118,9 @@ index 0000000..017b80f
 +                      {code.maxUses === null
 +                        ? t('directory.invitationCodes.usesUnlimited', { count: code.useCount })
 +                        : t('directory.invitationCodes.usesOf', { count: code.useCount, max: code.maxUses })}
-+                      {' \u00b7 '}
++                      {' ('}
 +                      {t('directory.invitationCodes.usersCount', { count: code.userCount })}
++                      {')'}
 +                    </span>
 +                  </Link>
 +                </TableCentredCell>
@@ -3543,7 +3487,7 @@ index 3100942..d0d8bfb 100644
          <OutcomeMessageBar className="mt-[18px]" onDismiss={() => setServerError(null)}>
 diff --git a/web/app/src/components/model-directory/availability-bar.tsx b/web/app/src/components/model-directory/availability-bar.tsx
 new file mode 100644
-index 0000000..d37e8fe
+index 0000000..c922138
 --- /dev/null
 +++ b/web/app/src/components/model-directory/availability-bar.tsx
 @@ -0,0 +1,46 @@
@@ -3587,7 +3531,7 @@ index 0000000..d37e8fe
 +        const time = `${numericDateTime(slot.start)} – ${numericDateTime(slot.end)}`;
 +        const reading = slot.percent === null
 +          ? t('models.directory.noRequests')
-+          : `${formatAvailability(slot.percent, locale)} · ${t('models.directory.requests', { count: formatCount(slot.requests, locale) })}`;
++          : `${formatAvailability(slot.percent, locale)} (${t('models.directory.requests', { count: formatCount(slot.requests, locale) })})`;
 +        return <Tooltip content={{ children: `${time}\n${reading}`, className: 'whitespace-pre-line' }} key={slot.start.getTime()} relationship="description">{tick}</Tooltip>;
 +      })}
 +    </div>
@@ -5093,90 +5037,6 @@ index ff085b1..3fa7ff7 100644
        {singleColumn
          ? workspace
          : <div className={`grid grid-cols-[380px_minmax(0,1fr)] ${PANE_GAP_CLASS} min-h-0 min-w-0 flex-1 max-[1050px]:grid-cols-1 max-[1050px]:flex-none`}>
-diff --git a/web/app/src/components/upstream-editor/workspace.tsx b/web/app/src/components/upstream-editor/workspace.tsx
-index b90e5b7..ea14116 100644
---- a/web/app/src/components/upstream-editor/workspace.tsx
-+++ b/web/app/src/components/upstream-editor/workspace.tsx
-@@ -6,6 +6,8 @@ import {
-   CodeRegular,
-   DeleteRegular,
-   EditRegular,
-+  HeartPulseRegular,
-+  PlayRegular,
-   WarningRegular,
- } from '@fluentui/react-icons';
- import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-@@ -16,6 +18,8 @@ import { useSearchParams } from 'react-router';
- import type { UpstreamRecord } from '../../api/types';
- import { useTranslation } from '../../i18n/translation';
- import { useRequiredUpstreamWebRegistration } from '../../upstreams';
-+import { UpstreamTrialDialog } from '../upstream-trials/dialog';
-+import type { TrialScope } from '../upstream-trials/targets';
- import { MODEL_ERROR_EDITOR_LENGTH, modelErrorExcerpt } from '../upstreams/model-error';
- import type { ModelListingFailure, ModelRow, UpstreamEditLevel, UpstreamEditorValues } from './data';
- import { canFetchModelCatalog, hasLocalManualCatalog, isPluginConfigReadOnly, manualModelsSupported, modelsEditable, publicModelId } from './data';
-@@ -332,6 +336,7 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
-   const disabled = useWatch({ control, name: 'disabledPublicModelIds' });
-   const upstreamOptions = useWatch({ control, name: 'optionOverrides' });
-   const deleteDialog = useDialogInvocation<ModelRow>();
-+  const trialDialog = useDialogInvocation<TrialScope>();
-   const [pendingManualUpstreamModelId, setPendingManualUpstreamModelId] = useState<string | null>(null);
-   const [pendingManualConfig, setPendingManualConfig] = useState<UpstreamModelConfig | null>(null);
-   const [search, setSearch] = useState('');
-@@ -425,6 +430,10 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
-   const enabledSwitch = (row: ModelRow, id: string) => <Switch aria-label={t('models.editor.enabledFor', { name: row.config.display_name ?? id })} checked={!disabled.includes(id)} readOnly={!editableModels} onChange={(_, data) => setEnabled(id, data.checked)} />;
-   const deleteButton = (row: ModelRow, id: string) => editableModels && !readOnly && row.manualIndex !== null && <TooltipIconButton danger icon={<DeleteRegular />} label={t('models.editor.deleteNamed', { name: row.config.display_name ?? id })} onClick={() => deleteDialog.open(row)} />;
- 
-+  // An upstream that has not been created yet has nothing on the server to try.
-+  const canTest = record.id !== '' && editableModels && record.pluginUnavailable !== true;
-+  const testButton = (row: ModelRow, id: string) => canTest && <TooltipIconButton icon={<PlayRegular />} label={t('upstreams.trial.testNamed', { name: row.config.display_name ?? id })} onClick={() => trialDialog.open({ upstreamId: record.id, model: { id, kind: row.config.kind } })} />;
-+
-   const deleteTarget = deleteDialog.invocation?.value;
-   const manualDeleteTarget = deleteTarget?.manualIndex == null
-     ? null
-@@ -520,7 +529,10 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
-         </ScrollArea>}
-       </div>
-     </OutcomeMessageBar>}
--    <Input value={search} onChange={(_, data) => setSearch(data.value)} placeholder={t('models.editor.search')} />
-+    <div className="flex min-w-0 items-center gap-2">
-+      <Input className="min-w-0 flex-1" value={search} onChange={(_, data) => setSearch(data.value)} placeholder={t('models.editor.search')} />
-+      {canTest && <Button className="flex-none whitespace-nowrap" icon={<HeartPulseRegular />} onClick={() => trialDialog.open({ upstreamId: record.id })}>{t('upstreams.trial.testModels')}</Button>}
-+    </div>
-     <ResourceListPanel rowHeight="56px">
-       {listLayout ? filtered.length === 0
-         ? <EmptyStateLine>{t('models.editor.noMatches')}</EmptyStateLine>
-@@ -544,7 +556,7 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
-                       <Text size={200}>{sourceLabel(row)}</Text>
-                     </div>
-                   </div>
--                  <span className="flex flex-none items-center gap-1" {...stopRowSelection}>{deleteButton(row, id)}</span>
-+                  <span className="flex flex-none items-center gap-1" {...stopRowSelection}>{testButton(row, id)}{deleteButton(row, id)}</span>
-                   <ChevronRightRegular aria-hidden="true" className="flex-none text-fui-fg3" fontSize={16} />
-                 </div>
-               </ListItem>;
-@@ -567,13 +579,19 @@ function ModelsWorkspace({ detailSection, discovered, editableModels, modelSelec
-                   <TableCentredCell>{t(`models.editor.kindValue.${row.config.kind}`)}</TableCentredCell>
-                   <TableCell className="overflow-hidden"><span className="flex items-center gap-1 min-w-0 max-w-full"><TruncationTooltip content={id} relationship="label">{measureRef => <code className="winui-focus-rect block min-w-0 max-w-[calc(100%-36px)] truncate leading-[var(--lineHeightBase300)]" ref={measureRef} tabIndex={0}>{id}</code>}</TruncationTooltip><TooltipIconButton className="flex-none" icon={copyOutcomeIcon(outcomeFor(id))} label={copyLabel(outcomeFor(id), t('models.editor.copy'))} onClick={() => copy(id, id)} /></span></TableCell>
-                   <TableCentredCell>{sourceLabel(row)}</TableCentredCell>
--                  <TableCell><TableActions><TooltipIconButton icon={<EditRegular />} label={t('models.editor.editNamed', { name: row.config.display_name ?? id })} onClick={() => openRow(row)} />{deleteButton(row, id)}</TableActions></TableCell>
-+                  <TableCell><TableActions>{testButton(row, id)}<TooltipIconButton icon={<EditRegular />} label={t('models.editor.editNamed', { name: row.config.display_name ?? id })} onClick={() => openRow(row)} />{deleteButton(row, id)}</TableActions></TableCell>
-                 </TableRow>;
-               })}</TableBody>
-             </Table>
-           </ScrollArea>}
-     </ResourceListPanel>
--  </div>{deleteConfirmation}</>;
-+  </div>{deleteConfirmation}{trialDialog.invocation && <UpstreamTrialDialog
-+    key={trialDialog.invocation.key}
-+    onOpenChange={open => { if (!open) trialDialog.close(); }}
-+    open={trialDialog.isOpen}
-+    savedOnly
-+    scope={trialDialog.invocation.value}
-+  />}</>;
- }
- 
- function ModelsCacheStatus({ cache }: { cache: UpstreamRecord['modelsCache'] }) {
 diff --git a/web/app/src/components/upstream-groups/dialog.tsx b/web/app/src/components/upstream-groups/dialog.tsx
 new file mode 100644
 index 0000000..ec491d9
@@ -5512,469 +5372,6 @@ index 0000000..592fefd
 +    </Table>
 +  </ScrollArea>;
 +}
-diff --git a/web/app/src/components/upstream-trials/dialog.tsx b/web/app/src/components/upstream-trials/dialog.tsx
-new file mode 100644
-index 0000000..114c5f3
---- /dev/null
-+++ b/web/app/src/components/upstream-trials/dialog.tsx
-@@ -0,0 +1,294 @@
-+import { ChevronDownRegular, ChevronUpRegular, PlayRegular, StopRegular } from '@fluentui/react-icons';
-+import { memo, useEffect, useMemo, useState } from 'react';
-+
-+import { listTrialModels, type TrialUpstream } from '../../api/upstream-trials';
-+import { useTranslation } from '../../i18n/translation';
-+import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
-+import { isPending, useTrialStore, type TrialTarget } from './store';
-+import { canTry, cheapKeys, matchesSearch, representative, tally, trialGroups, type TrialGroup, type TrialScope } from './targets';
-+import { useLocale } from '@floway-dev/web-i18n';
-+import { dateTime, formatDuration } from '@floway-dev/web-lib';
-+import {
-+  Checkbox,
-+  DialogShell,
-+  EmptyStateLine,
-+  Input,
-+  OutcomeMessageBar,
-+  StatusBadge,
-+  TooltipIconButton,
-+  useDangerTextClass,
-+} from '@floway-dev/web-ui';
-+import { Button, DialogActions, DialogTitle, Spinner, Text, Tooltip } from '@floway-dev/web-winui';
-+
-+function TrialStatus({ trialKey }: { trialKey: string }) {
-+  const { t } = useTranslation();
-+  const locale = useLocale();
-+  const state = useTrialStore(store => store.states[trialKey]);
-+  if (state === undefined) return null;
-+  if (state.phase === 'queued') return <Text className="text-fui-fg3" size={200}>{t('upstreams.trial.queued')}</Text>;
-+  if (state.phase === 'running') return <Spinner label={t('upstreams.trial.running')} size="extra-tiny" />;
-+  const { durationMs, ok } = state.trial;
-+  return <Tooltip content={t('upstreams.trial.testedAt', { time: dateTime(state.at, locale) })} relationship="description">
-+    <span className="inline-flex items-center gap-2">
-+      <Text className="tabular-nums text-fui-fg2" size={200}>{formatDuration(durationMs, locale)}</Text>
-+      <StatusBadge tone={ok ? 'success' : 'danger'}>{t(ok ? 'upstreams.trial.ok' : 'upstreams.trial.failed')}</StatusBadge>
-+    </span>
-+  </Tooltip>;
-+}
-+
-+const TrialRow = memo(function TrialRow({ onSelect, selected, target }: {
-+  /** Leaves out the checkbox where there is nothing to choose from. */
-+  onSelect: ((key: string, selected: boolean) => void) | null;
-+  selected: boolean;
-+  target: TrialTarget;
-+}) {
-+  const { t } = useTranslation();
-+  const dangerText = useDangerTextClass();
-+  const state = useTrialStore(store => store.states[target.key]);
-+  const run = useTrialStore(store => store.run);
-+  const { displayName, enabled, id, kind, trial } = target.model;
-+  const name = displayName ?? id;
-+  const failure = state?.phase === 'done' && !state.trial.ok ? state.trial : null;
-+  const about = [
-+    displayName !== null && displayName !== id ? id : null,
-+    kind === 'generation' ? null : t(`models.editor.kindValue.${kind}`),
-+    trial === null ? t('upstreams.trial.untestable') : trial === 'image' ? t('upstreams.trial.makesImage') : null,
-+    enabled ? null : t('upstreams.trial.disabled'),
-+  ].filter(part => part !== null).join(' · ');
-+  return <div className="flex min-h-11 items-center gap-2 border-0 border-t border-solid border-fui-divider py-1.5 [contain-intrinsic-height:auto_44px] [content-visibility:auto]" role="listitem">
-+    {onSelect !== null && <Checkbox
-+      aria-label={t('upstreams.trial.select', { name })}
-+      checked={selected}
-+      className="flex-none"
-+      disabled={trial === null}
-+      onChange={(_, data) => onSelect(target.key, data.checked === true)}
-+    />}
-+    <div className="grid min-w-0 flex-1 gap-0.5">
-+      <Text block size={300}>{name}</Text>
-+      {about !== '' && <Text block className="text-fui-fg3" size={200}>{about}</Text>}
-+      {failure !== null && <Text block className={`${dangerText} whitespace-pre-wrap`} size={200}>
-+        {[failure.status === null ? null : `HTTP ${failure.status}`, failure.error].filter(part => part !== null).join(' · ')}
-+      </Text>}
-+    </div>
-+    <span className="flex-none"><TrialStatus trialKey={target.key} /></span>
-+    <TooltipIconButton
-+      className="flex-none"
-+      disabled={trial === null}
-+      disabledFocusable={isPending(state)}
-+      icon={<PlayRegular />}
-+      label={t('upstreams.trial.testNamed', { name })}
-+      onClick={() => run([target])}
-+    />
-+  </div>;
-+});
-+
-+function TrialGroupSection({ expanded, filtered, group, onExpand, onSelect, selected, single }: {
-+  expanded: boolean;
-+  /** Whether `group` holds only what the operator searched for. */
-+  filtered: boolean;
-+  group: TrialGroup;
-+  onExpand: (upstreamId: string, expanded: boolean) => void;
-+  onSelect: (keys: readonly string[], selected: boolean) => void;
-+  selected: ReadonlySet<string>;
-+  single: boolean;
-+}) {
-+  const { t } = useTranslation();
-+  const states = useTrialStore(store => store.states);
-+  const { targets, upstream } = group;
-+  const selectOne = useMemo(() => (key: string, isSelected: boolean) => onSelect([key], isSelected), [onSelect]);
-+  // What was chosen or tried stays in view, so a batch over many upstreams
-+  // reads without opening each of them.
-+  const isOpen = single || filtered || expanded;
-+  const visible = isOpen ? targets : targets.filter(({ key }) => selected.has(key) || states[key] !== undefined);
-+  const rows = visible.map(target => <TrialRow key={target.key} onSelect={selectOne} selected={selected.has(target.key)} target={target} />);
-+  if (single) return <div aria-label={upstream.name} className="grid min-w-0" role="list">{rows}</div>;
-+
-+  const choosable = cheapKeys(targets);
-+  const chosen = targets.filter(({ key }) => selected.has(key)).length;
-+  return <section aria-label={upstream.name} className="grid min-w-0">
-+    <div className="flex min-h-11 min-w-0 items-center gap-2 border-0 border-t border-solid border-fui-divider py-1.5">
-+      <Checkbox
-+        aria-label={t('upstreams.trial.selectUpstream', { name: upstream.name })}
-+        checked={chosen === 0 ? false : choosable.length > 0 && choosable.every(key => selected.has(key)) ? true : 'mixed'}
-+        className="flex-none"
-+        disabled={choosable.length === 0 && chosen === 0}
-+        onChange={() => onSelect(chosen === 0 ? choosable : targets.map(({ key }) => key), chosen === 0)}
-+      />
-+      <span className="flex min-w-0 flex-1 items-center gap-2">
-+        <span className="inline-flex min-w-0"><UpstreamBadge label={upstream.name} upstream={upstream} /></span>
-+        {!upstream.enabled && <span className="flex-none"><StatusBadge tone="neutral">{t('upstreams.trial.disabled')}</StatusBadge></span>}
-+      </span>
-+      {filtered || targets.length === 0
-+        ? <Text className="flex-none text-fui-fg3" size={200}>{t('upstreams.models.count', { count: targets.length })}</Text>
-+        : <Button
-+            appearance="subtle"
-+            aria-expanded={expanded}
-+            className="flex-none"
-+            icon={expanded ? <ChevronUpRegular /> : <ChevronDownRegular />}
-+            iconPosition="after"
-+            onClick={() => onExpand(upstream.id, !expanded)}
-+            size="small"
-+          >
-+            {t('upstreams.models.count', { count: targets.length })}
-+          </Button>}
-+    </div>
-+    {rows.length > 0 && <div className="grid min-w-0 ps-6 max-[520px]:ps-3" role="list">{rows}</div>}
-+  </section>;
-+}
-+
-+/**
-+ * Finds out whether upstreams answer. A scope of one upstream or one model is
-+ * tried as the dialog opens; everything else waits for the operator's choice.
-+ */
-+export function UpstreamTrialDialog({ onOpenChange, open, savedOnly = false, scope }: {
-+  onOpenChange: (open: boolean) => void;
-+  open: boolean;
-+  /** Says that what is being edited has to be saved before it is tried. */
-+  savedOnly?: boolean | undefined;
-+  scope: TrialScope;
-+}) {
-+  const { t } = useTranslation();
-+  const { clear, run, states, stop } = useTrialStore();
-+  const [upstreams, setUpstreams] = useState<TrialUpstream[] | null>(null);
-+  const [error, setError] = useState<string | null>(null);
-+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-+  const [search, setSearch] = useState('');
-+  const [failedOnly, setFailedOnly] = useState(false);
-+  // The dialog is mounted per invocation, so its scope does not change.
-+  const [opened] = useState(scope);
-+
-+  // Until the dialog closes rather than until it is gone, which may be much
-+  // later: nobody is there any more to stop what is still waiting.
-+  useEffect(() => {
-+    if (!open) return;
-+    clear();
-+    const controller = new AbortController();
-+    void listTrialModels(controller.signal).then(result => {
-+      if (controller.signal.aborted) return;
-+      if (result.error) { setError(result.error.message); return; }
-+      setUpstreams(result.data);
-+      const groups = trialGroups(result.data, opened);
-+      const first = opened.model === undefined
-+        ? groups
-+            .filter(({ upstream }) => upstream.enabled || opened.upstreamId !== undefined)
-+            .flatMap(group => representative(group) ?? [])
-+        : groups.flatMap(({ targets }) => targets.filter(canTry));
-+      setSelected(new Set(first.map(({ key }) => key)));
-+      if (opened.upstreamId !== undefined) run(first);
-+    });
-+    return () => { controller.abort(); stop(); };
-+  }, [clear, open, opened, run, stop]);
-+
-+  const groups = useMemo(() => trialGroups(upstreams ?? [], opened), [opened, upstreams]);
-+  const all = useMemo(() => groups.flatMap(({ targets }) => targets), [groups]);
-+  const select = useMemo(() => (keys: readonly string[], isSelected: boolean) => setSelected(current => {
-+    const next = new Set(current);
-+    for (const key of keys) if (isSelected) next.add(key); else next.delete(key);
-+    return next;
-+  }), []);
-+  const expand = useMemo(() => (upstreamId: string, isExpanded: boolean) => setExpanded(current => {
-+    const next = new Set(current);
-+    if (isExpanded) next.add(upstreamId); else next.delete(upstreamId);
-+    return next;
-+  }), []);
-+
-+  const count = tally(all, states);
-+  const hasFailed = (target: TrialTarget) => {
-+    const state = states[target.key];
-+    return state?.phase === 'done' && !state.trial.ok;
-+  };
-+  // A filter that nothing is left for would hide the list behind a control
-+  // that is no longer there.
-+  const onlyFailed = failedOnly && count.failed > 0;
-+  const filtered = search.trim() !== '' || onlyFailed;
-+  const visible = !filtered ? groups : groups
-+    .map(group => ({
-+      ...group,
-+      targets: group.targets.filter(target =>
-+        (matchesSearch(target, search) || group.upstream.name.toLowerCase().includes(search.trim().toLowerCase()))
-+        && (!onlyFailed || hasFailed(target))),
-+    }))
-+    .filter(({ targets }) => targets.length > 0);
-+  const chosen = all.filter(({ key }) => selected.has(key));
-+  const single = opened.upstreamId !== undefined;
-+  const oneModel = opened.model !== undefined;
-+  const name = groups[0]?.upstream.name ?? '';
-+  const title = oneModel
-+    ? t('upstreams.trial.titleModel', { name: opened.model!.id })
-+    : single ? t('upstreams.trial.titleUpstream', { name }) : t('upstreams.trial.title');
-+
-+  return <DialogShell
-+    actions={<DialogActions>
-+      <Button onClick={() => onOpenChange(false)}>{t('upstreams.trial.close')}</Button>
-+      {count.pending > 0
-+        ? <Button icon={<StopRegular />} onClick={stop}>{t('upstreams.trial.stop')}</Button>
-+        : <Button
-+            appearance="primary"
-+            disabled={chosen.length === 0}
-+            icon={<PlayRegular />}
-+            onClick={() => run(chosen)}
-+          >
-+            {oneModel ? t('upstreams.trial.again') : t('upstreams.trial.testSelected', { count: chosen.length })}
-+          </Button>}
-+    </DialogActions>}
-+    onOpenChange={(_, data) => { if (!data.open) onOpenChange(false); }}
-+    open={open}
-+    title={<DialogTitle>{title}</DialogTitle>}
-+    width="editor"
-+  >
-+    <div className="grid gap-1">
-+      <Text block className="text-fui-fg2" size={200}>{t('upstreams.trial.hint')}</Text>
-+      {savedOnly && <Text block className="text-fui-fg2" size={200}>{t('upstreams.trial.savedOnly')}</Text>}
-+    </div>
-+    {error !== null && <OutcomeMessageBar>{error}</OutcomeMessageBar>}
-+    {upstreams === null && error === null && <Spinner className="justify-self-center" label={t('common.loading')} />}
-+    {upstreams !== null && all.length === 0 && <EmptyStateLine>
-+      {t(oneModel ? 'upstreams.trial.unknownModel' : 'upstreams.trial.empty')}
-+    </EmptyStateLine>}
-+    {all.length > 0 && !oneModel && <div className="grid gap-2">
-+      <Input
-+        aria-label={t('upstreams.trial.search')}
-+        onChange={(_, data) => setSearch(data.value)}
-+        placeholder={t('upstreams.trial.search')}
-+        value={search}
-+      />
-+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-+        <Button onClick={() => setSelected(new Set(visible.flatMap(({ targets }) => cheapKeys(targets))))} size="small">{t('upstreams.trial.pickAll')}</Button>
-+        {!single && <Button
-+          onClick={() => setSelected(new Set(visible.flatMap(group => representative(group)?.key ?? [])))}
-+          size="small"
-+        >
-+          {t('upstreams.trial.pickOneEach')}
-+        </Button>}
-+        <Button disabled={selected.size === 0} onClick={() => setSelected(new Set())} size="small">{t('upstreams.trial.pickNone')}</Button>
-+        <span aria-live="polite" className="ms-auto flex flex-wrap items-center gap-x-3 text-fui-base200 text-fui-fg2">
-+          {count.pending > 0 && <span className="tabular-nums">{t('upstreams.trial.pending', { count: count.pending })}</span>}
-+          {count.ok > 0 && <span className="tabular-nums">{t('upstreams.trial.okCount', { count: count.ok })}</span>}
-+          {count.failed > 0 && <Checkbox
-+            checked={onlyFailed}
-+            label={t('upstreams.trial.onlyFailed', { count: count.failed })}
-+            onChange={(_, data) => setFailedOnly(data.checked === true)}
-+          />}
-+        </span>
-+      </div>
-+    </div>}
-+    {all.length > 0 && visible.length === 0 && <EmptyStateLine>{t('models.editor.noMatches')}</EmptyStateLine>}
-+    {oneModel
-+      ? all.length > 0 && <div className="grid min-w-0" role="list">
-+        {all.map(target => <TrialRow key={target.key} onSelect={null} selected target={target} />)}
-+      </div>
-+      : visible.length > 0 && <div className="grid min-w-0">
-+        {visible.map(group => <TrialGroupSection
-+          expanded={expanded.has(group.upstream.id)}
-+          filtered={filtered}
-+          group={group}
-+          key={group.upstream.id}
-+          onExpand={expand}
-+          onSelect={select}
-+          selected={selected}
-+          single={single}
-+        />)}
-+      </div>}
-+  </DialogShell>;
-+}
-diff --git a/web/app/src/components/upstream-trials/store.ts b/web/app/src/components/upstream-trials/store.ts
-new file mode 100644
-index 0000000..70e8088
---- /dev/null
-+++ b/web/app/src/components/upstream-trials/store.ts
-@@ -0,0 +1,99 @@
-+import { create } from 'zustand';
-+
-+import { tryModel, type Trial, type TrialModel } from '../../api/upstream-trials';
-+
-+export interface TrialTarget {
-+  key: string;
-+  upstreamId: string;
-+  model: TrialModel;
-+}
-+
-+export type TrialState =
-+  | { phase: 'queued' }
-+  | { phase: 'running' }
-+  | { phase: 'done'; trial: Trial; at: number };
-+
-+const MAX_RUNNING = 6;
-+// Many upstreams limit how much one account may ask at once, and a refusal for
-+// that would read as a model that does not work.
-+const MAX_RUNNING_PER_UPSTREAM = 2;
-+
-+interface TrialStore {
-+  states: Readonly<Record<string, TrialState>>;
-+  run: (targets: readonly TrialTarget[]) => void;
-+  /** Gives up on what has no result yet. */
-+  stop: () => void;
-+  /** Also forgets the results. */
-+  clear: () => void;
-+}
-+
-+export const trialKey = (upstreamId: string, model: Pick<TrialModel, 'id' | 'kind'>): string =>
-+  JSON.stringify([upstreamId, model.kind, model.id]);
-+
-+export const isPending = (state: TrialState | undefined): boolean => state?.phase === 'queued' || state?.phase === 'running';
-+
-+export const useTrialStore = create<TrialStore>((set, get) => {
-+  let queue: TrialTarget[] = [];
-+  let running: TrialTarget[] = [];
-+  let batch = new AbortController();
-+
-+  const settle = (target: TrialTarget, state: TrialState) =>
-+    set(({ states }) => ({ states: { ...states, [target.key]: state } }));
-+
-+  const start = async (target: TrialTarget) => {
-+    const { signal } = batch;
-+    running.push(target);
-+    settle(target, { phase: 'running' });
-+    const startedAt = performance.now();
-+    const result = await tryModel(target.upstreamId, target.model, signal);
-+    if (signal.aborted) return;
-+    running = running.filter(other => other !== target);
-+    settle(target, {
-+      phase: 'done',
-+      at: Date.now(),
-+      trial: result.error
-+        ? { ok: false, status: null, durationMs: Math.round(performance.now() - startedAt), error: result.error.message }
-+        : result.data,
-+    });
-+    fill();
-+  };
-+
-+  const fill = () => {
-+    while (running.length < MAX_RUNNING) {
-+      const next = queue.find(({ upstreamId }) =>
-+        running.filter(other => other.upstreamId === upstreamId).length < MAX_RUNNING_PER_UPSTREAM);
-+      if (next === undefined) return;
-+      queue = queue.filter(other => other !== next);
-+      void start(next);
-+    }
-+  };
-+
-+  const abandon = () => {
-+    batch.abort();
-+    batch = new AbortController();
-+    queue = [];
-+    running = [];
-+  };
-+
-+  return {
-+    states: {},
-+    run: targets => {
-+      const fresh = targets.filter(({ key }) => !isPending(get().states[key]));
-+      set(({ states }) => ({
-+        states: { ...states, ...Object.fromEntries(fresh.map(({ key }) => [key, { phase: 'queued' } as const])) },
-+      }));
-+      queue.push(...fresh);
-+      fill();
-+    },
-+    stop: () => {
-+      abandon();
-+      set(({ states }) => ({
-+        states: Object.fromEntries(Object.entries(states).filter(([, state]) => !isPending(state))),
-+      }));
-+    },
-+    clear: () => {
-+      abandon();
-+      set({ states: {} });
-+    },
-+  };
-+});
-diff --git a/web/app/src/components/upstream-trials/targets.ts b/web/app/src/components/upstream-trials/targets.ts
-new file mode 100644
-index 0000000..7440bb3
---- /dev/null
-+++ b/web/app/src/components/upstream-trials/targets.ts
-@@ -0,0 +1,52 @@
-+import type { TrialModel, TrialUpstream } from '../../api/upstream-trials';
-+import { trialKey, type TrialState, type TrialTarget } from './store';
-+
-+/** What is tried: every upstream, one of them, or one model of it. */
-+export interface TrialScope {
-+  upstreamId?: string;
-+  model?: Pick<TrialModel, 'id' | 'kind'>;
-+}
-+
-+export interface TrialGroup {
-+  upstream: TrialUpstream;
-+  targets: TrialTarget[];
-+}
-+
-+export const trialGroups = (upstreams: readonly TrialUpstream[], { model, upstreamId }: TrialScope): TrialGroup[] =>
-+  upstreams
-+    .filter(upstream => upstreamId === undefined || upstream.id === upstreamId)
-+    .map(upstream => ({
-+      upstream,
-+      targets: upstream.models
-+        .filter(({ id, kind }) => model === undefined || (id === model.id && kind === model.kind))
-+        .map(entry => ({ key: trialKey(upstream.id, entry), upstreamId: upstream.id, model: entry })),
-+    }));
-+
-+export const canTry = ({ model }: TrialTarget): boolean => model.trial !== null;
-+
-+/** Whether choosing everything includes it. An image costs too much for that. */
-+const isCheap = ({ model }: TrialTarget): boolean => model.trial !== null && model.trial !== 'image';
-+
-+export const cheapKeys = (targets: readonly TrialTarget[]): string[] => targets.filter(isCheap).map(({ key }) => key);
-+
-+/** The model that stands for the whole upstream, or for what a search left of it. */
-+export const representative = ({ targets, upstream }: TrialGroup): TrialTarget | undefined => {
-+  const chosen = upstream.representative === null ? undefined : upstream.models[upstream.representative];
-+  return targets.find(({ model }) => model === chosen)
-+    ?? targets.find(target => isCheap(target) && target.model.enabled);
-+};
-+
-+export const matchesSearch = ({ model }: TrialTarget, search: string): boolean =>
-+  `${model.displayName ?? ''} ${model.id}`.toLowerCase().includes(search.trim().toLowerCase());
-+
-+export const tally = (targets: readonly TrialTarget[], states: Readonly<Record<string, TrialState>>) => {
-+  const count = { ok: 0, failed: 0, pending: 0 };
-+  for (const { key } of targets) {
-+    const state = states[key];
-+    if (state === undefined) continue;
-+    if (state.phase !== 'done') count.pending++;
-+    else if (state.trial.ok) count.ok++;
-+    else count.failed++;
-+  }
-+  return count;
-+};
 diff --git a/web/app/src/components/users/dialog.tsx b/web/app/src/components/users/dialog.tsx
 index f8ecd72..a7cdb43 100644
 --- a/web/app/src/components/users/dialog.tsx
@@ -6287,7 +5684,7 @@ index 349e062..5556d4c 100644
                        disabled={disabled}
                        icon={<KeyRegular />}
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index 7c628be..5b9ccff 100644
+index a0cb52c..97e7234 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,39 @@ const en = {
@@ -6330,44 +5727,10 @@ index 7c628be..5b9ccff 100644
        adminKeyHint: 'Sign in as the default administrator with a blank username and <adminKey>ADMIN_KEY</adminKey> as the password.',
        login: {
          title: 'Sign in',
-@@ -83,6 +116,147 @@ const en = {
-     },
-     upstreams: {
-       title: 'Upstreams',
-+      trial: {
-+        action: 'Test upstreams',
-+        actionNamed: 'Test whether upstream {{name}} works',
-+        title: 'Test upstreams',
-+        titleUpstream: 'Test upstream {{name}}',
-+        titleModel: 'Test model {{name}}',
-+        hint: 'Sends the upstream one very short real request to see whether it answers. The upstream may charge a little for it; tests are left out of usage and request logs.',
-+        savedOnly: 'Tests use the saved configuration, not changes that are still unsaved.',
-+        empty: 'There are no models to test.',
-+        unknownModel: 'The server does not have this model yet. Save the upstream first, then test it.',
-+        search: 'Search upstreams or models',
-+        pickAll: 'Select all',
-+        pickOneEach: 'One per upstream',
-+        pickNone: 'Clear selection',
-+        select: 'Select model {{name}}',
-+        selectUpstream: 'Select all models of upstream {{name}}',
-+        testSelected: 'Test selected ({{count, number}})',
-+        testNamed: 'Test model {{name}}',
-+        testModels: 'Test models',
-+        again: 'Test again',
-+        stop: 'Stop',
-+        close: 'Close',
-+        queued: 'Waiting',
-+        running: 'Testing',
-+        ok: 'Works',
-+        failed: 'Failed',
-+        testedAt: 'Tested {{time}}',
-+        disabled: 'Disabled',
-+        untestable: 'Cannot be tested yet',
-+        makesImage: 'Makes a real image; "Select all" leaves it out',
-+        pending: '{{count, number}} left',
-+        okCount: '{{count, number}} working',
-+        onlyFailed: 'Failed only ({{count, number}})',
-+      },
+@@ -117,6 +150,113 @@ const en = {
+         okCount: '{{count, number}} working',
+         onlyFailed: 'Failed only ({{count, number}})',
+       },
 +      groups: {
 +        title: 'Upstream groups',
 +        separator: ', ',
@@ -6478,7 +5841,7 @@ index 7c628be..5b9ccff 100644
        breadcrumbLabel: 'Upstreams navigation',
        empty: 'No upstreams configured. Add an upstream to serve models.',
        actions: {
-@@ -477,6 +651,53 @@ const en = {
+@@ -511,6 +651,53 @@ const en = {
            serviceTier: 'service tier',
          },
        },
@@ -6532,7 +5895,7 @@ index 7c628be..5b9ccff 100644
        aliases: {
          title: 'Model aliases',
          listTitle: 'Aliases',
-@@ -1852,6 +2073,277 @@ const en = {
+@@ -1886,6 +2073,277 @@ const en = {
            },
          },
        },
@@ -6810,7 +6173,7 @@ index 7c628be..5b9ccff 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -1914,12 +2406,14 @@ const en = {
+@@ -1948,12 +2406,14 @@ const en = {
          unknown: 'Unknown {{id}}',
          unknownLabel: 'Unknown',
          unknownUpstreamId: 'Unknown upstream ID “{{id}}”',
@@ -6825,7 +6188,7 @@ index 7c628be..5b9ccff 100644
            user: 'User',
            group: 'Group',
          },
-@@ -1971,6 +2465,7 @@ const en = {
+@@ -2005,6 +2465,7 @@ const en = {
          emptyRecord: 'Set at least one permission explicitly (including Off).',
          invalidJson: 'Enter valid JSON for the scope.',
          invalidScope: 'Enter a valid scope object.',
@@ -6833,7 +6196,7 @@ index 7c628be..5b9ccff 100644
          invalidModelRegex: 'Invalid model regular expression: {{error}}',
        },
        delete: {
-@@ -1980,6 +2475,40 @@ const en = {
+@@ -2014,6 +2475,40 @@ const en = {
          groupMessage: 'Delete this rule for {{name}}? It applies to the whole group.',
        },
        empty: 'No rules',
@@ -6874,7 +6237,7 @@ index 7c628be..5b9ccff 100644
        administratorBypass: 'Administrators have full access and are not limited by access rules.',
      },
      backupRestore: {
-@@ -2159,12 +2688,12 @@ const en = {
+@@ -2193,12 +2688,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -6892,7 +6255,7 @@ index 7c628be..5b9ccff 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index 3eabffe..3bf7bdf 100644
+index b93060e..2cafc4e 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,39 @@ const zhHansCN = {
@@ -6935,44 +6298,10 @@ index 3eabffe..3bf7bdf 100644
        adminKeyHint: '使用空用户名和 <adminKey>ADMIN_KEY</adminKey> 作为密码来登录默认管理员。',
        login: {
          title: '登录',
-@@ -82,6 +115,147 @@ const zhHansCN = {
-     },
-     upstreams: {
-       title: '上游',
-+      trial: {
-+        action: '测试上游',
-+        actionNamed: '测试上游 {{name}} 是否可用',
-+        title: '测试上游',
-+        titleUpstream: '测试上游 {{name}}',
-+        titleModel: '测试模型 {{name}}',
-+        hint: '向上游发送一次很短的真实请求，看它能否正常应答。上游可能收取少量费用；测试不计入用量统计和请求记录。',
-+        savedOnly: '测试使用已保存的配置，尚未保存的修改不会生效。',
-+        empty: '没有可以测试的模型。',
-+        unknownModel: '服务器上还没有这个模型。请先保存上游，再测试。',
-+        search: '搜索上游或模型',
-+        pickAll: '全选',
-+        pickOneEach: '每个上游选一个',
-+        pickNone: '清除选择',
-+        select: '选择模型 {{name}}',
-+        selectUpstream: '选择上游 {{name}} 的全部模型',
-+        testSelected: '测试所选（{{count, number}}）',
-+        testNamed: '测试模型 {{name}}',
-+        testModels: '批量测试',
-+        again: '重新测试',
-+        stop: '停止',
-+        close: '关闭',
-+        queued: '等待中',
-+        running: '测试中',
-+        ok: '正常',
-+        failed: '失败',
-+        testedAt: '测试于 {{time}}',
-+        disabled: '已停用',
-+        untestable: '暂不支持测试',
-+        makesImage: '会生成一张真实图片，“全选”不包含它',
-+        pending: '剩余 {{count, number}}',
-+        okCount: '正常 {{count, number}}',
-+        onlyFailed: '只看失败的（{{count, number}}）',
-+      },
+@@ -116,6 +149,113 @@ const zhHansCN = {
+         okCount: '正常 {{count, number}}',
+         onlyFailed: '只看失败的（{{count, number}}）',
+       },
 +      groups: {
 +        title: '上游组',
 +        separator: '、',
@@ -7083,7 +6412,7 @@ index 3eabffe..3bf7bdf 100644
        breadcrumbLabel: '上游导航',
        empty: '尚未配置上游。添加上游后即可提供模型服务。',
        actions: {
-@@ -472,6 +646,53 @@ const zhHansCN = {
+@@ -506,6 +646,53 @@ const zhHansCN = {
            serviceTier: '服务层级',
          },
        },
@@ -7137,7 +6466,7 @@ index 3eabffe..3bf7bdf 100644
        aliases: {
          title: '模型别名',
          listTitle: '别名',
-@@ -1839,6 +2060,265 @@ const zhHansCN = {
+@@ -1873,6 +2060,265 @@ const zhHansCN = {
            },
          },
        },
@@ -7403,7 +6732,7 @@ index 3eabffe..3bf7bdf 100644
      },
      permissions: {
        title: '权限',
-@@ -1901,12 +2381,14 @@ const zhHansCN = {
+@@ -1935,12 +2381,14 @@ const zhHansCN = {
          unknown: '未知 {{id}}',
          unknownLabel: '未知',
          unknownUpstreamId: '未知上游 ID “{{id}}”',
@@ -7418,7 +6747,7 @@ index 3eabffe..3bf7bdf 100644
            user: '用户',
            group: '用户组',
          },
-@@ -1958,6 +2440,7 @@ const zhHansCN = {
+@@ -1992,6 +2440,7 @@ const zhHansCN = {
          emptyRecord: '至少显式设置一项权限（包括“关”）。',
          invalidJson: '请输入有效的范围 JSON。',
          invalidScope: '请输入有效的范围对象。',
@@ -7426,7 +6755,7 @@ index 3eabffe..3bf7bdf 100644
          invalidModelRegex: '模型正则表达式无效：{{error}}',
        },
        delete: {
-@@ -1967,6 +2450,35 @@ const zhHansCN = {
+@@ -2001,6 +2450,35 @@ const zhHansCN = {
          groupMessage: '删除 {{name}} 的这条规则？它适用于整个用户组。',
        },
        empty: '没有规则',
@@ -7462,7 +6791,7 @@ index 3eabffe..3bf7bdf 100644
        administratorBypass: '管理员拥有完整权限，不受权限规则限制。',
      },
      backupRestore: {
-@@ -2132,12 +2644,12 @@ const zhHansCN = {
+@@ -2166,12 +2644,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -8264,16 +7593,10 @@ index 68938c6..8d60452 100644
  
  export const shouldRevalidate = revalidateOnPathnameChange;
 diff --git a/web/app/src/routes/dashboard-providers-upstreams.tsx b/web/app/src/routes/dashboard-providers-upstreams.tsx
-index 514c6eb..3e27034 100644
+index 7e33bc0..3e27034 100644
 --- a/web/app/src/routes/dashboard-providers-upstreams.tsx
 +++ b/web/app/src/routes/dashboard-providers-upstreams.tsx
-@@ -6,15 +6,25 @@ import {
-   DataTrendingRegular,
-   DismissCircleRegular,
-   EditRegular,
-+  HeartPulseRegular,
-   ProhibitedRegular,
-   WarningRegular,
+@@ -12,10 +12,17 @@ import {
  } from '@fluentui/react-icons';
  import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
  import { flushSync } from 'react-dom';
@@ -8289,34 +7612,10 @@ index 514c6eb..3e27034 100644
 +import { deferToast } from '../components/impact/toast';
 +import { UpstreamGroupDialog } from '../components/upstream-groups/dialog';
 +import { UpstreamGroupsTable } from '../components/upstream-groups/table';
-+import { UpstreamTrialDialog } from '../components/upstream-trials/dialog';
-+import type { TrialScope } from '../components/upstream-trials/targets';
+ import { UpstreamTrialDialog } from '../components/upstream-trials/dialog';
+ import type { TrialScope } from '../components/upstream-trials/targets';
  import { UpstreamMetricsRow, loadUpstreamMetricsPanel, type UpstreamMetricsData, type UpstreamMetricsQuery } from '../components/upstreams/metrics';
- import { MODEL_ERROR_TOOLTIP_LENGTH, modelErrorExcerpt } from '../components/upstreams/model-error';
- import { UpstreamSignals } from '../components/upstreams/signals';
-@@ -49,13 +59,13 @@ import {
-   ResourceListEmptyState,
-   ResourceListPanel,
-   RouteMenuItem,
--  TABLE_ACTIONS_WITH_LEADING_WIDTH,
-   TableActions,
-   TableActionsHeader,
-   TableCentredCell,
-   TableCentredHeader,
-   TableColumns,
-   TooltipIconButton,
-+  tableActionsWidth,
-   TruncationTooltip,
-   useDialogInvocation,
-   useOutcomeToasts,
-@@ -65,12 +75,15 @@ import {
- } from '@floway-dev/web-ui';
- import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
- import {
-+  Button,
-   Menu,
-   MenuList,
-   MenuPopover,
+@@ -75,6 +82,8 @@ import {
    MenuTrigger,
    Spinner,
    Switch,
@@ -8325,7 +7624,7 @@ index 514c6eb..3e27034 100644
    Table,
    TableBody,
    TableCell,
-@@ -145,6 +158,8 @@ const useStyles = makeStyles({
+@@ -149,6 +158,8 @@ const useStyles = makeStyles({
  interface LoaderData {
    /** `null` when the fetch failed, not the same as none configured. */
    upstreams: ListedUpstreamRecord[] | null;
@@ -8334,7 +7633,7 @@ index 514c6eb..3e27034 100644
    loadError: string | null;
  }
  
-@@ -167,23 +182,27 @@ interface ReorderPlan {
+@@ -171,23 +182,27 @@ interface ReorderPlan {
  const upstreamEditorPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}`;
  const upstreamCopyPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}/copy`;
  
@@ -8367,7 +7666,7 @@ index 514c6eb..3e27034 100644
  }
  
  // The page strips the missing-upstream flag from the search after announcing
-@@ -205,6 +224,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -209,6 +224,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
    const location = useLocation();
    const rewrite = useEntryRewrite();
    const toasts = useOutcomeToasts();
@@ -8381,16 +7680,7 @@ index 514c6eb..3e27034 100644
    // Seeded from the loader, then owned by the page: every refresh and every
    // optimistic mutation writes here, so the loader payload is only first paint.
    const [data, setData] = useSeededState(usePageData(loaderData));
-@@ -254,18 +280,22 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
-     return () => handle.settle();
-   }, [mutationKind, t, toasts]);
- 
-+  const trialDialog = useDialogInvocation<TrialScope>();
-+  const canTest = data.upstreams?.some(record => record.editLevel !== 'off') ?? false;
-+
-   const editorPaths = data.upstreams?.filter(record => user.isAdmin || record.view || record.editLevel !== 'off').map(upstreamEditorPath).join('\n') ?? '';
-   useEffect(() => editorPaths === '' ? undefined : keepPagesReady(editorPaths.split('\n')), [editorPaths]);
- 
+@@ -267,12 +289,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
    const { cancel, poll, refresh: reload, refreshing } = useRefresh(useCallback(async (signal: AbortSignal) => {
      const requested = queryRef.current;
      const [next, readings] = await Promise.all([
@@ -8405,7 +7695,7 @@ index 514c6eb..3e27034 100644
        loadError: next.loadError,
      }));
      lastLoadError.current = next.loadError;
-@@ -280,7 +310,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -287,7 +310,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
        setMetrics(readings.data);
      }
      loadedQueryRef.current = requested;
@@ -8414,7 +7704,7 @@ index 514c6eb..3e27034 100644
  
    const reorderBusy = mutation !== null || refreshing;
    const surfaceBusy = refreshing;
-@@ -421,50 +451,89 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -428,12 +451,28 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
      handle.succeed(t('upstreams.toast.delete.success', { name: record.name }));
    };
  
@@ -8437,90 +7727,26 @@ index 514c6eb..3e27034 100644
    return (
      <section aria-busy={surfaceBusy} className="dashboard-page">
        <PageHeader
--        actions={user.isAdmin ? <ResourceListActions
--          createLabel={t('upstreams.actions.create')}
--          createTrailingIcon={<ChevronDownRegular className="ml-1.5" />}
--          createTrigger={button => (
--            <Menu positioning={{ autoSize: true }}>
--              <MenuTrigger disableButtonEnhancement>{button}</MenuTrigger>
--              <MenuPopover>
--                <MenuList>
--                  {creatableProviders.map(registration => {
--                    const description = t(`upstreamVendors.${registration.kind}.kind.description`, '');
--                    return (
--                      <RouteMenuItem
--                        icon={{
--                          children: <UpstreamKindIcon kind={registration.kind} className="h-5 w-5" />,
--                          className: 'self-center',
--                        }}
--                        key={registration.kind}
--                        subText={description || undefined}
--                        to={`/dashboard/providers/upstreams/new/${registration.kind}`}
--                      >
--                        {localizedUpstreamKindLabel(registration.kind, t, registration)}
--                      </RouteMenuItem>
--                    );
--                  })}
--                </MenuList>
--              </MenuPopover>
--            </Menu>
--          )}
--          disabled={surfaceBusy}
--          onRefresh={() => void handleRefresh()}
--          refreshLabel={t('upstreams.actions.refresh')}
--          refreshing={refreshing}
--        /> : <ResourceListActions
--          disabled={surfaceBusy}
--          onRefresh={() => void handleRefresh()}
--          refreshLabel={t('upstreams.actions.refresh')}
--          refreshing={refreshing}
--        />}
-+        actions={<>
-+          {canTest && <Button className="flex-none whitespace-nowrap" icon={<HeartPulseRegular />} onClick={() => trialDialog.open({})}>{t('upstreams.trial.action')}</Button>}
+         actions={<>
+           {canTest && <Button className="flex-none whitespace-nowrap" icon={<HeartPulseRegular />} onClick={() => trialDialog.open({})}>{t('upstreams.trial.action')}</Button>}
+-          {user.isAdmin ? <ResourceListActions
 +          {user.isAdmin && tab === 'upstreams' ? <ResourceListActions
-+            createLabel={t('upstreams.actions.create')}
-+            createTrailingIcon={<ChevronDownRegular className="ml-1.5" />}
-+            createTrigger={button => (
-+              <Menu positioning={{ autoSize: true }}>
-+                <MenuTrigger disableButtonEnhancement>{button}</MenuTrigger>
-+                <MenuPopover>
-+                  <MenuList>
-+                    {creatableProviders.map(registration => {
-+                      const description = t(`upstreamVendors.${registration.kind}.kind.description`, '');
-+                      return (
-+                        <RouteMenuItem
-+                          icon={{
-+                            children: <UpstreamKindIcon kind={registration.kind} className="h-5 w-5" />,
-+                            className: 'self-center',
-+                          }}
-+                          key={registration.kind}
-+                          subText={description || undefined}
-+                          to={`/dashboard/providers/upstreams/new/${registration.kind}`}
-+                        >
-+                          {localizedUpstreamKindLabel(registration.kind, t, registration)}
-+                        </RouteMenuItem>
-+                      );
-+                    })}
-+                  </MenuList>
-+                </MenuPopover>
-+              </Menu>
-+            )}
-+            disabled={surfaceBusy}
-+            onRefresh={() => void handleRefresh()}
-+            refreshLabel={t('upstreams.actions.refresh')}
-+            refreshing={refreshing}
-+          /> : <ResourceListActions
+             createLabel={t('upstreams.actions.create')}
+             createTrailingIcon={<ChevronDownRegular className="ml-1.5" />}
+             createTrigger={button => (
+@@ -466,6 +505,11 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+             refreshLabel={t('upstreams.actions.refresh')}
+             refreshing={refreshing}
+           /> : <ResourceListActions
 +            {...(user.isAdmin ? {
 +              createDisabled: data.groups === null || data.upstreams === null,
 +              createLabel: t('upstreams.groups.actions.create'),
 +              onCreate: () => groupDialog.open({}),
 +            } : {})}
-+            disabled={surfaceBusy}
-+            onRefresh={() => void handleRefresh()}
-+            refreshLabel={t('upstreams.actions.refresh')}
-+            refreshing={refreshing}
-+          />}
-+        </>}
+             disabled={surfaceBusy}
+             onRefresh={() => void handleRefresh()}
+             refreshLabel={t('upstreams.actions.refresh')}
+@@ -475,6 +519,21 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
          title={t('upstreams.title')}
        />
  
@@ -8542,7 +7768,7 @@ index 514c6eb..3e27034 100644
        {pageError && (
          <OutcomeMessageBar onDismiss={() => setPageError(null)}>{pageError}</OutcomeMessageBar>
        )}
-@@ -475,7 +544,19 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -485,7 +544,19 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
          </OutcomeMessageBar>
        )}
  
@@ -8563,15 +7789,7 @@ index 514c6eb..3e27034 100644
          <UpstreamsTable
            administrator={user.isAdmin}
            data={data}
-@@ -488,6 +569,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
-           onMetrics={toggleMetrics}
-           onMetricsQueryChange={changeMetricsQuery}
-           onRangeEditingChange={setEditingRange}
-+          onTest={record => trialDialog.open({ upstreamId: record.id })}
-           mutation={mutation}
-           onDelete={openDeleteDialog}
-           onDrop={persistDroppedMove}
-@@ -497,7 +579,37 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -508,7 +579,30 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
            onToggle={(record, enabled) => void setEnabled(record, enabled)}
            pendingEnabled={pendingEnabled}
          />
@@ -8600,68 +7818,10 @@ index 514c6eb..3e27034 100644
 +        open={deleteGroupDialog.isOpen}
 +        title={t('upstreams.groups.delete.title')}
 +      />}
-+
-+      {trialDialog.invocation && <UpstreamTrialDialog
-+        key={trialDialog.invocation.key}
-+        onOpenChange={open => { if (!open) trialDialog.close(); }}
-+        open={trialDialog.isOpen}
-+        scope={trialDialog.invocation.value}
-+      />}
  
-       {deleteDialog.invocation && <ConfirmDialog
-         open={deleteDialog.isOpen}
-@@ -557,7 +669,7 @@ function UpstreamsTable({
-   onToggle,
-   pendingEnabled,
-   reorderBusy,
--  currentUserId, metrics, expandedId, immediateCollapse, onDragStart, onMetrics, onMetricsQueryChange, onRangeEditingChange,
-+  currentUserId, metrics, expandedId, immediateCollapse, onDragStart, onMetrics, onMetricsQueryChange, onRangeEditingChange, onTest,
- }: {
-   administrator: boolean;
-   busy: boolean;
-@@ -578,6 +690,7 @@ function UpstreamsTable({
-   onMetrics: (record: ListedUpstreamRecord) => void;
-   onMetricsQueryChange: (query: UpstreamMetricsQuery) => void;
-   onRangeEditingChange: (editing: boolean) => void;
-+  onTest: (record: ListedUpstreamRecord) => void;
- }) {
-   const { t } = useTranslation();
-   const styles = useStyles();
-@@ -592,7 +705,7 @@ function UpstreamsTable({
-   return (
-     <ScrollArea axes="horizontal" className="min-w-0">
-       <Table aria-label={t('upstreams.table.title')} className={mergeClasses('min-w-[900px]', styles.narrowTable)}>
--        <TableColumns widths={['96px', '200px', null, '140px', '90px', TABLE_ACTIONS_WITH_LEADING_WIDTH]} />
-+        <TableColumns widths={['96px', '200px', null, '140px', '90px', tableActionsWidth(5)]} />
-         <TableHeader>
-           <TableRow>
-             <TableHeaderCell>{t('upstreams.table.priority')}</TableHeaderCell>
-@@ -617,6 +730,7 @@ function UpstreamsTable({
-           onDropError={onDropError}
-           onMove={onMove}
-           onRangeEditingChange={onRangeEditingChange}
-+          onTest={onTest}
-           onMetrics={onMetrics}
-           onMetricsQueryChange={onMetricsQueryChange}
-           onToggle={onToggle}
-@@ -648,7 +762,7 @@ const upstreamSegments = (upstreams: readonly ListedUpstreamRecord[]): UpstreamS
- 
- function UpstreamSegment({
-   administrator, busy, currentUserId, expandedId, immediateCollapse, mutation, onDelete, onDragStart, onDrop, onDropError, onMove,
--  onRangeEditingChange, onMetrics, onMetricsQueryChange, onToggle, pendingEnabled, reorderBusy, segment, metrics,
-+  onRangeEditingChange, onMetrics, onMetricsQueryChange, onTest, onToggle, pendingEnabled, reorderBusy, segment, metrics,
- }: {
-   administrator: boolean;
-   busy: boolean;
-@@ -662,6 +776,7 @@ function UpstreamSegment({
-   onDropError: (error: unknown, from: number, to: number) => void | Promise<void>;
-   onMove: (from: number, to: number) => void;
-   onRangeEditingChange: (editing: boolean) => void;
-+  onTest: (record: ListedUpstreamRecord) => void;
-   onMetrics: (record: ListedUpstreamRecord) => void;
-   onMetricsQueryChange: (query: UpstreamMetricsQuery) => void;
-   onToggle: (record: ListedUpstreamRecord, enabled: boolean) => void;
-@@ -713,7 +828,10 @@ function UpstreamSegment({
+       {trialDialog.invocation && <UpstreamTrialDialog
+         key={trialDialog.invocation.key}
+@@ -734,7 +828,10 @@ function UpstreamSegment({
            </div>
          </TableCell>
          <TableCell className="overflow-hidden">
@@ -8673,15 +7833,7 @@ index 514c6eb..3e27034 100644
          </TableCell>
          <TableCell className="overflow-hidden"><UpstreamDetailsCell record={record} /></TableCell>
          <TableCell><ModelStatus count={record.modelsCache.modelCount} record={record} /></TableCell>
-@@ -725,6 +843,7 @@ function UpstreamSegment({
-           <TableActions leading={<TooltipIconButton aria-controls={canView ? `upstream-metrics-${encodeURIComponent(record.id)}` : undefined} aria-expanded={canView ? expandedId === record.id : undefined}
-             disabled={reorderBusy || !canView} icon={<DataTrendingRegular />} label={t('upstreams.actions.metricsNamed', { name: record.name })} onClick={() => onMetrics(record)} />}>
-             <TooltipIconButton disabled={busy} icon={<EditRegular />} label={t('upstreams.actions.editNamed', { name: record.name })} to={upstreamEditorPath(record)} />
-+            {record.editLevel !== 'off' && <TooltipIconButton disabled={busy || record.pluginUnavailable === true} icon={<HeartPulseRegular />} label={t('upstreams.trial.actionNamed', { name: record.name })} onClick={() => onTest(record)} />}
-             {administrator && <TooltipIconButton disabled={busy || record.pluginUnavailable === true || !creatableKinds.has(record.kind)} icon={<CopyRegular />} label={t('upstreams.actions.copyNamed', { name: record.name })} to={upstreamCopyPath(record)} />}
-             {administrator && <TooltipIconButton danger disabled={busy && !deleting} disabledFocusable={deleting} icon={deleting ? <Spinner size="tiny" /> : <DeleteRegular />}
-               label={t('upstreams.actions.deleteNamed', { name: record.name })} onClick={() => onDelete(record)} />}
-@@ -738,6 +857,16 @@ function UpstreamSegment({
+@@ -760,6 +857,16 @@ function UpstreamSegment({
    </TableBody>;
  }
  
@@ -9391,31 +8543,6 @@ index 0000000..e3b8a51
 +    dropped = true;
 +  };
 +};
-diff --git a/web/ui/src/dialog-shell.tsx b/web/ui/src/dialog-shell.tsx
-index fed943e..c608a67 100644
---- a/web/ui/src/dialog-shell.tsx
-+++ b/web/ui/src/dialog-shell.tsx
-@@ -88,7 +88,7 @@ export function DialogShell({ actions, children, onExited, onOpenChange, onSubmi
-           <DialogBody className="floway-dialog-shell__body">
-             {title}
-             <DialogContent className="floway-dialog-shell__content">
--              <ScrollArea axes="vertical" className="floway-dialog-shell__scroller h-full min-h-0" contentClassName="grid gap-4" viewportClassName="floway-dialog-shell__scrollport">
-+              <ScrollArea axes="vertical" className="floway-dialog-shell__scroller h-full min-h-0" contentClassName="floway-dialog-shell__scroll-content grid gap-4">
-                 {children}
-               </ScrollArea>
-             </DialogContent>
-diff --git a/web/ui/src/index.ts b/web/ui/src/index.ts
-index 17a4326..132d9f1 100644
---- a/web/ui/src/index.ts
-+++ b/web/ui/src/index.ts
-@@ -115,6 +115,7 @@ export {
-   TableCentredHeader,
-   TableTrailingCell,
-   TableTrailingHeader,
-+  tableActionsWidth,
- } from './table-actions';
- export { TableColumns } from './table-columns';
- export { TableExpansionRow } from './table-expansion-row';
 diff --git a/web/ui/src/scroll-area.tsx b/web/ui/src/scroll-area.tsx
 index 3b3a4d8..944e0a8 100644
 --- a/web/ui/src/scroll-area.tsx
@@ -9521,39 +8648,3 @@ index 1f80ace..aba5dbf 100644
    PAGE_ENTER_EASING,
    PAGE_ENTER_MS,
    PAGE_ENTER_OFFSET_PX,
-diff --git a/web/winui/src/winui/controls/dialog.css.ts b/web/winui/src/winui/controls/dialog.css.ts
-index db0d8a9..1252dd8 100644
---- a/web/winui/src/winui/controls/dialog.css.ts
-+++ b/web/winui/src/winui/controls/dialog.css.ts
-@@ -158,9 +158,18 @@ export const dialogCss = `
-    are written together, on the two boxes DialogShell itself supplies, and a
-    DialogContent that is not DialogShell's gets neither. The length is the room
-    a focus visual needs outside the control it belongs to, which ../tokens.ts
--   derives. */
-+   derives.
-+
-+   The end side also makes room for the 12px rail of ./scrollbar.css.ts, which
-+   is laid over the scrollport and would otherwise cover the content's edge. Both
-+   fit in the 24px of padding beside the cell, so the content stays under the
-+   title.
-+
-+   The room is on the content rather than on the scrollport, whose padding
-+   OverlayScrollbars owns: it writes the host's there as an inline style. */
- .floway-dialog-shell__content.floway-dialog-shell__content {
--  margin-inline: calc(-1 * var(--winui-focus-visual-outset));
-+  --floway-dialog-scroll-gutter: calc(var(--winui-focus-visual-outset) + 12px);
-+  margin-inline: calc(-1 * var(--winui-focus-visual-outset)) calc(-1 * var(--floway-dialog-scroll-gutter));
- }
- 
- /* ContentDialog presents its content with TextWrapping="Wrap", which breaks
-@@ -171,8 +180,8 @@ export const dialogCss = `
-    and overflow the scrollport instead of wrapping in it.
-    https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/CommonStyles/ContentDialog_themeresources.xaml#L246
-    https://drafts.csswg.org/css-text-4/#overflow-wrap-property */
--.floway-dialog-shell__scrollport {
--  padding-inline: var(--winui-focus-visual-outset);
-+.floway-dialog-shell__scroll-content {
-+  padding-inline: var(--winui-focus-visual-outset) var(--floway-dialog-scroll-gutter);
-   overflow-wrap: anywhere;
- }
- 

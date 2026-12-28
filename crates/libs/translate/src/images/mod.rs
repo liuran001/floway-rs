@@ -5,7 +5,7 @@ mod gemini;
 mod openai;
 
 use floway_json::string::trim;
-use floway_json::{Json, JsonNumber, JsonObject, Text, json_object};
+use floway_json::{Json, JsonObject, Text, json_object};
 use floway_protocols::common::Frame;
 use floway_protocols::common::media_type::MediaType;
 pub use gemini::{GeminiImageRequest, parse_gemini_request, to_gemini_payload};
@@ -146,16 +146,9 @@ fn aspect_ratio(ratio: &str) -> Option<Dimensions> {
     })
 }
 
-/// A JavaScript number, which one that only its token spells is not.
+/// `readFiniteJsonNumber`.
 fn number(value: &Json) -> Option<f64> {
-    match value {
-        Json::Number(JsonNumber::Float(value)) => Some(*value),
-        _ => None,
-    }
-}
-
-fn integer(value: &Json) -> Option<f64> {
-    number(value).filter(|value| value.fract() == 0.0)
+    value.as_number()?.as_finite()
 }
 
 fn ir_error(message: impl Into<String>, kind: &str, code: Option<&str>) -> JsonObject {

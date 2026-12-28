@@ -63,10 +63,43 @@ impl JsonNumber {
         }
     }
 
+    /// `readSafeJsonInteger`: an integer an f64 holds exactly. A token that
+    /// only rounds to one, like `1e-400`, is none.
+    pub fn as_safe_integer(&self) -> Option<f64> {
+        const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+        let number = self.as_f64();
+        let is_integer = number.fract() == 0.0 && number.abs() <= MAX_SAFE_INTEGER;
+        let is_exact = match self {
+            Self::Float(_) => true,
+            Self::Raw(token) => is_integer_token(token),
+        };
+        // Adding zero takes the sign off a negative one.
+        (is_integer && is_exact).then_some(number + 0.0)
+    }
+
     /// `readFiniteJsonNumber`.
     pub fn as_finite(&self) -> Option<f64> {
         Some(self.as_f64()).filter(|value| value.is_finite())
     }
+}
+
+/// `isExactIntegerJsonToken`, for a token whose f64 is a safe integer.
+fn is_integer_token(token: &str) -> bool {
+    let (digits, exponent) = token.split_once(['e', 'E']).unwrap_or((token, "0"));
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let fraction = fraction.trim_end_matches('0');
+    let whole = whole.trim_start_matches('-');
+    let trailing_zeros = match fraction {
+        "" => whole.len() - whole.trim_end_matches('0').len(),
+        _ => 0,
+    };
+    if fraction.is_empty() && trailing_zeros == whole.len() {
+        return true;
+    }
+    let exponent: f64 = exponent
+        .parse()
+        .expect("the exponent of a JSON number is one of an f64");
+    exponent - fraction.len() as f64 + trailing_zeros as f64 >= 0.0
 }
 
 /// As `JSON.stringify` writes it: `null` for NaN and the infinities.
@@ -116,12 +149,15 @@ impl Json {
         self.as_number().map(JsonNumber::as_f64)
     }
 
-    /// A non-negative integer an f64 holds exactly: `Number.isSafeInteger`
-    /// and at least zero.
+    /// [`JsonNumber::as_safe_integer`].
+    pub fn as_safe_integer(&self) -> Option<f64> {
+        self.as_number()?.as_safe_integer()
+    }
+
+    /// `readSafeJsonInteger`, and at least zero.
     pub fn as_index(&self) -> Option<u64> {
-        const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
-        let number = self.as_f64()?;
-        (number.fract() == 0.0 && (0.0..=MAX_SAFE_INTEGER).contains(&number)).then_some(number as u64)
+        let number = self.as_safe_integer()?;
+        (number >= 0.0).then_some(number as u64)
     }
 
     /// The text when none of it is spilled.
@@ -344,6 +380,41 @@ impl From<serde_json::Value> for Json {
             Value::String(text) => Self::text(text),
             Value::Array(items) => Self::array(items.into_iter().map(Self::from).collect()),
             Value::Object(entries) => Self::object(entries.into_iter().map(|(key, value)| (key, value.into()))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JsonNumber;
+
+    #[test]
+    fn an_integer_counts_however_it_is_spelled_but_not_when_it_only_rounds_to_one() {
+        let read = |token| JsonNumber::from_token(token).as_safe_integer();
+        for (token, integer) in [
+            ("7", 7.0),
+            ("7.0", 7.0),
+            ("-7.00", -7.0),
+            ("1.5e1", 15.0),
+            ("150e-1", 15.0),
+            ("1e3", 1000.0),
+            ("0.0", 0.0),
+            ("0e-400", 0.0),
+            ("9007199254740991.0", 9_007_199_254_740_991.0),
+        ] {
+            assert_eq!(read(token), Some(integer), "{token}");
+        }
+        assert!(read("-0").is_some_and(f64::is_sign_positive));
+        for token in [
+            "7.5",
+            "1e-1",
+            "150e-2",
+            "1e-400",
+            "9007199254740991.4",
+            "9007199254740993",
+            "1e400",
+        ] {
+            assert_eq!(read(token), None, "{token}");
         }
     }
 }

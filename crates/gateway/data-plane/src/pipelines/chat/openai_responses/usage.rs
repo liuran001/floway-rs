@@ -52,21 +52,21 @@ pub fn sum_usage(left: Option<&Json>, right: Option<&Json>) -> Option<Json> {
         (left, right) => return left.or(right),
     };
     let total = |name: &str| number(left.get(name)).unwrap_or(0.0) + number(right.get(name)).unwrap_or(0.0);
+    // A sum of only some turns would be taken for that of all.
+    let stated_total = number(left.get("total_tokens")).zip(number(right.get("total_tokens")));
     let details = |name: &str, always: &str| {
         let left = left.get(name).and_then(Json::as_object);
         let right = right.get(name).and_then(Json::as_object);
         (left.is_some() || right.is_some()).then(|| {
-            let sum = sum_details(left, right);
-            let mut details = JsonObject::new();
-            details.set(always, 0_u64);
-            details.extend(sum);
+            let mut details = sum_details(left, right);
+            details.entry(always.to_owned()).or_insert_with(|| 0_u64.into());
             details
         })
     };
     Some(Json::from(json_object! {
         "input_tokens": total("input_tokens"),
         "output_tokens": total("output_tokens"),
-        "total_tokens": total("total_tokens"),
+        "total_tokens"?: stated_total.map(|(left, right)| left + right),
         "input_tokens_details"?: details("input_tokens_details", "cached_tokens"),
         "output_tokens_details"?: details("output_tokens_details", "reasoning_tokens"),
     }))
@@ -228,5 +228,44 @@ impl Completeness for Tracker {
 
     fn is_complete(&self) -> bool {
         self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use floway_json::{Json, json};
+
+    use super::{measure, sum_usage};
+
+    #[test]
+    fn the_total_of_several_turns_is_stated_only_when_each_states_its_own() {
+        let turn = |total: Option<f64>| {
+            let mut usage = json!({ "input_tokens": 10.0, "output_tokens": 2.0 });
+            if let (Some(total), Some(usage)) = (total, usage.as_object_mut()) {
+                usage.insert("total_tokens".into(), total.into());
+            }
+            usage
+        };
+        let total = |left, right| {
+            let sum = sum_usage(Some(&turn(left)), Some(&turn(right))).expect("two turns with usage");
+            assert_eq!(sum.get("input_tokens").and_then(Json::as_f64), Some(20.0));
+            sum.get("total_tokens").and_then(Json::as_f64)
+        };
+        assert_eq!(total(Some(12.0), Some(12.0)), Some(24.0));
+        assert_eq!(total(Some(12.0), None), None);
+        assert_eq!(total(None, None), None);
+    }
+
+    /// The answer is there already: a count that its usage lacks is none.
+    #[test]
+    fn a_usage_without_its_counts_fails_no_answer() {
+        for usage in [
+            json!({}),
+            json!({ "input_tokens": Json::Null, "output_tokens": "7" }),
+            json!({ "input_tokens": 3.0, "input_tokens_details": json!({ "cached_tokens": Json::Null }) }),
+        ] {
+            measure(&json!({ "usage": usage.clone() }), &usage).expect("a usage that is taken as it is");
+        }
+        assert!(sum_usage(Some(&json!({})), Some(&json!({ "output_tokens": 2.0 }))).is_some());
     }
 }

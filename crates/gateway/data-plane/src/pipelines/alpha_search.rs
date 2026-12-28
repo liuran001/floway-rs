@@ -56,14 +56,8 @@ mod checks {
 
     /// A whole number that is not negative.
     pub fn count(value: &Json) -> Check {
-        let number = value.as_f64().ok_or_else(|| expected("number", value))?;
-        if number.fract() != 0.0 {
-            return Err(expected("int", value));
-        }
-        if number < 0.0 {
-            return Err("Too small: expected number to be >=0".to_owned());
-        }
-        Ok(())
+        let message = || "Expected a non-negative safe integer".to_owned();
+        value.as_index().map(|_| ()).ok_or_else(message)
     }
 
     fn is_one_of(value: &Json, options: &[&str]) -> bool {

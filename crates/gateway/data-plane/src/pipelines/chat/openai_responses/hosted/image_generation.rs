@@ -326,8 +326,9 @@ fn integer(tool: &Json, path: ToolPath, name: &str, max: f64) -> Result<Option<J
         return Ok(None);
     };
     let param = format!("{path}.{name}");
-    let shown = value.stringify().unwrap_or_default();
-    match value.as_f64().filter(|number| number.fract() == 0.0) {
+    let shown = value.as_safe_integer().map_or_else(|| value.clone(), Json::from);
+    let shown = shown.stringify().unwrap_or_default();
+    match value.as_safe_integer() {
         None => {
             let message = format!("Invalid value: {shown}. Expected an integer in [0, {max}].");
             Err(refuse(message, param, "invalid_value"))
@@ -340,7 +341,7 @@ fn integer(tool: &Json, path: ToolPath, name: &str, max: f64) -> Result<Option<J
             let message = format!("Invalid value: {shown}. Expected an integer <= {max}.");
             Err(refuse(message, param, "integer_above_max_value"))
         }
-        Some(_) => Ok(Some(value.clone())),
+        Some(number) => Ok(Some(number.into())),
     }
 }
 
@@ -1014,13 +1015,11 @@ enum Step {
 }
 
 fn partial_image(event: &Json) -> JsonObject {
-    let index = event
-        .get("partial_image_index")
-        .filter(|index| index.as_f64().is_some());
+    let index = event.get("partial_image_index").and_then(Json::as_safe_integer);
     let image = event.get("b64_json").filter(|image| image.as_str().is_some());
     json_object! {
         "type": "response.image_generation_call.partial_image",
-        "partial_image_index": index.cloned().unwrap_or_else(|| 0.0.into()),
+        "partial_image_index": index.unwrap_or(0.0),
         "partial_image_b64": image.cloned().unwrap_or_else(|| "".into()),
         ..&echo(event),
     }

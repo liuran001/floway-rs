@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use floway_json::{Json, JsonObject, ObjectExt as _, json, json_object};
+use floway_json::{Json, JsonNumber, JsonObject, ObjectExt as _, json, json_object};
 
 use super::{openai_error_payload_message, terminal_finish_reason};
 use crate::common::{Extras, Frame, Index, index_of};
@@ -404,14 +404,20 @@ impl ChatCompletionsAccumulator {
         if let Some(message) = openai_error_payload_message(chunk) {
             return Err(ChatCompletionsStreamError::Upstream(message));
         }
-        for (field, key) in [
-            (&mut self.id, "id"),
-            (&mut self.model, "model"),
-            (&mut self.created, "created"),
-        ] {
+        for (field, key) in [(&mut self.id, "id"), (&mut self.model, "model")] {
             if field.is_none() {
                 *field = chunk.get(key).filter(|value| value.is_truthy()).cloned();
             }
+        }
+        if self.created.is_none() {
+            // Some relays write no number, or zero until they know it.
+            let is_known = |created: &&Json| {
+                created
+                    .as_number()
+                    .and_then(JsonNumber::as_finite)
+                    .is_some_and(|time| time != 0.0)
+            };
+            self.created = chunk.get("created").filter(is_known).cloned();
         }
         for (field, key) in [
             (&mut self.system_fingerprint, "system_fingerprint"),

@@ -647,8 +647,8 @@ impl Reader {
     }
 
     fn start(&mut self, ir: &mut Ir, chunk: &Json) {
-        let created = chunk.get("created").filter(|created| created.as_number().is_some());
-        ir.start(text(chunk, "id").map(|id| &**id), created);
+        let created = chunk.get("created").and_then(Json::as_safe_integer).map(Json::from);
+        ir.start(text(chunk, "id").map(|id| &**id), created.as_ref());
         self.started = true;
     }
 
@@ -809,5 +809,22 @@ impl EventReader for Reader {
             ItemStatus::Completed
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use floway_json::{Json, json};
+
+    use super::usage_counts;
+
+    #[test]
+    fn a_usage_without_its_counts_is_no_error() {
+        for usage in [
+            json!({}),
+            json!({ "prompt_tokens": Json::Null, "prompt_tokens_details": json!({ "cached_tokens": Json::Null }) }),
+        ] {
+            assert!(usage_counts(&usage).expect("counts that are absent").is_empty());
+        }
     }
 }

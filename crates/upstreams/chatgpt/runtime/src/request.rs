@@ -10,7 +10,7 @@
 use anyhow::{Context as _, Result};
 use floway_http::HttpHeaders;
 use floway_json::string::trim;
-use floway_json::{Json, JsonObject, ObjectExt as _, json_object, parse_as_js};
+use floway_json::{Json, JsonObject, ObjectExt as _, json_object};
 use floway_protocols::openai_responses::content_hash::OpenAIResponsesHasher;
 use floway_upstream_runtime::ops::{ResponsesAction, ResponsesRequest};
 use serde_json::{Map, Value, json};
@@ -53,7 +53,7 @@ const OWN_TURN_METADATA: [&str; 5] = ["installation_id", "session_id", "thread_i
 /// `callerTurnMetadata`. The header of a WebSocket is that of its first turn,
 /// so the body comes first.
 fn turn_metadata(headers: &HttpHeaders, client_metadata: &JsonObject) -> Option<Map<String, Value>> {
-    let parsed = |text: &str| match parse_as_js(text) {
+    let parsed = |text: &str| match serde_json::from_str(text) {
         Ok(Value::Object(metadata)) => Some(metadata),
         _ => None,
     };

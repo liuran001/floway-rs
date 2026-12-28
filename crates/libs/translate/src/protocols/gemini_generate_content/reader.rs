@@ -66,8 +66,10 @@ fn non_empty<'j>(object: &'j Json, key: &str) -> Option<&'j Arc<str>> {
     inline(object.get(key)).filter(|text| !text.is_empty())
 }
 
-fn number(object: &Json, key: &str) -> Option<f64> {
-    object.get(key).and_then(Json::as_f64)
+/// An integer that is zero when it is left out, as proto3 JSON does with zeros.
+/// <https://protobuf.dev/programming-guides/json/#presence>
+fn position(object: &Json, key: &str) -> Option<f64> {
+    object.get(key).map_or(Some(0.0), Json::as_safe_integer)
 }
 
 /// `usageToIR`. The prompt and what tools added to it make up the input, and
@@ -144,7 +146,8 @@ fn citation_of(chunk: &Json) -> Option<Citation> {
     if source.is_none() && source_text.is_none() {
         return None;
     }
-    let page = number(retrieved, "pageNumber").filter(|page| *page > 0.0);
+    let page = retrieved.get("pageNumber").and_then(Json::as_safe_integer);
+    let page = page.filter(|page| *page > 0.0);
     Some(Citation {
         kind: CitationKind::Document,
         source,
@@ -378,7 +381,9 @@ impl Choice {
     /// <https://ai.google.dev/api/generate-content#Segment>
     /// <https://github.com/googleapis/python-genai/issues/961#issuecomment-3134170829>
     fn grounded_run(&mut self, ir: &Ir, segment: &Json) -> Result<Option<(usize, f64)>, TranslateError> {
-        let part_index = number(segment, "partIndex").unwrap_or(0.0);
+        let Some(part_index) = position(segment, "partIndex") else {
+            return Ok(None);
+        };
         if part_index != 0.0 {
             let run = self.runs.iter().position(|run| run.logical_index as f64 == part_index);
             return Ok(run.map(|run| (run, 0.0)));
@@ -386,10 +391,11 @@ impl Choice {
         let Some(last) = self.runs.len().checked_sub(1) else {
             return Ok(None);
         };
-        let start = number(segment, "startIndex").unwrap_or(0.0);
-        if last == 0 || number(segment, "endIndex").is_none_or(|end| end <= start) {
+        let end = segment.get("endIndex").and_then(Json::as_safe_integer);
+        let start = position(segment, "startIndex").filter(|start| end.is_some_and(|end| end > *start));
+        let Some(start) = start.filter(|_| last > 0) else {
             return Ok(Some((last, 0.0)));
-        }
+        };
         let mut offset = 0.0;
         for (index, run) in self.runs.iter_mut().enumerate() {
             let length = run.coordinates(ir)?.length() as f64;
@@ -411,8 +417,11 @@ impl Choice {
         base: f64,
         segment: &Json,
     ) -> Result<Option<(usize, usize)>, TranslateError> {
-        let start = number(segment, "startIndex").unwrap_or(0.0);
-        let Some(end) = number(segment, "endIndex").filter(|end| *end > start) else {
+        let end = segment.get("endIndex").and_then(Json::as_safe_integer);
+        let Some((start, end)) = position(segment, "startIndex")
+            .zip(end)
+            .filter(|(start, end)| end > start)
+        else {
             return Ok(None);
         };
         let coordinates = self.runs[run].coordinates(ir)?;

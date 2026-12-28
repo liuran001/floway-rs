@@ -6,7 +6,7 @@
 //! <https://github.com/openai/openai-openapi/blob/a3276900e58b8b2a92e0cb087cd2e6e005f58458/openapi.yaml#L47542-L47673>
 
 use bytes::Bytes;
-use floway_json::{Json, JsonNumber, JsonObject, Text, decode_forgiving_base64, encode_base64, json, json_object};
+use floway_json::{Json, JsonObject, Text, decode_forgiving_base64, encode_base64, json, json_object};
 
 use crate::common::media_type::MediaType;
 use crate::common::{
@@ -85,7 +85,7 @@ fn form_value(value: &Json) -> Option<String> {
     match value {
         Json::Text(_) => value.as_str().map(str::to_owned),
         Json::Bool(value) => Some(value.to_string()),
-        Json::Number(number @ JsonNumber::Float(_)) => Some(number.to_string()),
+        Json::Number(number) => Some(number.to_string()),
         _ => None,
     }
 }
