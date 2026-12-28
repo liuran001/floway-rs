@@ -8,8 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use floway_http::{
-    BoxedIo, DialStage, HttpError, HttpRequest, HttpResponse, RandomSource, TlsOptions, WebSocketConnection,
-    WsUpgradeOptions, connect_tcp, fetch_on_stream, start_tls, ws_connect_on_stream,
+    BoxedIo, DialStage, HttpError, HttpRequest, HttpResponse, RandomSource, StreamHead, TlsOptions,
+    WebSocketConnection, WsUpgradeOptions, connect_tcp, fetch_on_stream_with, is_bun_fetch_target, start_tls,
+    ws_connect_on_stream,
 };
 
 use crate::DEFAULT_DIAL_DEADLINE_MS;
@@ -403,12 +404,14 @@ async fn run_request_on_stream(
     options: &DialOptions,
 ) -> Result<HttpResponse, HttpError> {
     let opened = open_upstream_stream(dialed, target, None, options).await?;
+    let sni = target.sni.as_deref().unwrap_or(&target.host);
+    let bun = is_bun_fetch_target(sni, target.tls);
     let has_host = request
         .headers
         .iter()
         .any(|(name, _)| name.eq_ignore_ascii_case("host"));
     let with_host;
-    let request = if has_host {
+    let request = if bun || has_host {
         request
     } else {
         let mut headers = Vec::with_capacity(request.headers.len() + 1);
@@ -420,5 +423,12 @@ async fn run_request_on_stream(
         };
         &with_host
     };
-    fetch_on_stream(opened.stream, request, opened.prefix).await
+    let head = if bun {
+        StreamHead::BunFetch {
+            authority: default_host_header(target),
+        }
+    } else {
+        StreamHead::FetchOnStream
+    };
+    fetch_on_stream_with(opened.stream, request, opened.prefix, &head).await
 }

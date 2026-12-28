@@ -19,6 +19,10 @@ pub const FAST_MODE_BETA: &str = "fast-mode-2026-02-01";
 pub const THINKING_BINDING_BETA: &str = "thinking-binding-controls-2026-08-01";
 pub const EXTENDED_CACHE_TTL_BETA: &str = "extended-cache-ttl-2025-04-11";
 pub const EFFORT_BETA: &str = "effort-2025-11-24";
+/// Only an API key directly against api.anthropic.com requests this; never a
+/// Claude Code subscription OAuth token, even when the caller names it.
+/// <https://github.com/router-for-me/CLIProxyAPI/pull/9315>
+pub const CYBER_VERIFICATION_BETA: &str = "cyber-verification-status-2026-10-26";
 
 /// Verified from `@anthropic-ai/claude-code-linux-x64@2.1.333`.
 pub const CLAUDE_CLI_VERSION: &str = "2.1.333";
@@ -505,6 +509,29 @@ mod tests {
             "speed": "fast",
             "thinking": json!({ "type": "adaptive" }),
         });
+    fn subscription_oauth_drops_the_api_key_only_cyber_verification_beta() {
+        let payload = json!({ "model": "claude-opus-5-6", "messages": json!([]) });
+        let caller = vec![CYBER_VERIFICATION_BETA.to_owned()];
+        for (first_party_anthropic, expected) in [(true, false), (false, true)] {
+            let headers = build_claude_code_headers_with_options(&ClaudeCodeHeaderOptions {
+                model_id: "claude-opus-5-6",
+                anthropic_beta: &caller,
+                strip_billing_attribution: false,
+                session_id: None,
+                device_profile: None,
+                count_tokens: false,
+                first_party_anthropic,
+                payload: Some(&payload),
+            });
+            assert_eq!(
+                beta_tokens(&headers).contains(&CYBER_VERIFICATION_BETA.to_owned()),
+                expected,
+                "first_party_anthropic={first_party_anthropic}"
+            );
+        }
+    }
+
+    #[test]
         let caller = vec![CONTEXT_1M_BETA.to_owned(), "unknown-third-party-beta-2099".to_owned()];
         let headers = build_claude_code_headers_with_options(&ClaudeCodeHeaderOptions {
             model_id: "claude-opus-4-6",

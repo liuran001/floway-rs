@@ -261,7 +261,7 @@ async fn custom_claude_code_profile_reshapes_non_cc_and_preserves_cc_and_omits_o
         sent[1]
             .headers
             .iter()
-            .any(|(k, v)| k.eq_ignore_ascii_case("user-agent") && v.starts_with("claude-cli/2.1.333"))
+            .any(|(k, v)| k.eq_ignore_ascii_case("user-agent") && v.starts_with("claude-cli/2.1.358"))
     );
     let body1: Value = serde_json::from_str(&sent[1].body).unwrap();
     assert_eq!(body1["system"], Value::String("Keep me intact".into()));

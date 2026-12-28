@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use floway_http::{
     BoxFuture, FetchRequest, Fetcher, HttpError, HttpRequest, HttpResponse, PooledFetcher, WebSocketConnection,
-    WebSocketDialer, normalize_dial_host,
+    WebSocketDialer, is_bun_fetch_target, normalize_dial_host,
 };
 use floway_proxy::{
     DialOptions, ProxyRequestTarget, WebSocketRequest, run_direct_connect_request, run_direct_connect_web_socket,
@@ -121,6 +121,7 @@ fn locate(url: &str) -> Result<(ProxyRequestTarget, String), HttpError> {
 /// `buildPreparedRequest`: where the request goes and what is sent there.
 fn prepare(request: &FetchRequest) -> Result<(ProxyRequestTarget, HttpRequest), HttpError> {
     let (target, path) = locate(&request.url)?;
+    let bun = is_bun_fetch_target(&target.host, target.tls);
     let headers = request.headers.iter();
     let sent = HttpRequest {
         method: request.method.clone(),

@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use floway_http::{BoxedIo, HttpError, HttpRequest, RandomSource, TlsOptions};
+use bytes::Bytes;
+use floway_http::{BoxedIo, HttpError, HttpRequest, RandomSource, RequestBody, TlsOptions};
 use floway_proxy::{
     BoxFuture, DialOptions, Entropy, ProxyConfig, ProxyRequestTarget, SocketDial, run_direct_connect_request,
     run_proxied_request,
@@ -294,4 +295,59 @@ async fn dialers_match_the_recorded_transcripts() {
             assert_eq!(outcome.get(key), case.get(key), "{name}: {key}");
         }
     }
+}
+
+#[tokio::test]
+async fn claude_https_uses_buns_http_head_on_a_direct_connect_stream() {
+    let state = Arc::new(Mutex::new(ServerState {
+        script: VecDeque::from([(0, b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec())]),
+        readable: VecDeque::new(),
+        written: Vec::new(),
+        reader: None,
+    }));
+    let fake = Arc::new(FakeDial {
+        socket: ScriptedSocket(state.clone()),
+        connects: Mutex::default(),
+        tls: Mutex::default(),
+    });
+    let options = DialOptions {
+        socket_dial: fake,
+        entropy: Arc::new(CountingEntropy {
+            counter: AtomicUsize::new(0),
+            now: 0,
+        }),
+        dial_timeout: None,
+    };
+    let target = ProxyRequestTarget {
+        host: "api.anthropic.com".to_owned(),
+        port: 443,
+        tls: true,
+        ..ProxyRequestTarget::default()
+    };
+    let request = HttpRequest {
+        method: "POST".to_owned(),
+        path: "/v1/messages?beta=true".to_owned(),
+        headers: vec![
+            ("Accept".to_owned(), "application/json".to_owned()),
+            ("Authorization".to_owned(), "Bearer token".to_owned()),
+            ("X-Test".to_owned(), "one".to_owned()),
+            ("X-Test".to_owned(), "two".to_owned()),
+        ],
+        body: Some(RequestBody::Bytes(Bytes::from_static(b"abc"))),
+    };
+    run_direct_connect_request(&target, &request, &options).await.unwrap();
+    let written = state.lock().unwrap().written.clone();
+    assert_eq!(
+        String::from_utf8(written).unwrap(),
+        "POST /v1/messages?beta=true HTTP/1.1\r\n\
+         Accept: application/json\r\n\
+         Authorization: Bearer token\r\n\
+         X-Test: one\r\n\
+         X-Test: two\r\n\
+         Connection: keep-alive\r\n\
+         Host: api.anthropic.com\r\n\
+         Accept-Encoding: gzip, deflate, br, zstd\r\n\
+         Content-Length: 3\r\n\r\n\
+         abc"
+    );
 }

@@ -5,9 +5,11 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
-if ! command -v zig >/dev/null; then
+if [ ! -x "$HOME/.local/share/floway-zig/bin/pip" ]; then
   python3 -m venv "$HOME/.local/share/floway-zig"
-  "$HOME/.local/share/floway-zig/bin/pip" install --quiet ziglang
+fi
+"$HOME/.local/share/floway-zig/bin/pip" install --quiet ziglang libclang cmake
+if ! command -v zig >/dev/null; then
   mkdir -p "$HOME/.local/bin"
   zig_bin=$(find "$HOME/.local/share/floway-zig" -path '*ziglang/zig' -type f | head -n1)
   ln -sf "$zig_bin" "$HOME/.local/bin/zig"

@@ -7,7 +7,9 @@
 
 pub const CLAUDE_CODE_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 
-pub const CLAUDE_CODE_AUTHORIZE_URL: &str = "https://claude.ai/oauth/authorize";
+/// Browser authorization endpoint used by sub2api's current main branch.
+/// <https://github.com/Wei-Shaw/sub2api/blob/main/backend/internal/pkg/oauth/oauth.go>
+pub const CLAUDE_CODE_AUTHORIZE_URL: &str = "https://claude.com/cai/oauth/authorize";
 pub const CLAUDE_CODE_OAUTH_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 
 /// Cookie-based automated OAuth organization discovery & authorize endpoints
@@ -23,6 +25,12 @@ pub const CLAUDE_CODE_REDIRECT_URI: &str = "https://platform.claude.com/oauth/co
 /// sub2api).
 pub const CLAUDE_CODE_OAUTH_SCOPE: &str =
     "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload";
+
+/// Scope for the cookie-authenticated internal authorize API. That API rejects
+/// `org:create_api_key`, so unlike the browser flow it must not be requested.
+/// <https://github.com/Wei-Shaw/sub2api/blob/main/backend/internal/pkg/oauth/oauth.go>
+pub const CLAUDE_CODE_OAUTH_COOKIE_SCOPE: &str =
+    "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload";
 
 /// Inference-only scope for setup-token long-lived bearers:
 /// <https://github.com/Wei-Shaw/sub2api/blob/85a3b122545a6c914704f716a612aea00c3d7ecd/backend/internal/pkg/oauth/oauth.go#L31>

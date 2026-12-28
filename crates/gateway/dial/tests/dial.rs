@@ -391,6 +391,32 @@ async fn sends_the_request_as_the_dialers_take_it() {
 }
 
 #[tokio::test]
+async fn claude_https_preserves_caller_header_names_for_direct_and_proxied_dials() {
+    let world = world(None).await;
+    let dial = RequestDial::new(world.environment.clone());
+    let request = FetchRequest {
+        url: "https://api.anthropic.com/v1/messages?beta=true".to_owned(),
+        ..request()
+    };
+    for upstream in [upstream(&[]), upstream(&["a"])] {
+        dial.fetcher(&upstream)
+            .await
+            .unwrap()
+            .fetch(request.clone())
+            .await
+            .unwrap();
+    }
+    let calls = world.script.calls.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[0].starts_with("direct_connect "));
+    assert!(calls[1].starts_with(A));
+    for call in calls.iter() {
+        assert!(call.contains(r#"("X-A", "1"), ("x-a", "2")"#), "{call}");
+        assert!(!call.contains(r#"("x-a", "1")"#), "{call}");
+    }
+}
+
+#[tokio::test]
 async fn web_sockets_take_the_same_ways() {
     let world = world(None).await;
     let connect = async |list: &[&str], url: &str| {

@@ -359,7 +359,7 @@ pub async fn authorize_with_session_key(
 
     let scope = match kind {
         ClaudeCodeOAuthFlowKind::SetupToken => CLAUDE_CODE_OAUTH_SETUP_TOKEN_SCOPE,
-        ClaudeCodeOAuthFlowKind::OAuth => CLAUDE_CODE_OAUTH_SCOPE,
+        ClaudeCodeOAuthFlowKind::OAuth => CLAUDE_CODE_OAUTH_COOKIE_SCOPE,
     };
 
     // 3. Request authorization code via session cookie.

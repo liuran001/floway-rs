@@ -8,6 +8,21 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
+# boring-sys uses CMake and bindgen. The cross setup installs both in the same
+# private Python environment as zig, so a release build needs no system LLVM.
+cross_python="$HOME/.local/share/floway-zig"
+if [ -z "${CMAKE:-}" ] && [ -x "$cross_python/bin/cmake" ]; then
+  export CMAKE="$cross_python/bin/cmake"
+fi
+if [ -z "${LIBCLANG_PATH:-}" ]; then
+  for candidate in "$cross_python"/lib/python*/site-packages/clang/native; do
+    if [ -d "$candidate" ]; then
+      export LIBCLANG_PATH="$candidate"
+      break
+    fi
+  done
+fi
+
 # Panic messages name source files; leave out where this machine keeps them.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src= --remap-path-prefix=$PWD="
 
