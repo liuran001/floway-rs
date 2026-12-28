@@ -111,7 +111,13 @@ fn account_routes() -> Router<ControlPlane> {
         .route("/api/token-usage/overview", get(usage::overview))
         .route("/api/search-usage", get(usage::web_search))
         .route("/api/performance/overview", get(performance::overview))
-        .route("/api/upstreams", get(upstreams::list))
+        .route("/api/upstreams", get(upstreams::list).post(upstreams::create))
+        .route("/api/upstreams/blueprint", get(upstreams::blueprint))
+        .route("/api/upstream-group-options", get(upstream_groups::options))
+        .route(
+            "/api/upstream-group-options/{id}/proxies",
+            get(proxies::options_in_group),
+        )
         .route("/api/upstreams/reorder", post(upstreams::reorder))
         .route("/api/upstreams/{id}", get(upstreams::get).patch(upstreams::update))
         .route("/api/upstreams/{id}/list-models", post(upstreams::list_models))
@@ -192,8 +198,6 @@ fn admin_routes() -> Router<ControlPlane> {
             get(site_settings::get_search_config).put(site_settings::put_search_config),
         )
         .route("/api/search-config/test", post(site_settings::test_search_config))
-        .route("/api/upstreams/blueprint", get(upstreams::blueprint))
-        .route("/api/upstreams", post(upstreams::create))
         .route("/api/upstreams/{id}", delete(upstreams::delete))
         .route(
             "/api/upstream-groups",

@@ -110,6 +110,7 @@ pub fn access_values() -> Schema {
         ("Model.Use", boolean().optional()),
         ("Upstream.View", boolean().optional()),
         ("Upstream.Edit", one_of(&["off", "models", "full"]).optional()),
+        ("Upstream.Create", boolean().optional()),
         ("User.ViewStats", boolean().optional()),
         ("Permission.View", boolean().optional()),
     ])

@@ -338,3 +338,120 @@ async fn a_key_limited_to_a_group_outlives_it() {
     assert_eq!(limit_of_key().await, json!([plain, secret]));
     assert_eq!(reached(&site, raw).await, ["chat", "s/chat"]);
 }
+
+fn new_upstream() -> Value {
+    json!({
+        "kind": "custom",
+        "name": "Mine",
+        "hue": 40,
+        "model_prefix": { "prefix": "m/", "addressable": ["prefixed"], "listed": ["prefixed"] },
+        "config": {
+            "baseUrl": "https://mine.example",
+            "apiKey": "mine",
+            "authStyle": "bearer",
+            "ingressHeadersRules": [],
+            "endpoints": { "openaiChatCompletions": {} },
+            "modelsFetch": { "enabled": false, "authStyle": "bearer" },
+        },
+        "manual_models": [],
+    })
+}
+
+#[tokio::test]
+async fn to_edit_upstreams_is_no_right_to_add_one() {
+    let site = Site::new().await;
+    let id = group(&site, json!([])).await;
+    let scope = json!({ "kind": "upstreamGroup", "upstreamGroupId": id });
+    let everywhere = json!({ "Upstream.View": true, "Upstream.Edit": "full" });
+    site.allow(scope, everywhere).await;
+
+    let into = format!("/api/upstreams?group={id}");
+    for path in ["/api/upstreams", &into] {
+        let (status, _) = site.ask_user("POST", path, new_upstream()).await;
+        assert_eq!(status, 403, "{path}");
+    }
+    let blueprint = "/api/upstreams/blueprint?kind=custom";
+    assert_eq!(site.ask_user("GET", blueprint, Value::Null).await.0, 403);
+    assert_eq!(site.get("/api/upstream-group-options").await, json!([]));
+
+    // Nor to change the group.
+    let path = format!("/api/upstream-groups/{id}");
+    let (status, _) = site.ask_user("PATCH", &path, json!({ "name": "Mine" })).await;
+    assert_eq!(status, 403);
+    let path = format!("{path}/members/{}", site.upstreams[0]);
+    assert_eq!(site.ask_user("PUT", &path, Value::Null).await.0, 403);
+}
+
+#[tokio::test]
+async fn upstreams_are_added_to_the_groups_that_allow_it() {
+    let site = Site::new().await;
+    let id = group(&site, json!(["config", "prefix"])).await;
+    let other = site
+        .admin("POST", "/api/upstream-groups", json!({ "name": "Other", "hue": 1 }))
+        .await["id"]
+        .clone();
+    let other = other.as_str().unwrap();
+    let scope = json!({ "kind": "upstreamGroup", "upstreamGroupId": id });
+    site.allow(scope.clone(), json!({ "Upstream.Create": true })).await;
+
+    let options = site.get("/api/upstream-group-options").await;
+    assert_eq!(options, json!([{ "id": id, "name": "Relays", "hue": 10 }]));
+    assert_eq!(site.get("/auth/me").await["user"]["canViewUpstreams"], true);
+    // The form for it names the proxies, but not where they are.
+    let proxy = json!({ "name": "Exit", "url": "socks5://user:pass@127.0.0.1:1080" });
+    let proxy = site.admin("POST", "/api/proxies", proxy).await;
+    let names = site.get(&format!("/api/upstream-group-options/{id}/proxies")).await;
+    assert_eq!(names, json!([{ "id": proxy["id"], "name": "Exit" }]));
+    let path = format!("/api/upstream-group-options/{other}/proxies");
+    assert_eq!(site.ask_user("GET", &path, Value::Null).await.0, 403);
+    assert_eq!(site.ask_user("GET", "/api/proxies", Value::Null).await.0, 403);
+    let blueprint = site.get("/api/upstreams/blueprint?kind=custom").await;
+    assert_eq!(blueprint["kind"], "custom");
+
+    for path in ["/api/upstreams", &format!("/api/upstreams?group={other}")] {
+        let (status, _) = site.ask_user("POST", path, new_upstream()).await;
+        assert_eq!(status, 403, "{path}");
+    }
+    let path = format!("/api/upstreams?group={id}");
+    let (status, made) = site.ask_user("POST", &path, new_upstream()).await;
+    assert_eq!(status, 201, "{made}");
+    assert_eq!(made["group"]["id"], id);
+    // It has what the group shares, but its own key.
+    assert_eq!(made["config"]["baseUrl"], "https://up.example");
+    assert_eq!(made["model_prefix"], Value::Null);
+    let made = format!("/api/upstreams/{}", made["id"].as_str().unwrap());
+    assert_eq!(site.admin("GET", &made, Value::Null).await["config"]["apiKey"], "mine");
+
+    // To add is not to see or to edit, nor to delete.
+    assert_eq!(site.ask_user("GET", &made, Value::Null).await.0, 404);
+    let name = json!({ "name": "Renamed" });
+    assert_eq!(site.ask_user("PATCH", &made, name.clone()).await.0, 404);
+    site.admin("DELETE", &made, Value::Null).await;
+
+    // A refused upstream is not left outside the group.
+    let count = async || {
+        let upstreams = site.admin("GET", "/api/upstreams", Value::Null).await;
+        upstreams.as_array().unwrap().len()
+    };
+    assert_eq!(count().await, 2);
+    let (status, _) = site
+        .ask_admin("POST", "/api/upstreams?group=ug_none", new_upstream())
+        .await;
+    assert_eq!((status, count().await), (404, 2));
+}
+
+#[tokio::test]
+async fn the_right_to_add_upstreams_is_of_groups_alone() {
+    let site = Site::new().await;
+    let one = json!({ "kind": "upstream", "upstreamId": site.upstreams[0] });
+    for scope in [json!({ "kind": "upstreams" }), one] {
+        let record = json!({
+            "principal": { "kind": "user", "id": 2 },
+            "scope": scope,
+            "sortOrder": 0,
+            "values": { "Upstream.Create": true },
+        });
+        let (status, _) = site.ask_admin("POST", "/api/access-records", record).await;
+        assert_eq!(status, 400);
+    }
+}

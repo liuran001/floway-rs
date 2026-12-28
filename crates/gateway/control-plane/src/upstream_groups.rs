@@ -16,12 +16,13 @@ use floway_gateway_repo::upstream_groups::{
 };
 use floway_gateway_repo::upstreams::StoredUpstreamRecord;
 use floway_gateway_repo::users::User;
+use floway_gateway_runtime::Caller;
 use floway_upstream_shared::model_config::UpstreamModelConfig;
 use floway_upstream_shared::record::UpstreamRecord;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::access_control::resolve_upstream_accesses;
+use crate::access_control::{groups_to_create_in, resolve_upstream_accesses};
 use crate::http::{
     Answer, Body, Fault, Params, Service, atomically, bad_request, checked, created, done, forbidden, not_found, ok,
 };
@@ -258,6 +259,14 @@ pub async fn list(State(control_plane): Service) -> Answer {
     ok(&groups.await?.iter().map(wire).collect::<Vec<_>>())
 }
 
+/// The groups that the caller may add upstreams to.
+pub async fn options(State(control_plane): Service, caller: Caller) -> Answer {
+    let groups = control_plane.call(move |repo| Ok(groups_to_create_in(repo, &caller.user)?));
+    let groups = groups.await?.into_iter();
+    let options = groups.map(|group| json!({ "id": group.id, "name": group.name, "hue": group.hue }));
+    ok(&options.collect::<Vec<_>>())
+}
+
 pub async fn create(State(control_plane): Service, Body(body): Body<CreateGroup>) -> Answer {
     let shared = control_plane.clone();
     let create = move |repo: Ctx<'_>| {
@@ -334,26 +343,26 @@ pub async fn update(
 }
 
 /// Puts one upstream into the group, out of the one it was in.
+pub fn join(repo: Ctx<'_>, vendors: Vendors<'_>, id: &str, upstream_id: String) -> Result<(Vec<Saved>, Value), Fault> {
+    let groups = repo.upstream_groups();
+    let mut group = groups.get(id)?.ok_or_else(|| not_found(NOT_FOUND))?;
+    let mut members = groups.list_members(id)?;
+    if !members.iter().any(|member| member.upstream_id == upstream_id) {
+        members.push(UpstreamGroupMember {
+            upstream_id,
+            own_sections: Vec::new(),
+        });
+        check_members(repo, &members)?;
+        group.updated_at = repo.now_iso();
+    }
+    finish(repo, vendors, group, members)
+}
+
 pub async fn add_member(State(control_plane): Service, params: Params, impact: Impact) -> Answer {
     let id = params.get("id").to_owned();
     let upstream_id = params.get("upstreamId").to_owned();
     let shared = control_plane.clone();
-    let add = move |repo: Ctx<'_>| {
-        impact.watch(repo, || {
-            let groups = repo.upstream_groups();
-            let mut group = groups.get(&id)?.ok_or_else(|| not_found(NOT_FOUND))?;
-            let mut members = groups.list_members(&id)?;
-            if !members.iter().any(|member| member.upstream_id == upstream_id) {
-                members.push(UpstreamGroupMember {
-                    upstream_id,
-                    own_sections: Vec::new(),
-                });
-                check_members(repo, &members)?;
-                group.updated_at = repo.now_iso();
-            }
-            finish(repo, shared.vendors(), group, members)
-        })
-    };
+    let add = move |repo: Ctx<'_>| impact.watch(repo, || join(repo, shared.vendors(), &id, upstream_id));
     let (saved, group) = control_plane.call(add).await?;
     for upstream in saved {
         upstream.refresh_models(&control_plane.models)?;

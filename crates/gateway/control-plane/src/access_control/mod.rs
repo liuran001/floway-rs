@@ -30,8 +30,8 @@ use crate::users::wire::{AdminWire, DirectoryWire};
 pub use check::check_many;
 use permission_view::{PermissionViewContext, can_view_principal, load_permission_view_context, members_by_group};
 pub use upstream_edit::{
-    UpstreamAccess, check_full_upstream_action, resolve_upstream_accesses, resolve_upstream_edit_level,
-    seen_upstream_ids,
+    UpstreamAccess, check_full_upstream_action, groups_to_create_in, may_create_upstreams, resolve_upstream_accesses,
+    resolve_upstream_edit_level, seen_upstream_ids,
 };
 
 /// Whether `subject` may read an upstream or change something of it. There is

@@ -31,6 +31,14 @@ impl Saved {
         }
         Ok(self.record)
     }
+
+    /// This save of an upstream in place of the one before it.
+    pub fn after(self, first: &Self) -> Self {
+        Self {
+            refresh: self.refresh || first.refresh,
+            ..self
+        }
+    }
 }
 
 /// Where a new upstream goes.

@@ -3,6 +3,7 @@
 use axum::http::StatusCode;
 use floway_gateway_access_control::{AccessPermission, AccessRequirement, AccessScope, UpstreamEditLevel};
 use floway_gateway_repo::Ctx;
+use floway_gateway_repo::upstream_groups::UpstreamGroup;
 use floway_gateway_repo::users::User;
 
 use super::check::check_many;
@@ -65,7 +66,28 @@ pub fn can_view_upstreams(repo: Ctx<'_>, subject: &User) -> anyhow::Result<bool>
         return Ok(true);
     }
     let accesses = resolve_upstream_accesses(repo, subject, &repo.upstreams().list_ids()?)?;
-    Ok(accesses.into_iter().any(UpstreamAccess::is_seen))
+    // A group may be empty still.
+    Ok(accesses.into_iter().any(UpstreamAccess::is_seen) || may_create_upstreams(repo, subject)?)
+}
+
+/// The groups that `subject` may add upstreams to. Of this server only.
+pub fn groups_to_create_in(repo: Ctx<'_>, subject: &User) -> anyhow::Result<Vec<UpstreamGroup>> {
+    let mut groups = repo.upstream_groups().list()?;
+    let requirement = AccessRequirement::Flag(AccessPermission::UpstreamCreate);
+    let check = |group: &UpstreamGroup| {
+        let upstream_group_id = group.id.clone();
+        (AccessScope::UpstreamGroup { upstream_group_id }, requirement)
+    };
+    let checks: Vec<_> = groups.iter().map(check).collect();
+    let mut allowed = check_many(repo, subject, &checks)?.into_iter();
+    groups.retain(|_| allowed.next().unwrap_or(false));
+    Ok(groups)
+}
+
+/// Whether `subject` may create upstreams at all: an administrator anywhere,
+/// others only in groups.
+pub fn may_create_upstreams(repo: Ctx<'_>, subject: &User) -> anyhow::Result<bool> {
+    Ok(subject.is_admin || !groups_to_create_in(repo, subject)?.is_empty())
 }
 
 /// The upstreams `subject` may know of. `None` for an administrator, who may
@@ -93,7 +115,7 @@ pub fn resolve_upstream_edit_level(
 /// An empty id stands for an upstream that is yet to be created.
 pub fn check_full_upstream_action(repo: Ctx<'_>, subject: &User, upstream_id: &str) -> Result<(), Fault> {
     if upstream_id.is_empty() {
-        return if subject.is_admin {
+        return if may_create_upstreams(repo, subject)? {
             Ok(())
         } else {
             Err(refused(

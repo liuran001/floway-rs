@@ -652,6 +652,10 @@ pub fn upstream_options_query() -> Schema {
     object(vec![("view", one_of(&["key", "view", "all"]).optional())])
 }
 
+pub fn create_upstream_query() -> Schema {
+    object(vec![("group", string().min_length(1).optional())])
+}
+
 // --- search config ---
 
 pub fn web_search_config() -> Schema {

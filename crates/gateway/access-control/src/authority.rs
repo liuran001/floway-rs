@@ -80,7 +80,10 @@ pub struct Authority(pub Vec<AuthorityLevel>);
 const fn is_capped(permission: AccessPermission) -> bool {
     matches!(
         permission,
-        AccessPermission::ModelUse | AccessPermission::UpstreamView | AccessPermission::UpstreamEdit
+        AccessPermission::ModelUse
+            | AccessPermission::UpstreamView
+            | AccessPermission::UpstreamEdit
+            | AccessPermission::UpstreamCreate
     )
 }
 

@@ -136,7 +136,7 @@ index fb08c41..85cb328 100644
    if (!isSelfUserScope(scope, subjectUserId)) return resolution;
    return {
 diff --git a/gateway/access-control/src/schemas.ts b/gateway/access-control/src/schemas.ts
-index 6f66a1a..84fbe95 100644
+index 6f66a1a..6ad88e3 100644
 --- a/gateway/access-control/src/schemas.ts
 +++ b/gateway/access-control/src/schemas.ts
 @@ -21,6 +21,8 @@ export const accessScopeSchema = z.discriminatedUnion('kind', [
@@ -157,8 +157,16 @@ index 6f66a1a..84fbe95 100644
    z.object({ kind: z.literal('users') }),
    z.object({ kind: z.literal('user'), userId: positiveInteger }),
    z.object({ kind: z.literal('groups') }),
+@@ -41,6 +45,7 @@ export const accessValuesSchema = z.object({
+   'Model.Use': z.boolean().exactOptional(),
+   'Upstream.View': z.boolean().exactOptional(),
+   'Upstream.Edit': z.enum(['off', 'models', 'full']).exactOptional(),
++  'Upstream.Create': z.boolean().exactOptional(),
+   'User.ViewStats': z.boolean().exactOptional(),
+   'Permission.View': z.boolean().exactOptional(),
+ }).strict();
 diff --git a/gateway/access-control/src/types.ts b/gateway/access-control/src/types.ts
-index d3b2666..105ea70 100644
+index d3b2666..89656f4 100644
 --- a/gateway/access-control/src/types.ts
 +++ b/gateway/access-control/src/types.ts
 @@ -11,6 +11,8 @@ export type AccessScope =
@@ -170,7 +178,32 @@ index d3b2666..105ea70 100644
    | { kind: 'users' }
    | { kind: 'user'; userId: number }
    | { kind: 'groups' }
-@@ -86,8 +88,8 @@ export class AccessRecordConflictError extends Error {
+@@ -29,6 +31,8 @@ export const ACCESS_PERMISSIONS = [
+   'Model.Use',
+   'Upstream.View',
+   'Upstream.Edit',
++  // Neither comes with the other: who may edit upstreams may not add one.
++  'Upstream.Create',
+   'User.ViewStats',
+   'Permission.View',
+ ] as const;
+@@ -43,6 +47,7 @@ export const groupRuleAppliesToMembers: Record<AccessPermission, boolean> = {
+   'Model.Use': false,
+   'Upstream.View': false,
+   'Upstream.Edit': false,
++  'Upstream.Create': false,
+   'User.ViewStats': true,
+   'Permission.View': false,
+ };
+@@ -51,6 +56,7 @@ export interface AccessValues {
+   'Model.Use'?: boolean;
+   'Upstream.View'?: boolean;
+   'Upstream.Edit'?: UpstreamEditLevel;
++  'Upstream.Create'?: boolean;
+   'User.ViewStats'?: boolean;
+   'Permission.View'?: boolean;
+ }
+@@ -86,8 +92,8 @@ export class AccessRecordConflictError extends Error {
  }
  
  export const sameModelOrderBoundary = (left: AccessRecordInput, right: AccessRecordInput): boolean =>
@@ -181,7 +214,7 @@ index d3b2666..105ea70 100644
    && left.principal.kind === right.principal.kind && left.principal.id === right.principal.id;
  
  export type AccessRequirement =
-@@ -103,6 +105,8 @@ export const accessScopeKey = (scope: AccessScope): string => {
+@@ -103,6 +109,8 @@ export const accessScopeKey = (scope: AccessScope): string => {
    switch (scope.kind) {
    case 'upstream': return JSON.stringify([scope.kind, scope.upstreamId]);
    case 'upstreamModel': return JSON.stringify([scope.kind, scope.upstreamId, scope.model.kind, scope.model.value]);
@@ -190,7 +223,7 @@ index d3b2666..105ea70 100644
    case 'user': return JSON.stringify([scope.kind, scope.userId]);
    case 'group': return JSON.stringify([scope.kind, scope.groupId]);
    case 'self':
-@@ -116,6 +120,8 @@ export const canonicalAccessScope = (scope: AccessScope): AccessScope => {
+@@ -116,6 +124,8 @@ export const canonicalAccessScope = (scope: AccessScope): AccessScope => {
    switch (scope.kind) {
    case 'upstream': return { kind: scope.kind, upstreamId: scope.upstreamId };
    case 'upstreamModel': return { kind: scope.kind, upstreamId: scope.upstreamId, model: { kind: scope.model.kind, value: scope.model.value } };
@@ -199,7 +232,7 @@ index d3b2666..105ea70 100644
    case 'user': return { kind: scope.kind, userId: scope.userId };
    case 'group': return { kind: scope.kind, groupId: scope.groupId };
    case 'self':
-@@ -132,9 +138,11 @@ export const accessScopeDepth = (scope: AccessScope): number => {
+@@ -132,9 +142,11 @@ export const accessScopeDepth = (scope: AccessScope): number => {
    case 'users':
    case 'groups': return 1;
    case 'upstream':
@@ -212,7 +245,7 @@ index d3b2666..105ea70 100644
    }
  };
  
-@@ -142,8 +150,10 @@ export const accessScopeOrderGroup = (scope: AccessScope): string => {
+@@ -142,8 +154,10 @@ export const accessScopeOrderGroup = (scope: AccessScope): string => {
    switch (scope.kind) {
    case 'self': return 'self';
    case 'upstreams':
@@ -224,20 +257,18 @@ index d3b2666..105ea70 100644
    case 'users':
    case 'user': return 'user';
    case 'groups':
-@@ -155,8 +165,10 @@ export const permissionsForScope = (scope: AccessScope): readonly AccessPermissi
-   switch (scope.kind) {
+@@ -156,7 +170,9 @@ export const permissionsForScope = (scope: AccessScope): readonly AccessPermissi
    case 'self': return ['Permission.View'];
    case 'upstreams':
--  case 'upstream': return ['Model.Use', 'Upstream.View', 'Upstream.Edit'];
+   case 'upstream': return ['Model.Use', 'Upstream.View', 'Upstream.Edit'];
 -  case 'upstreamModel': return ['Model.Use'];
-+  case 'upstream':
-+  case 'upstreamGroup': return ['Model.Use', 'Upstream.View', 'Upstream.Edit'];
++  case 'upstreamGroup': return ['Model.Use', 'Upstream.View', 'Upstream.Edit', 'Upstream.Create'];
 +  case 'upstreamModel':
 +  case 'upstreamGroupModel': return ['Model.Use'];
    case 'users':
    case 'user':
    case 'group': return ['User.ViewStats', 'Permission.View'];
-@@ -194,7 +206,7 @@ export const validateAccessRecordInput = (input: AccessRecordInput): void => {
+@@ -194,7 +210,7 @@ export const validateAccessRecordInput = (input: AccessRecordInput): void => {
        throw new Error(`${permission} must be a boolean`);
      }
    }
@@ -627,43 +658,113 @@ index 27b3dfd..b41b579 100644
  };
  
  beforeEach(() => {
+diff --git a/web/app/__tests__/routes/dashboard-providers-upstreams-new_test.ts b/web/app/__tests__/routes/dashboard-providers-upstreams-new_test.ts
+new file mode 100644
+index 0000000..596ec70
+--- /dev/null
++++ b/web/app/__tests__/routes/dashboard-providers-upstreams-new_test.ts
+@@ -0,0 +1,47 @@
++import { afterEach, expect, test, vi } from 'vitest';
++
++import { clientLoader } from '../../src/routes/dashboard-providers-upstreams-new';
++import { upstreamRecord } from '../api/upstream-fixture';
++
++const mocks = vi.hoisted(() => ({ blueprint: vi.fn(), list: vi.fn(), groups: vi.fn(), user: vi.fn(), loadAux: vi.fn() }));
++vi.mock('../../src/routes/guards', () => ({ requireDashboardUser: mocks.user }));
++vi.mock('../../src/api/client', () => ({
++  api: { api: { upstreams: { blueprint: { $get: mocks.blueprint }, $get: mocks.list } } },
++  callApi: (operation: () => unknown) => operation(),
++}));
++vi.mock('../../src/api/upstream-groups', () => ({ listGroupsToCreateIn: mocks.groups }));
++vi.mock('../../src/upstreams', async importOriginal => ({
++  ...await importOriginal<typeof import('../../src/upstreams')>(),
++  ensureUpstreamKindCreatable: async () => true,
++  preloadUpstreamKindEditor: async () => undefined,
++}));
++vi.mock('../../src/components/upstream-editor/data', async importOriginal => ({
++  ...await importOriginal<typeof import('../../src/components/upstream-editor/data')>(),
++  loadEditorAux: mocks.loadAux,
++}));
++
++afterEach(() => { vi.clearAllMocks(); });
++
++const load = async (search = '') => {
++  mocks.blueprint.mockResolvedValue({ data: { ...upstreamRecord('', { kind: 'copilot', config: { githubHost: 'github.com', githubTokenSet: false, user: null }, state: null } as never), kind: 'custom' }, error: null });
++  mocks.list.mockResolvedValue({ data: [], error: null });
++  mocks.loadAux.mockResolvedValue({ proxies: [], runtime: { kind: 'node', runtimeLocation: 'TEST' } });
++  return await clientLoader({ params: { kind: 'custom' }, request: new Request(`http://localhost/dashboard/providers/upstreams/new/custom${search}`) });
++};
++
++test('an administrator makes an upstream outside of any group', async () => {
++  mocks.user.mockResolvedValue({ isAdmin: true });
++  expect((await load('?admin')).joins).toBeUndefined();
++  expect(mocks.groups).not.toHaveBeenCalled();
++});
++
++test('others make one in a group that they may add to', async () => {
++  mocks.user.mockResolvedValue({ isAdmin: false });
++  const groups = [{ id: 'ug_1', name: 'One', hue: 1 }, { id: 'ug_2', name: 'Two', hue: 2 }];
++  mocks.groups.mockResolvedValue({ data: groups, error: null });
++  expect(await load('?first')).toMatchObject({ joins: groups[0], joinChoices: groups });
++  expect((await load('?group=ug_2')).joins).toEqual(groups[1]);
++  expect(mocks.loadAux).toHaveBeenLastCalledWith(undefined, 'ug_2');
++  mocks.groups.mockResolvedValue({ data: [], error: null });
++  await expect(load('?none')).rejects.toMatchObject({ status: 302 });
++});
 diff --git a/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx b/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
-index 00ea4e5..22938ce 100644
+index 00ea4e5..224286c 100644
 --- a/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
 +++ b/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
-@@ -50,6 +50,7 @@ const toListed = (
+@@ -50,6 +50,8 @@ const toListed = (
  const listedRecords = (source: readonly UpstreamRecord[]): ListedUpstreamRecord[] => source.map(record => toListed(record));
  const loaderData = {
    upstreams: listedRecords(records),
 +  groups: [],
++  canCreate: true,
    loadError: null,
  };
  const withAccess = (view: boolean, edit: 'off' | 'models' | 'full'): typeof loaderData => ({
-@@ -95,6 +96,7 @@ const stubGateway = (
+@@ -95,6 +97,8 @@ const stubGateway = (
  ) => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
    if (url.pathname === '/api/upstreams') return Response.json(pageData.upstreams);
 +  if (url.pathname === '/api/upstream-groups') return Response.json(pageData.groups);
++  if (url.pathname === '/api/upstream-group-options') return Response.json(pageData.canCreate ? [{ id: 'ug_1', name: 'One', hue: 1 }] : []);
    return await handler(url, init?.signal as AbortSignal | undefined);
  }));
  
-@@ -203,6 +205,7 @@ it('formats Vertex and ChatGPT summaries cleanly and labels zero-model fetched u
+@@ -203,6 +207,8 @@ it('formats Vertex and ChatGPT summaries cleanly and labels zero-model fetched u
    }));
    const pageData = {
      upstreams: [vertex, chatgpt],
 +    groups: [],
++    canCreate: true,
      loadError: null,
    };
    renderPage(user, pageData);
-@@ -281,7 +284,7 @@ it('disables Copy for non-creatable plugin kinds and pluginUnavailable rows whil
+@@ -281,7 +287,7 @@ it('disables Copy for non-creatable plugin kinds and pluginUnavailable rows whil
      pluginUnavailable: true,
    } as unknown as UpstreamRecord);
  
 -  renderPage(user, { upstreams: [healthyRow, failedServerRow, unavailableRow], loadError: null });
-+  renderPage(user, { upstreams: [healthyRow, failedServerRow, unavailableRow], groups: [], loadError: null });
++  renderPage(user, { upstreams: [healthyRow, failedServerRow, unavailableRow], groups: [], canCreate: true, loadError: null });
  
    const healthyCopy = await screen.findByRole('link', { name: 'Copy upstream Healthy Plugin' });
    expect(healthyCopy.getAttribute('aria-disabled')).toBeNull();
+@@ -292,3 +298,13 @@ it('disables Copy for non-creatable plugin kinds and pluginUnavailable rows whil
+   const unavailableCopy = screen.getByRole('link', { name: 'Copy upstream Unavailable Plugin' });
+   expect(unavailableCopy.getAttribute('aria-disabled')).toBe('true');
+ });
++
++it('offers a new upstream to who may add one to a group, not to who may only edit', async () => {
++  const member = { ...user, id: 2, username: 'member', isAdmin: false };
++  const { unmount } = renderPage(member, { ...withAccess(true, 'full'), canCreate: false });
++  await screen.findAllByText('First');
++  expect(screen.queryByRole('button', { name: i18n.t('upstreams.actions.create') })).toBeNull();
++  unmount();
++  renderPage(member, { ...loaderData, upstreams: [] });
++  expect(await screen.findByRole('button', { name: i18n.t('upstreams.actions.create') })).toBeTruthy();
++});
 diff --git a/web/app/__tests__/routes/dashboard-services-team_test.tsx b/web/app/__tests__/routes/dashboard-services-team_test.tsx
 new file mode 100644
 index 0000000..d20c6d2
@@ -1351,12 +1452,13 @@ index 1e59c40..2fa5d30 100644
  export type BackupImportCounts = InferResponseType<typeof api.api.import.$post, 200>['imported'];
 diff --git a/web/app/src/api/upstream-groups.ts b/web/app/src/api/upstream-groups.ts
 new file mode 100644
-index 0000000..175d1a3
+index 0000000..e58da81
 --- /dev/null
 +++ b/web/app/src/api/upstream-groups.ts
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,86 @@
 +import type { ApiResult } from './client';
 +import { request, type RequestExtras } from './own-routes';
++import type { ListedUpstreamRecord, UpstreamRecord } from './types';
 +
 +/** What the upstreams of a group may have in common. */
 +export const SHARED_SECTIONS = ['config', 'models', 'prefix', 'options', 'proxies'] as const;
@@ -1427,8 +1529,19 @@ index 0000000..175d1a3
 +export const deleteUpstreamGroup = (id: string, extras?: RequestExtras): Promise<ApiResult<{ ok: true }>> =>
 +  request(pathOf(id), 'DELETE', undefined, undefined, extras);
 +
-+export const joinUpstreamGroup = (id: string, upstreamId: string): Promise<ApiResult<UpstreamGroup>> =>
-+  request(`${pathOf(id)}/members/${encodeURIComponent(upstreamId)}`, 'PUT');
++/** A group that the account may add upstreams to. */
++export type GroupToCreateIn = Pick<UpstreamGroup, 'id' | 'name' | 'hue'>;
++
++export const listGroupsToCreateIn = (signal?: AbortSignal): Promise<ApiResult<GroupToCreateIn[]>> =>
++  request('/api/upstream-group-options', 'GET', undefined, signal);
++
++/** The proxies to pick from for a new upstream of the group. */
++export const listProxiesForGroup = (id: string): Promise<ApiResult<{ id: string; name: string }[]>> =>
++  request(`/api/upstream-group-options/${encodeURIComponent(id)}/proxies`, 'GET');
++
++/** Makes an upstream in the group. Tells what the account may do with it, which can be nothing. */
++export const createUpstreamInGroup = (id: string, body: unknown): Promise<ApiResult<UpstreamRecord & Pick<ListedUpstreamRecord, 'editLevel' | 'view'>>> =>
++  request(`/api/upstreams?group=${encodeURIComponent(id)}`, 'POST', body);
 diff --git a/web/app/src/components/access-control/caps.tsx b/web/app/src/components/access-control/caps.tsx
 new file mode 100644
 index 0000000..4e9d21f
@@ -5366,23 +5479,26 @@ index 0000000..442520e
 +  </ScrollArea>;
 +}
 diff --git a/web/app/src/components/upstream-editor/data.ts b/web/app/src/components/upstream-editor/data.ts
-index cc81b76..8b90b88 100644
+index cc81b76..e580359 100644
 --- a/web/app/src/components/upstream-editor/data.ts
 +++ b/web/app/src/components/upstream-editor/data.ts
 @@ -5,6 +5,7 @@ import type {
    UpstreamModelsFailureResponse,
    UpstreamRecord,
  } from '../../api/types';
-+import type { UpstreamGroupOfUpstream } from '../../api/upstream-groups';
++import { listProxiesForGroup, type UpstreamGroupOfUpstream } from '../../api/upstream-groups';
  import { i18n } from '../../i18n';
  import { upstreamWebRegistry } from '../../upstreams';
  import type { UpstreamEditLevel } from '@floway-dev/gateway-access-control';
-@@ -39,10 +40,13 @@ interface UpstreamEditorLoaderDataBase extends EditorAuxData {
+@@ -38,11 +39,16 @@ interface UpstreamEditorLoaderDataBase extends EditorAuxData {
+   discovered: UpstreamModelConfig[] | null;
  }
  
++type GroupToJoin = Pick<UpstreamGroupOfUpstream, 'id' | 'name'>;
++
  export type UpstreamEditorLoaderData = UpstreamEditorLoaderDataBase & (
 -  | { mode: 'create'; origin: 'new' | 'copy' }
-+  | { mode: 'create'; origin: 'new' | 'copy'; joins?: Pick<UpstreamGroupOfUpstream, 'id' | 'name'> | undefined }
++  | { mode: 'create'; origin: 'new' | 'copy'; joins?: GroupToJoin | undefined; joinChoices?: readonly GroupToJoin[] }
    | { mode: 'edit' }
  );
  
@@ -5392,15 +5508,30 @@ index cc81b76..8b90b88 100644
  // The create form opens on a blueprint the gateway hands out with an empty id,
  // which the first save replaces with the stored record. So this asks whether
  // the record has a row, not whether the page is the create page: after a
+@@ -79,10 +85,12 @@ export const upstreamDefaultNameFor = (kind: UpstreamKind): string => {
+ 
+ // Proxy names are part of an upstream's readable configuration, so every
+ // editor loads them; only changing the fallback list needs Full.
+-export const loadEditorAux = async (upstreamId?: string): Promise<EditorAuxData> => {
++// Only an administrator may list the proxies as such. Others are told their
++// names for an upstream that they see, or for a new one of the group `joins`.
++export const loadEditorAux = async (upstreamId?: string, joins?: string): Promise<EditorAuxData> => {
+   const runtimePromise = callApi(() => api.api['runtime-info'].$get());
+   const result = upstreamId === undefined
+-    ? await callApi(() => api.api.proxies.$get())
++    ? joins === undefined ? await callApi(() => api.api.proxies.$get()) : await listProxiesForGroup(joins)
+     : await callApi(() => api.api['proxy-options'].$get({ query: { upstream_id: upstreamId } }));
+   if (result.error) throw new Error(result.error.message);
+   const proxies = result.data.map(proxy => ({ id: proxy.id, name: proxy.name }));
 diff --git a/web/app/src/components/upstream-editor/page.tsx b/web/app/src/components/upstream-editor/page.tsx
-index ff085b1..3fa7ff7 100644
+index ff085b1..611fda6 100644
 --- a/web/app/src/components/upstream-editor/page.tsx
 +++ b/web/app/src/components/upstream-editor/page.tsx
 @@ -7,6 +7,7 @@ import { z } from 'zod';
  
  import { api, callApi } from '../../api/client';
  import type { UpstreamRecord } from '../../api/types';
-+import { joinUpstreamGroup } from '../../api/upstream-groups';
++import { createUpstreamInGroup } from '../../api/upstream-groups';
  import { useTranslation } from '../../i18n/translation';
  import { useRequiredUpstreamWebRegistration } from '../../upstreams';
  import { UpstreamConfigSidebar } from './config-sidebar';
@@ -5417,26 +5548,65 @@ index ff085b1..3fa7ff7 100644
  import { canonicalJson, useEntryRewrite, useMediaQuery } from '@floway-dev/web-lib';
  import { ConfirmDialog, PANE_GAP_CLASS, PINNED_CARD_FILL_CLASS, OutcomeMessageBar, PageHeader, useOutcomeToasts, Panel, useDialogInvocation, useRefresh } from '@floway-dev/web-ui';
 -import { Button, Spinner, Text } from '@floway-dev/web-winui';
-+import { Button, MessageBar, MessageBarBody, Spinner, Text } from '@floway-dev/web-winui';
++import { Button, Dropdown, Field, MessageBar, MessageBarBody, Option, Spinner, Text } from '@floway-dev/web-winui';
  
  // Where the editor's two panes stop sitting side by side, which every
  // max-[1050px] class below restates: UnoCSS reads class names from the source
-@@ -244,6 +246,10 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+@@ -70,9 +72,11 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+   const [modelsYamlDraft, setModelsYamlDraft] = useState<ModelsYamlDraft | null>(null);
+   // A create hands off to the created record's own route. The blocker reads the
+   // form's saved state, so the hand-off is state rather than a call: naming the
+-  // id lets the navigation wait for the render that the save made clean instead
++  // path lets the navigation wait for the render that the save made clean instead
+   // of racing it and having to be excused from the prompt.
+-  const [createdUpstreamId, setCreatedUpstreamId] = useState<string | null>(null);
++  const [createdPath, setCreatedPath] = useState<string | null>(null);
++  const [joins, setJoins] = useState(data.mode === 'create' ? data.joins : undefined);
++  const joinChoices = data.mode === 'create' ? data.joinChoices ?? [] : [];
+   const [initialValues] = useState(() => valuesFromRecord(data.record));
+   const schema = useMemo(() => z.object({
+     name: z.string().trim().min(1, 'upstreams.editor.validation.name'),
+@@ -113,9 +117,9 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+   // Declared after the blocker so that within the commit the save produces, the
+   // blocker is re-registered against the now-clean form before this runs.
+   useEffect(() => {
+-    if (createdUpstreamId === null) return;
+-    void navigate(`/dashboard/providers/upstreams/${encodeURIComponent(createdUpstreamId)}`, rewrite);
+-  }, [createdUpstreamId, navigate, rewrite]);
++    if (createdPath === null) return;
++    void navigate(createdPath, rewrite);
++  }, [createdPath, navigate, rewrite]);
+ 
+   // Releasing the blocker commits the route change, which would unmount this
+   // body-portaled dialog mid-exit. So confirm only closes it and the blocker is
+@@ -231,9 +235,10 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+       // The dashboard's toaster sits above the outlet, so
+       // the create branch's toast outlives the navigation that follows it.
+       const handle = toasts.start(t('upstreams.editor.toast.saving', { name: values.name }));
+-      const result = data.mode === 'create'
++      const inGroup = joins === undefined ? null : await createUpstreamInGroup(joins.id, createBody(record, values));
++      const result = inGroup ?? (data.mode === 'create'
+         ? await callApi(() => api.api.upstreams.$post({ json: createBody(record, values) }))
+-        : await callApi(() => api.api.upstreams[':id'].$patch({ param: { id: record.id }, json: updateBody(record, values, editLevel === 'full' ? 'full' : 'models') }));
++        : await callApi(() => api.api.upstreams[':id'].$patch({ param: { id: record.id }, json: updateBody(record, values, editLevel === 'full' ? 'full' : 'models') })));
+       if (result.error) { handle.settle(); setSaving(false); setSaveError(result.error.message); return; }
+       const saved: UpstreamRecord = result.data;
+       if (invalidatesPendingFetch) cancelModelsRefresh();
+@@ -244,7 +249,9 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
        // `saving` stays set during the route handoff; the old form is still
        // mounted until navigation commits, and another Save would create twice.
        if (data.mode === 'create') {
-+        if (data.joins) {
-+          const joined = await joinUpstreamGroup(data.joins.id, saved.id);
-+          if (joined.error) toasts.fail(t('upstreams.groups.joinFailed', { name: data.joins.name, message: joined.error.message }));
-+        }
-         setCreatedUpstreamId(saved.id);
+-        setCreatedUpstreamId(saved.id);
++        // To add an upstream to a group is not to see it there.
++        const hidden = inGroup?.data != null && !inGroup.data.view && inGroup.data.editLevel === 'off';
++        setCreatedPath(hidden ? '/dashboard/providers/upstreams' : `/dashboard/providers/upstreams/${encodeURIComponent(saved.id)}`);
        } else {
          setSaving(false);
-@@ -278,6 +284,16 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+         if ((invalidatesDiscovered || options?.fetchAfterSave) && canFetchModelCatalog(saved, saved.config)) {
+@@ -278,6 +285,15 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
          {saveButton}
        </>
      : undefined;
-+  const joins = data.mode === 'create' ? data.joins : undefined;
 +  const group = groupOfUpstream(record);
 +  const groupNote = joins !== undefined
 +    ? t('upstreams.groups.editor.joins', { name: joins.name })
@@ -5449,10 +5619,20 @@ index ff085b1..3fa7ff7 100644
    const configSidebar = <UpstreamConfigSidebar
      catalogAvailable={catalogAvailable}
      discovered={discovered ?? []}
-@@ -305,6 +321,7 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+@@ -305,6 +321,17 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
          ]}
        />
        {saveError && <OutcomeMessageBar onDismiss={() => setSaveError(null)}>{saveError}</OutcomeMessageBar>}
++      {joins !== undefined && joinChoices.length > 1 && <Field className="flex-none max-w-[380px]" label={t('upstreams.groups.editor.group')}>
++        <Dropdown
++          disabled={saving}
++          onOptionSelect={(_, option) => setJoins(joinChoices.find(group => group.id === option.optionValue) ?? joins)}
++          selectedOptions={[joins.id]}
++          value={joins.name}
++        >
++          {joinChoices.map(group => <Option key={group.id} value={group.id}>{group.name}</Option>)}
++        </Dropdown>
++      </Field>}
 +      {groupNote !== null && <MessageBar className="flex-none" intent="info" layout="multiline"><MessageBarBody>{groupNote}</MessageBarBody></MessageBar>}
        {singleColumn
          ? workspace
@@ -6351,7 +6531,7 @@ index 349e062..5556d4c 100644
                        disabled={disabled}
                        icon={<KeyRegular />}
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index a0cb52c..75100b4 100644
+index a0cb52c..a72aade 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,39 @@ const en = {
@@ -6404,7 +6584,6 @@ index a0cb52c..75100b4 100644
 +        memberOf: 'In upstream group {{name}}',
 +        empty: 'No upstream groups. Group upstreams to grant access to all of them at once and, if you like, to share their configuration.',
 +        invalidName: 'Enter a name of 1 to 64 characters.',
-+        joinFailed: 'The upstream was created but could not join {{name}}: {{message}}',
 +        table: {
 +          group: 'Group',
 +        },
@@ -6479,6 +6658,7 @@ index a0cb52c..75100b4 100644
 +          apart: 'Of another kind, so only permissions are shared: {{names}}',
 +        },
 +        editor: {
++          group: 'Upstream group',
 +          shared: 'This upstream is in {{name}}. Changes to these parts apply to the other upstreams of the group as well: {{sections}}.',
 +          joins: 'This new upstream will join {{name}} with the configuration of the group. Enter the key or account details of the new account.',
 +        },
@@ -6852,7 +7032,15 @@ index a0cb52c..75100b4 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -1948,12 +2411,14 @@ const en = {
+@@ -1901,6 +2364,7 @@ const en = {
+         'Model.Use': 'Use models',
+         'Upstream.View': 'View upstream',
+         'Upstream.Edit': 'Edit upstream',
++        'Upstream.Create': 'Add upstreams',
+         'User.ViewStats': 'View user stats',
+         'Permission.View': 'View permissions',
+       },
+@@ -1948,12 +2412,14 @@ const en = {
          unknown: 'Unknown {{id}}',
          unknownLabel: 'Unknown',
          unknownUpstreamId: 'Unknown upstream ID “{{id}}”',
@@ -6867,7 +7055,15 @@ index a0cb52c..75100b4 100644
            user: 'User',
            group: 'Group',
          },
-@@ -2005,6 +2470,7 @@ const en = {
+@@ -1966,6 +2432,7 @@ const en = {
+         'Model.Use': 'Use models',
+         'Upstream.View': 'View upstream and stats',
+         'Upstream.Edit': 'Edit upstream',
++        'Upstream.Create': 'Add upstreams to the group',
+         'User.ViewStats': 'View user usage and performance',
+         'Permission.View': 'View permissions',
+       },
+@@ -2005,6 +2472,7 @@ const en = {
          emptyRecord: 'Set at least one permission explicitly (including Off).',
          invalidJson: 'Enter valid JSON for the scope.',
          invalidScope: 'Enter a valid scope object.',
@@ -6875,7 +7071,7 @@ index a0cb52c..75100b4 100644
          invalidModelRegex: 'Invalid model regular expression: {{error}}',
        },
        delete: {
-@@ -2014,6 +2480,40 @@ const en = {
+@@ -2014,6 +2482,40 @@ const en = {
          groupMessage: 'Delete this rule for {{name}}? It applies to the whole group.',
        },
        empty: 'No rules',
@@ -6916,7 +7112,7 @@ index a0cb52c..75100b4 100644
        administratorBypass: 'Administrators have full access and are not limited by access rules.',
      },
      backupRestore: {
-@@ -2193,12 +2693,12 @@ const en = {
+@@ -2193,12 +2695,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -6934,7 +7130,7 @@ index a0cb52c..75100b4 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index b93060e..b6d46fd 100644
+index b93060e..87cadc8 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,39 @@ const zhHansCN = {
@@ -6987,7 +7183,6 @@ index b93060e..b6d46fd 100644
 +        memberOf: '属于上游组 {{name}}',
 +        empty: '没有上游组。把上游编成一组，就能统一授权，还可以共用配置。',
 +        invalidName: '请输入 1 至 64 个字符的名称。',
-+        joinFailed: '上游已创建，但未能加入 {{name}}：{{message}}',
 +        table: {
 +          group: '组',
 +        },
@@ -7062,6 +7257,7 @@ index b93060e..b6d46fd 100644
 +          apart: '以下上游类型不同，只共用权限：{{names}}',
 +        },
 +        editor: {
++          group: '所属上游组',
 +          shared: '此上游属于 {{name}}。修改以下部分会同时更新组内其他上游：{{sections}}。',
 +          joins: '新上游会加入 {{name}} 并使用该组的配置，请填入新账户的密钥或账户信息。',
 +        },
@@ -7421,7 +7617,15 @@ index b93060e..b6d46fd 100644
      },
      permissions: {
        title: '权限',
-@@ -1935,12 +2384,14 @@ const zhHansCN = {
+@@ -1888,6 +2337,7 @@ const zhHansCN = {
+         'Model.Use': '使用模型',
+         'Upstream.View': '查看上游',
+         'Upstream.Edit': '编辑上游',
++        'Upstream.Create': '新增上游',
+         'User.ViewStats': '查看用户统计',
+         'Permission.View': '查看权限',
+       },
+@@ -1935,12 +2385,14 @@ const zhHansCN = {
          unknown: '未知 {{id}}',
          unknownLabel: '未知',
          unknownUpstreamId: '未知上游 ID “{{id}}”',
@@ -7436,7 +7640,15 @@ index b93060e..b6d46fd 100644
            user: '用户',
            group: '用户组',
          },
-@@ -1992,6 +2443,7 @@ const zhHansCN = {
+@@ -1953,6 +2405,7 @@ const zhHansCN = {
+         'Model.Use': '使用模型',
+         'Upstream.View': '查看上游与统计',
+         'Upstream.Edit': '编辑上游',
++        'Upstream.Create': '在组内新增上游',
+         'User.ViewStats': '查看用户用量与性能',
+         'Permission.View': '查看权限',
+       },
+@@ -1992,6 +2445,7 @@ const zhHansCN = {
          emptyRecord: '至少显式设置一项权限（包括“关”）。',
          invalidJson: '请输入有效的范围 JSON。',
          invalidScope: '请输入有效的范围对象。',
@@ -7444,7 +7656,7 @@ index b93060e..b6d46fd 100644
          invalidModelRegex: '模型正则表达式无效：{{error}}',
        },
        delete: {
-@@ -2001,6 +2453,35 @@ const zhHansCN = {
+@@ -2001,6 +2455,35 @@ const zhHansCN = {
          groupMessage: '删除 {{name}} 的这条规则？它适用于整个用户组。',
        },
        empty: '没有规则',
@@ -7480,7 +7692,7 @@ index b93060e..b6d46fd 100644
        administratorBypass: '管理员拥有完整权限，不受权限规则限制。',
      },
      backupRestore: {
-@@ -2166,12 +2647,12 @@ const zhHansCN = {
+@@ -2166,12 +2649,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -8302,8 +8514,72 @@ index 68938c6..8d60452 100644
  }
  
  export const shouldRevalidate = revalidateOnPathnameChange;
+diff --git a/web/app/src/routes/dashboard-providers-upstreams-new.tsx b/web/app/src/routes/dashboard-providers-upstreams-new.tsx
+index a21296c..8ec09ea 100644
+--- a/web/app/src/routes/dashboard-providers-upstreams-new.tsx
++++ b/web/app/src/routes/dashboard-providers-upstreams-new.tsx
+@@ -1,6 +1,7 @@
+ import { redirect } from 'react-router';
+ 
+ import { api, callApi } from '../api/client';
++import { listGroupsToCreateIn, type GroupToCreateIn } from '../api/upstream-groups';
+ import {
+   loadEditorAux,
+   upstreamDefaultNameFor,
+@@ -10,13 +11,24 @@ import { loadPage, BLANK_FORM_MS } from '../page-data';
+ import { ensureUpstreamKindCreatable, preloadUpstreamKindEditor } from '../upstreams';
+ import type { Route } from './+types/dashboard-providers-upstreams-new';
+ import { dashboardWorkspaceSubpageHandle } from './dashboard-route-handle';
+-import { requireDashboardAdmin } from './guards';
++import { requireDashboardUser } from './guards';
+ import { revalidateOnPathnameChange } from './revalidation';
+ import { pickDistinctHue } from '@floway-dev/web-lib';
+ 
+ export const handle = dashboardWorkspaceSubpageHandle('/dashboard/providers/upstreams');
+ 
+-const loadPageData = async (candidate: string) => {
++// An administrator may leave an upstream outside of any group, others may not.
++const loadGroups = async (isAdmin: boolean): Promise<GroupToCreateIn[]> => {
++  if (isAdmin) return [];
++  const { data, error } = await listGroupsToCreateIn();
++  if (error) throw new Error(error.message);
++  if (data.length === 0) throw redirect('/dashboard/providers/upstreams');
++  return data;
++};
++
++const loadPageData = async (candidate: string, isAdmin: boolean, groupId: string | null) => {
++  const joinChoices = await loadGroups(isAdmin);
++  const joins = joinChoices.find(group => group.id === groupId) ?? joinChoices[0];
+   if (!(await ensureUpstreamKindCreatable(candidate))) {
+     throw redirect('/dashboard/providers/upstreams');
+   }
+@@ -24,7 +36,7 @@ const loadPageData = async (candidate: string) => {
+   const [recordResult, aux, upstreamsResult] = await Promise.all([
+     callApi(() =>
+       api.api.upstreams.blueprint.$get({ query: { kind } })),
+-    loadEditorAux(),
++    loadEditorAux(undefined, joins?.id),
+     callApi(() => api.api.upstreams.$get()),
+     preloadUpstreamKindEditor(kind),
+   ]);
+@@ -39,12 +51,12 @@ const loadPageData = async (candidate: string) => {
+     // server does not.
+     hue: pickDistinctHue(upstreamsResult.data.map(upstream => upstream.hue)),
+   };
+-  return { ...aux, editLevel: 'full' as const, mode: 'create' as const, origin: 'new' as const, record, discovered: null };
++  return { ...aux, editLevel: 'full' as const, mode: 'create' as const, origin: 'new' as const, joins, joinChoices, record, discovered: null };
+ };
+ 
+ export async function clientLoader({ params, request }: Pick<Route.ClientLoaderArgs, 'params' | 'request'>) {
+-  await requireDashboardAdmin();
+-  return await loadPage(request, () => loadPageData(params.kind), { settledWithinMs: BLANK_FORM_MS });
++  const { isAdmin } = await requireDashboardUser();
++  return await loadPage(request, () => loadPageData(params.kind, isAdmin, new URL(request.url).searchParams.get('group')), { settledWithinMs: BLANK_FORM_MS });
+ }
+ 
+ export const shouldRevalidate = revalidateOnPathnameChange;
 diff --git a/web/app/src/routes/dashboard-providers-upstreams.tsx b/web/app/src/routes/dashboard-providers-upstreams.tsx
-index 7e33bc0..3e27034 100644
+index 7e33bc0..6b3d636 100644
 --- a/web/app/src/routes/dashboard-providers-upstreams.tsx
 +++ b/web/app/src/routes/dashboard-providers-upstreams.tsx
 @@ -12,10 +12,17 @@ import {
@@ -8316,7 +8592,7 @@ index 7e33bc0..3e27034 100644
  import { abortOptions, api, callApi } from '../api/client';
 +import { given } from '../api/own-routes';
  import type { ListedUpstreamRecord } from '../api/types';
-+import { deleteUpstreamGroup, listUpstreamGroups, type UpstreamGroup } from '../api/upstream-groups';
++import { deleteUpstreamGroup, listGroupsToCreateIn, listUpstreamGroups, type UpstreamGroup } from '../api/upstream-groups';
 +import { GroupAvatar } from '../components/groups/identity';
 +import { useImpactGuard } from '../components/impact/provider';
 +import { deferToast } from '../components/impact/toast';
@@ -8334,25 +8610,27 @@ index 7e33bc0..3e27034 100644
    Table,
    TableBody,
    TableCell,
-@@ -149,6 +158,8 @@ const useStyles = makeStyles({
+@@ -149,6 +158,9 @@ const useStyles = makeStyles({
  interface LoaderData {
    /** `null` when the fetch failed, not the same as none configured. */
    upstreams: ListedUpstreamRecord[] | null;
 +  /** Empty for who may not manage them. */
 +  groups: UpstreamGroup[] | null;
++  canCreate: boolean;
    loadError: string | null;
  }
  
-@@ -171,23 +182,27 @@ interface ReorderPlan {
+@@ -171,23 +183,29 @@ interface ReorderPlan {
  const upstreamEditorPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}`;
  const upstreamCopyPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}/copy`;
  
 -const loadPageData = async (signal?: AbortSignal): Promise<LoaderData> => {
 -  const upstreamsResult = await callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal)));
 +const loadPageData = async (isAdmin: boolean, signal?: AbortSignal): Promise<LoaderData> => {
-+  const [upstreamsResult, groupsResult] = await Promise.all([
++  const [upstreamsResult, groupsResult, createInResult] = await Promise.all([
 +    callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal))),
 +    isAdmin ? listUpstreamGroups(signal) : null,
++    isAdmin ? null : listGroupsToCreateIn(signal),
 +  ]);
    const upstreams = upstreamsResult.data?.sort(compareUpstreams) ?? null;
    if (upstreams !== null) {
@@ -8362,7 +8640,8 @@ index 7e33bc0..3e27034 100644
      upstreams,
 -    loadError: upstreamsResult.error?.message ?? null,
 +    groups: groupsResult === null ? [] : groupsResult.data ?? null,
-+    loadError: upstreamsResult.error?.message ?? groupsResult?.error?.message ?? null,
++    canCreate: isAdmin || (createInResult?.data?.length ?? 0) > 0,
++    loadError: upstreamsResult.error?.message ?? groupsResult?.error?.message ?? createInResult?.error?.message ?? null,
    };
  };
  
@@ -8376,7 +8655,7 @@ index 7e33bc0..3e27034 100644
  }
  
  // The page strips the missing-upstream flag from the search after announcing
-@@ -209,6 +224,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -209,6 +227,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
    const location = useLocation();
    const rewrite = useEntryRewrite();
    const toasts = useOutcomeToasts();
@@ -8390,7 +8669,7 @@ index 7e33bc0..3e27034 100644
    // Seeded from the loader, then owned by the page: every refresh and every
    // optimistic mutation writes here, so the loader payload is only first paint.
    const [data, setData] = useSeededState(usePageData(loaderData));
-@@ -267,12 +289,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -267,12 +292,14 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
    const { cancel, poll, refresh: reload, refreshing } = useRefresh(useCallback(async (signal: AbortSignal) => {
      const requested = queryRef.current;
      const [next, readings] = await Promise.all([
@@ -8402,10 +8681,11 @@ index 7e33bc0..3e27034 100644
      setData(current => ({
        upstreams: pendingReorder.current === null ? next.upstreams ?? current.upstreams : current.upstreams,
 +      groups: next.groups ?? current.groups,
++      canCreate: next.canCreate,
        loadError: next.loadError,
      }));
      lastLoadError.current = next.loadError;
-@@ -287,7 +310,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -287,7 +314,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
        setMetrics(readings.data);
      }
      loadedQueryRef.current = requested;
@@ -8414,7 +8694,7 @@ index 7e33bc0..3e27034 100644
  
    const reorderBusy = mutation !== null || refreshing;
    const surfaceBusy = refreshing;
-@@ -428,12 +451,28 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -428,12 +455,28 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
      handle.succeed(t('upstreams.toast.delete.success', { name: record.name }));
    };
  
@@ -8440,11 +8720,11 @@ index 7e33bc0..3e27034 100644
          actions={<>
            {canTest && <Button className="flex-none whitespace-nowrap" icon={<HeartPulseRegular />} onClick={() => trialDialog.open({})}>{t('upstreams.trial.action')}</Button>}
 -          {user.isAdmin ? <ResourceListActions
-+          {user.isAdmin && tab === 'upstreams' ? <ResourceListActions
++          {data.canCreate && tab === 'upstreams' ? <ResourceListActions
              createLabel={t('upstreams.actions.create')}
              createTrailingIcon={<ChevronDownRegular className="ml-1.5" />}
              createTrigger={button => (
-@@ -466,6 +505,11 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -466,6 +509,11 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
              refreshLabel={t('upstreams.actions.refresh')}
              refreshing={refreshing}
            /> : <ResourceListActions
@@ -8456,7 +8736,7 @@ index 7e33bc0..3e27034 100644
              disabled={surfaceBusy}
              onRefresh={() => void handleRefresh()}
              refreshLabel={t('upstreams.actions.refresh')}
-@@ -475,6 +519,21 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -475,6 +523,21 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
          title={t('upstreams.title')}
        />
  
@@ -8478,7 +8758,7 @@ index 7e33bc0..3e27034 100644
        {pageError && (
          <OutcomeMessageBar onDismiss={() => setPageError(null)}>{pageError}</OutcomeMessageBar>
        )}
-@@ -485,7 +544,19 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -485,7 +548,19 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
          </OutcomeMessageBar>
        )}
  
@@ -8499,7 +8779,7 @@ index 7e33bc0..3e27034 100644
          <UpstreamsTable
            administrator={user.isAdmin}
            data={data}
-@@ -508,7 +579,30 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -508,7 +583,30 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
            onToggle={(record, enabled) => void setEnabled(record, enabled)}
            pendingEnabled={pendingEnabled}
          />
@@ -8531,7 +8811,7 @@ index 7e33bc0..3e27034 100644
  
        {trialDialog.invocation && <UpstreamTrialDialog
          key={trialDialog.invocation.key}
-@@ -734,7 +828,10 @@ function UpstreamSegment({
+@@ -734,7 +832,10 @@ function UpstreamSegment({
            </div>
          </TableCell>
          <TableCell className="overflow-hidden">
@@ -8543,7 +8823,7 @@ index 7e33bc0..3e27034 100644
          </TableCell>
          <TableCell className="overflow-hidden"><UpstreamDetailsCell record={record} /></TableCell>
          <TableCell><ModelStatus count={record.modelsCache.modelCount} record={record} /></TableCell>
-@@ -760,6 +857,16 @@ function UpstreamSegment({
+@@ -760,6 +861,16 @@ function UpstreamSegment({
    </TableBody>;
  }
  

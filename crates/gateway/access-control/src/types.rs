@@ -145,15 +145,19 @@ pub enum AccessPermission {
     ModelUse,
     UpstreamView,
     UpstreamEdit,
+    /// To add upstreams to a group. Apart from `UpstreamEdit`: neither comes
+    /// with the other. Of this server only, as the scope it is for.
+    UpstreamCreate,
     UserViewStats,
     PermissionView,
 }
 
 /// `ACCESS_PERMISSIONS`, in declaration order.
-pub const ACCESS_PERMISSIONS: [AccessPermission; 5] = [
+pub const ACCESS_PERMISSIONS: [AccessPermission; 6] = [
     AccessPermission::ModelUse,
     AccessPermission::UpstreamView,
     AccessPermission::UpstreamEdit,
+    AccessPermission::UpstreamCreate,
     AccessPermission::UserViewStats,
     AccessPermission::PermissionView,
 ];
@@ -164,6 +168,7 @@ impl AccessPermission {
             Self::ModelUse => "Model.Use",
             Self::UpstreamView => "Upstream.View",
             Self::UpstreamEdit => "Upstream.Edit",
+            Self::UpstreamCreate => "Upstream.Create",
             Self::UserViewStats => "User.ViewStats",
             Self::PermissionView => "Permission.View",
         }
@@ -204,6 +209,8 @@ pub struct AccessValues {
     pub upstream_view: Option<bool>,
     #[serde(rename = "Upstream.Edit", default, skip_serializing_if = "Option::is_none")]
     pub upstream_edit: Option<UpstreamEditLevel>,
+    #[serde(rename = "Upstream.Create", default, skip_serializing_if = "Option::is_none")]
+    pub upstream_create: Option<bool>,
     #[serde(rename = "User.ViewStats", default, skip_serializing_if = "Option::is_none")]
     pub user_view_stats: Option<bool>,
     #[serde(rename = "Permission.View", default, skip_serializing_if = "Option::is_none")]
@@ -216,6 +223,7 @@ impl AccessValues {
             AccessPermission::ModelUse => self.model_use.map(AccessValue::Flag),
             AccessPermission::UpstreamView => self.upstream_view.map(AccessValue::Flag),
             AccessPermission::UpstreamEdit => self.upstream_edit.map(AccessValue::Edit),
+            AccessPermission::UpstreamCreate => self.upstream_create.map(AccessValue::Flag),
             AccessPermission::UserViewStats => self.user_view_stats.map(AccessValue::Flag),
             AccessPermission::PermissionView => self.permission_view.map(AccessValue::Flag),
         }
@@ -226,6 +234,7 @@ impl AccessValues {
             (AccessPermission::ModelUse, AccessValue::Flag(v)) => self.model_use = Some(v),
             (AccessPermission::UpstreamView, AccessValue::Flag(v)) => self.upstream_view = Some(v),
             (AccessPermission::UpstreamEdit, AccessValue::Edit(v)) => self.upstream_edit = Some(v),
+            (AccessPermission::UpstreamCreate, AccessValue::Flag(v)) => self.upstream_create = Some(v),
             (AccessPermission::UserViewStats, AccessValue::Flag(v)) => self.user_view_stats = Some(v),
             (AccessPermission::PermissionView, AccessValue::Flag(v)) => self.permission_view = Some(v),
             (permission, value) => panic!("{} cannot hold {value:?}", permission.name()),
@@ -356,9 +365,8 @@ pub fn permissions_for_scope(scope: &AccessScope) -> &'static [AccessPermission]
     use AccessPermission::*;
     match scope {
         AccessScope::OwnAccount => &[PermissionView],
-        AccessScope::Upstreams | AccessScope::Upstream { .. } | AccessScope::UpstreamGroup { .. } => {
-            &[ModelUse, UpstreamView, UpstreamEdit]
-        }
+        AccessScope::Upstreams | AccessScope::Upstream { .. } => &[ModelUse, UpstreamView, UpstreamEdit],
+        AccessScope::UpstreamGroup { .. } => &[ModelUse, UpstreamView, UpstreamEdit, UpstreamCreate],
         AccessScope::UpstreamModel { .. } | AccessScope::UpstreamGroupModel { .. } => &[ModelUse],
         AccessScope::Users | AccessScope::User { .. } | AccessScope::Group { .. } => &[UserViewStats, PermissionView],
         AccessScope::Groups => &[PermissionView],

@@ -25,7 +25,10 @@ use floway_upstream_shared::record::UpstreamRecord;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::access_control::{UpstreamAccess, check_many, resolve_upstream_accesses, resolve_upstream_edit_level};
+use crate::access_control::{
+    UpstreamAccess, check_many, groups_to_create_in, may_create_upstreams, resolve_upstream_accesses,
+    resolve_upstream_edit_level,
+};
 use crate::http::{
     Answer, Body, ControlPlane, Fault, Params, Query, Service, atomically, bad_request, checked, created, done,
     forbidden, json_body, not_found, ok, refused,
@@ -33,7 +36,7 @@ use crate::http::{
 use crate::schemas;
 use crate::shared::ids::short_id;
 use crate::shared::save_upstreams::{Place, insert_upstream, replace_upstream};
-use crate::upstream_groups::{group_wire, groups_of_upstreams, pass_on};
+use crate::upstream_groups::{group_wire, groups_of_upstreams, join, pass_on};
 
 pub use actions::action_routes;
 pub use list_models::list_models;
@@ -51,6 +54,7 @@ impl ControlPlane {
 }
 
 const NOT_FOUND: &str = "Upstream not found";
+const ADMIN_ONLY: &str = "Admin privileges required";
 
 fn conflict(error: impl Into<String>) -> Fault {
     refused(StatusCode::CONFLICT, error)
@@ -238,6 +242,7 @@ checked! {
     ReorderBody: schemas::reorder_upstreams_body(),
     UpdateBody: schemas::update_upstream_body(),
     OptionsQuery: schemas::upstream_options_query(),
+    CreateQuery: schemas::create_upstream_query(),
 }
 
 pub async fn reorder(State(control_plane): Service, caller: Caller, Body(body): Body<ReorderBody>) -> Answer {
@@ -298,7 +303,7 @@ pub async fn options(State(control_plane): Service, caller: Caller, Query(query)
     let is_admin = caller.user.is_admin;
     let view = query.view.unwrap_or_else(|| "key".to_owned());
     if view == "all" && !is_admin {
-        return Err(forbidden("Admin privileges required"));
+        return Err(forbidden(ADMIN_ONLY));
     }
     let options = move |repo: Ctx<'_>| -> Result<Vec<UpstreamOption>, Fault> {
         let mut upstreams = repo.upstreams().list_meta()?;
@@ -356,7 +361,11 @@ pub async fn options(State(control_plane): Service, caller: Caller, Query(query)
     ok(&control_plane.call(options).await?)
 }
 
-pub async fn blueprint(State(control_plane): Service, uri: Uri) -> Answer {
+pub async fn blueprint(State(control_plane): Service, caller: Caller, uri: Uri) -> Answer {
+    let may_create = control_plane.call(move |repo| Ok(may_create_upstreams(repo, &caller.user)?));
+    if !may_create.await? {
+        return Err(forbidden(ADMIN_ONLY));
+    }
     let vendors = control_plane.vendors();
     let mut query = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
     let kind = query.find(|(name, _)| name == "kind").map(|(_, kind)| kind);
@@ -445,7 +454,38 @@ struct CreateBody {
     state: Option<Value>,
 }
 
-pub async fn create(State(control_plane): Service, request: Request) -> Answer {
+#[derive(Deserialize)]
+pub struct CreateQuery {
+    /// The group that the upstream is made in. Of this server only.
+    group: Option<String>,
+}
+
+/// Editing upstreams, however many, is no right to add one.
+pub fn check_may_create(repo: Ctx<'_>, caller: &Caller, group: Option<&str>) -> Result<(), Fault> {
+    if caller.user.is_admin {
+        return Ok(());
+    }
+    let Some(group) = group else {
+        return Err(forbidden(ADMIN_ONLY));
+    };
+    let groups = groups_to_create_in(repo, &caller.user)?;
+    match groups.iter().any(|allowed| allowed.id == group) {
+        true => Ok(()),
+        false => Err(forbidden("You may not add upstreams to this group.")),
+    }
+}
+
+pub async fn create(
+    State(control_plane): Service,
+    caller: Caller,
+    Query(query): Query<CreateQuery>,
+    request: Request,
+) -> Answer {
+    let group = query.group;
+    let (asking, asked) = (caller.clone(), group.clone());
+    control_plane
+        .call(move |repo| check_may_create(repo, &asking, asked.as_deref()))
+        .await?;
     let body = json_body(request).await?;
     let body = control_plane.vendor_control_planes.validate_create_body(body);
     let body: CreateBody = serde_json::from_value(body.map_err(bad_request)?)?;
@@ -484,13 +524,40 @@ pub async fn create(State(control_plane): Service, request: Request) -> Answer {
         };
         next.config = vendor.normalize_config(&next).map_err(invalid)?;
         let shown = manual_models.clone().unwrap_or_default();
-        let saved = insert_upstream(repo, vendors.runtime, Place::End, next, manual_models)?;
-        let count = active_count(repo, &saved.record.id)?;
-        let fields = vendors.respond(&saved.record, &shown, count, &proxies, REDACTED)?;
-        Ok((saved, fields))
+        let Some(group) = group else {
+            let saved = insert_upstream(repo, vendors.runtime, Place::End, next, manual_models)?;
+            let count = active_count(repo, &saved.record.id)?;
+            let fields = vendors.respond(&saved.record, &shown, count, &proxies, REDACTED)?;
+            return Ok((vec![saved], fields));
+        };
+        atomically(repo, || {
+            // The right to it may be gone since the body was read.
+            check_may_create(repo, &caller, Some(&group))?;
+            let first = insert_upstream(repo, vendors.runtime, Place::End, next, manual_models)?;
+            let id = first.record.id.clone();
+            let (mut saved, _) = join(repo, vendors, &group, id.clone())?;
+            // What the group shares was written over the upstream.
+            match saved.iter().position(|saved| saved.record.id == id) {
+                Some(at) => {
+                    let last = saved.swap_remove(at).after(&first);
+                    saved.insert(0, last);
+                }
+                None => saved.insert(0, first),
+            }
+            let record = &saved[0].record;
+            let shown = stored_manual_models(repo, vendors, record)?;
+            let mut fields = vendors.respond(record, &shown, active_count(repo, &id)?, &proxies, REDACTED)?;
+            let access = access_to(repo, &caller, &id)?;
+            fields.insert("editLevel".to_owned(), serde_json::to_value(access.edit)?);
+            fields.insert("view".to_owned(), access.view.into());
+            tell_group(repo, record, &mut fields)?;
+            Ok((saved, fields))
+        })
     };
     let (saved, fields) = control_plane.call(create).await?;
-    saved.refresh_models(&control_plane.models)?;
+    for upstream in saved {
+        upstream.refresh_models(&control_plane.models)?;
+    }
     created(&fields)
 }
 

@@ -26,6 +26,7 @@ use crate::access_control::is_upstream_visible;
 use crate::http::{Answer, Body, Fault, Params, Query, Service, bad_request, checked, created, not_found, ok, present};
 use crate::schemas;
 use crate::shared::ids::short_id;
+use crate::upstreams::check_may_create;
 
 #[derive(Deserialize)]
 pub struct CreateBody {
@@ -131,7 +132,20 @@ pub async fn options(State(control_plane): Service, caller: Caller, Query(query)
         }
         Ok(repo.proxies().list()?)
     });
-    let option = |proxy: &ProxyRecord| json!({ "id": proxy.id, "name": proxy.name });
+    ok(&proxies.await?.iter().map(option).collect::<Vec<_>>())
+}
+
+fn option(proxy: &ProxyRecord) -> Value {
+    json!({ "id": proxy.id, "name": proxy.name })
+}
+
+/// The same for whoever may add an upstream to the group. Of this server only.
+pub async fn options_in_group(State(control_plane): Service, caller: Caller, params: Params) -> Answer {
+    let group = params.get("id").to_owned();
+    let proxies = control_plane.call(move |repo| {
+        check_may_create(repo, &caller, Some(&group))?;
+        Ok(repo.proxies().list()?)
+    });
     ok(&proxies.await?.iter().map(option).collect::<Vec<_>>())
 }
 
