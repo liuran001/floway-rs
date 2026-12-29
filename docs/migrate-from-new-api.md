@@ -45,7 +45,7 @@ nobody has set up yet.
 
 ```bash
 docker run -d --name floway -p 8788:8788 -v floway-data:/data \
-  -e ADMIN_KEY='replace-with-a-secret' ghcr.io/liuran001/floway-rs:0.1.0
+  -e ADMIN_KEY='replace-with-a-secret' ghcr.io/liuran001/floway-rs:0.1.1
 ```
 
 Open <http://localhost:8788>, leave the username blank and sign in with

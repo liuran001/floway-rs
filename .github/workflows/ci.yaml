@@ -71,13 +71,13 @@ jobs:
       - name: Upload x86_64 binary
         uses: actions/upload-artifact@v7
         with:
-          name: floway-x86_64-unknown-linux-musl
+          name: floway-linux-amd64
           path: dist/linux-amd64/floway
           if-no-files-found: error
       - name: Upload aarch64 binary
         uses: actions/upload-artifact@v7
         with:
-          name: floway-aarch64-unknown-linux-musl
+          name: floway-linux-arm64
           path: dist/linux-arm64/floway
           if-no-files-found: error
 
@@ -105,7 +105,7 @@ jobs:
       - name: Download x86_64 binary
         uses: actions/download-artifact@v8
         with:
-          name: floway-x86_64-unknown-linux-musl
+          name: floway-linux-amd64
           path: dist
       - name: Check gated scenarios
         run: |

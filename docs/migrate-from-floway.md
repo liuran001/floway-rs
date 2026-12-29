@@ -51,7 +51,7 @@ In the directory of the original Floway:
    ```yaml
    services:
      server:
-       image: ghcr.io/liuran001/floway-rs:0.1.0
+       image: ghcr.io/liuran001/floway-rs:0.1.1
        healthcheck:
          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8788/api/health"]
    ```
@@ -69,7 +69,7 @@ Stop the service, back up the volume, and change two lines of
 `systemctl --user restart floway`.
 
 ```ini
-Image=ghcr.io/liuran001/floway-rs:0.1.0
+Image=ghcr.io/liuran001/floway-rs:0.1.1
 HealthCmd=["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8788/api/health"]
 ```
 

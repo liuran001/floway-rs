@@ -39,12 +39,12 @@ jobs:
       - name: Download x86_64 binary
         uses: actions/download-artifact@v8
         with:
-          name: floway-x86_64-unknown-linux-musl
+          name: floway-linux-amd64
           path: dist/linux-amd64
       - name: Download aarch64 binary
         uses: actions/download-artifact@v8
         with:
-          name: floway-aarch64-unknown-linux-musl
+          name: floway-linux-arm64
           path: dist/linux-arm64
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -91,12 +91,12 @@ jobs:
       - name: Download binaries
         uses: actions/download-artifact@v8
         with:
-          pattern: floway-*-unknown-linux-musl
+          pattern: floway-linux-*
           path: artifacts
       - name: Pack
         run: |
           mkdir release
-          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+          for target in linux-amd64 linux-arm64; do
             name="floway-$GITHUB_REF_NAME-$target"
             mkdir "$name"
             install -m 755 "artifacts/floway-$target/floway" "$name/floway"
@@ -113,7 +113,7 @@ jobs:
           cat > notes.md <<NOTES
           Experimental; not meant for production.
 
-          Static binaries for Linux x86_64 and aarch64, synced to Floway \`$(cut -c1-7 FLOWAY_COMMIT)\`.
+          Static binaries for Linux amd64 (x86_64) and arm64 (aarch64), synced to Floway \`$(cut -c1-7 FLOWAY_COMMIT)\`.
 
           \`\`\`bash
           docker pull ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}
