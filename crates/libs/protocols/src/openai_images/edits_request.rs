@@ -33,7 +33,8 @@ pub struct ImagesEditsRequest {
 }
 
 impl ImagesEditsSource {
-    fn to_uploaded_file(&self, index: usize) -> Option<UploadedFile> {
+    /// The image as a file, unless it is only pointed at or states more.
+    pub fn to_uploaded_file(&self, index: usize) -> Option<UploadedFile> {
         let reference = match self {
             Self::Upload(file) => return Some(file.clone()),
             Self::Reference(_) => return None,

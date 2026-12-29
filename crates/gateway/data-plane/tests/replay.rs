@@ -921,6 +921,26 @@ fn has_nameless_call(label: &str) -> bool {
 }
 
 async fn replay(vectors: &str) {
+    replay_beside(vectors, false).await;
+}
+
+/// Whether a Cloudflare upstream answers here what TypeScript refuses or
+/// translates: Messages, and what `/ai/run` serves besides transcriptions.
+fn is_beyond_there(path: &str, asked: &[Sent]) -> bool {
+    let own = ["/images/", "/rerank", "/systemone", "/decisions"];
+    own.iter().any(|own| path.contains(own)) || asked.iter().any(|sent| sent.url.ends_with("/ai/v1/messages"))
+}
+
+/// Models that Cloudflare does not host stream Responses here.
+fn unstreamed(text: String) -> String {
+    text.replace(r#""stream":true"#, r#""stream":false"#)
+        .replace(r#"\"stream\":true"#, r#"\"stream\":false"#)
+        .replace(r#"\\\"stream\\\":true"#, r#"\\\"stream\\\":false"#)
+}
+
+/// [`replay`], where `is_cloudflare` tells that the upstreams do more here.
+async fn replay_beside(vectors: &str, is_cloudflare: bool) {
+    let as_there = |text: String| if is_cloudflare { unstreamed(text) } else { text };
     let mut connections = BTreeMap::new();
     let vectors: Vectors = serde_json::from_str(vectors).unwrap();
     let mut setup = vectors.setup.join(";\n");
@@ -940,7 +960,10 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
         server.sql(case.before.join(";")).await;
         let turns = case.exchanges.into_iter().map(|turn| (turn.sent, turn.answer));
         let (outside, upstream): (Vec<_>, Vec<_>) = turns.partition(|(sent, _)| is_outside(&sent.url));
-        let mut sent: Vec<_> = upstream.iter().map(|(sent, _)| settled(&format!("{sent:?}"))).collect();
+        let mut sent: Vec<_> = upstream
+            .iter()
+            .map(|(sent, _)| as_there(settled(&format!("{sent:?}"))))
+            .collect();
         let mut derived: Vec<_> = upstream
             .iter()
             .flat_map(|(sent, _)| {
@@ -1024,9 +1047,13 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
         };
         let wire = wire(&server).await;
         let asked = std::mem::take(&mut *server.script.sent.lock().unwrap());
+        let is_beyond = is_cloudflare && is_beyond_there(&case.request.path, &asked);
         let told = asked.iter().map(|sent| format!("{sent:?}")).collect::<String>();
         derived.retain(|uuid| !told.contains(uuid.as_str()));
-        let mut asked: Vec<_> = asked.iter().map(|sent| settled(&format!("{sent:?}"))).collect();
+        let mut asked: Vec<_> = asked
+            .iter()
+            .map(|sent| as_there(settled(&format!("{sent:?}"))))
+            .collect();
         // Hosted tools call upstreams side by side, in an order of their own.
         if case.request.path.contains("/responses") {
             asked.sort();
@@ -1053,6 +1080,7 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
         if expected_text.contains("must be a finite number: undefined")
             || expected_text.contains("must be a non-negative safe integer: ")
             || has_nameless_call(&label)
+            || is_beyond
         {
             forget(&server, &mut seen, last, &recorded_there).await;
             continue;
@@ -1084,8 +1112,8 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
             ),
             compare(
                 "dump",
-                &json!(wire.map(|it| settled_json(&it, varies))),
-                &json!(case.wire.map(|it| settled_json(&it, varies))),
+                &json!(wire.map(|it| settled_json(&as_there(it), varies))),
+                &json!(case.wire.map(|it| settled_json(&as_there(it), varies))),
                 &label,
             ),
         ];
@@ -1176,7 +1204,7 @@ async fn azure_upstreams_serve_web_sockets_alike() {
 
 #[tokio::test]
 async fn cloudflare_upstreams_serve_alike() {
-    replay(include_str!("cloudflare.generated.json")).await;
+    replay_beside(include_str!("cloudflare.generated.json"), true).await;
 }
 
 #[tokio::test]

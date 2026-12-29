@@ -42,8 +42,11 @@ fn state_assistant_content(payload: &Json) -> Json {
 
 fn build(call: &UpstreamCall<OpenAIChatCompletions>) -> Result<OutboundHttpRequest> {
     let payload = state_assistant_content(&call.request);
-    let body = streamed_with_model(&payload, &call.model.upstream_model_id)?;
-    Ok(super::json_request(&call.upstream, "/v1/chat/completions", body)?)
+    let model = &call.model.upstream_model_id;
+    let body = streamed_with_model(&payload, model)?;
+    let mut request = super::json_request(&call.upstream, "/v1/chat/completions", body)?;
+    super::keep_session(&mut request, &call.upstream, model, &call.headers, &payload);
+    Ok(request)
 }
 
 /// Fields of a delta that Workers AI sends as numbers when their text looks

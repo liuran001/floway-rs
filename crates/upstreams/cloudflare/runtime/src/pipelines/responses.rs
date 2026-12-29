@@ -1,5 +1,6 @@
 //! Responses, which Workers AI serves for gpt-oss and never streams. Port of
-//! `pipelines/stages/responses-json-to-sse.ts`.
+//! `pipelines/stages/responses-json-to-sse.ts`. Models of other providers
+//! stream theirs, which is of this server only.
 
 use anyhow::{Context as _, Result, bail};
 use floway_json::{Json, ObjectExt as _};
@@ -17,11 +18,20 @@ fn build(call: &UpstreamCall<OpenAIResponses>) -> Result<OutboundHttpRequest> {
         bail!("Cloudflare Workers AI does not support OpenAI Responses compaction");
     }
     let payload = call.request.payload.as_object().context("Expected a JSON object")?;
+    let model = &call.model.upstream_model_id;
     let mut body = payload.clone();
-    body.set("stream", false);
-    body.set("model", call.model.upstream_model_id.as_str());
+    body.set("stream", !super::is_hosted(model));
+    body.set("model", model.as_str());
     let body = HttpRequestBody::Json(body.into());
-    Ok(super::json_request(&call.upstream, "/v1/responses", body)?)
+    let mut request = super::json_request(&call.upstream, "/v1/responses", body)?;
+    super::keep_session(
+        &mut request,
+        &call.upstream,
+        model,
+        &call.headers,
+        &call.request.payload,
+    );
+    Ok(request)
 }
 
 /// The events that a complete response would have come as; `None` if the body

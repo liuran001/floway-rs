@@ -715,6 +715,9 @@ fn upstream(vendors: &UpstreamControlPlanes, value: Value) -> Checked<ImportedUp
     record.config = config.unwrap_or_default();
     record.state = vendor.normalize_import_state(state.as_ref()).map_err(told)?;
     record.config = vendor.normalize_import_config(&record).map_err(told)?;
+    if let Some(models) = &manual_models {
+        vendor.check_manual_models(&record.config, models).map_err(told)?;
+    }
     Ok(ImportedUpstream { record, manual_models })
 }
 

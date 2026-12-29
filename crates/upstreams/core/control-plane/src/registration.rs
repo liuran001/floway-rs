@@ -78,6 +78,12 @@ pub trait UpstreamControlPlane: Send + Sync {
         None
     }
 
+    /// Whether the models stated by hand go with the configuration, which is
+    /// normalized. Of this server only.
+    fn check_manual_models(&self, _config: &Value, _manual_models: &[UpstreamModelConfig]) -> Result<()> {
+        Ok(())
+    }
+
     /// `serializeRedacted` and `serializeFull`.
     fn serialize(&self, record: &UpstreamRecord, secrets: Secrets) -> Result<Serialized>;
 

@@ -293,7 +293,11 @@ async fn compare(upstream: &dyn Upstream, at: usize, case: Case) -> usize {
 }
 
 async fn replay(vectors: &str) {
-    let vectors: Vectors = serde_json::from_str(vectors).unwrap();
+    let mut vectors: Vectors = serde_json::from_str(vectors).unwrap();
+    if vectors.facts["kind"] == "cloudflare" {
+        // This server also lists what Cloudflare hosts, once told to.
+        vectors.facts["catalogMode"] = "hybrid".into();
+    }
     let registry = vendors().runtime;
     let upstream = registry.get(vectors.facts["kind"].as_str().unwrap()).unwrap();
     let facts = json!({

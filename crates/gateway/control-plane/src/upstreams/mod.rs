@@ -524,6 +524,7 @@ pub async fn create(
         };
         next.config = vendor.normalize_config(&next).map_err(invalid)?;
         let shown = manual_models.clone().unwrap_or_default();
+        vendor.check_manual_models(&next.config, &shown).map_err(invalid)?;
         let Some(group) = group else {
             let saved = insert_upstream(repo, vendors.runtime, Place::End, next, manual_models)?;
             let count = active_count(repo, &saved.record.id)?;
@@ -632,6 +633,9 @@ pub fn edited(
             next.config = config;
         }
         next.config = vendor.normalize_config(&next).map_err(invalid)?;
+        if let Some(models) = &manual_models {
+            vendor.check_manual_models(&next.config, models).map_err(invalid)?;
+        }
         // Such as the tokens of another account.
         if !vendor.state_survives_config_change(&existing.config, &next.config)? {
             next.state = Value::Null;

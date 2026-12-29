@@ -105,6 +105,8 @@ does not know what only the Rust server has:
   or LINUX DO do not work. Accounts without a password cannot sign in.
 - **Rules about groups of upstreams** are unknown to it: it refuses the requests
   of everyone they are for. Remove them first.
+- **Cloudflare upstreams** that list the hosted models have only the models you
+  added yourself there. Add those you need by hand first.
 - Requests that 0.1.0 recorded in detail do not open. Those of later versions do,
   in an original of 2026-12-29 or newer.
 

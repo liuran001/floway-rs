@@ -11,11 +11,23 @@ async-stream.workspace = true
 bytes.workspace = true
 floway-http.workspace = true
 floway-json.workspace = true
+floway-pricing.workspace = true
 floway-protocols.workspace = true
 floway-upstream-runtime.workspace = true
 floway-upstream-shared.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+floway-images.workspace = true
+floway-platform.workspace = true
+floway-translate.workspace = true
+http.workspace = true
+parking_lot.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tokio-util = { workspace = true, features = ["rt"] }
 
 [lints]
 workspace = true

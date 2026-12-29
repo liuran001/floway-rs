@@ -1704,12 +1704,22 @@ dependencies = [
  "async-stream",
  "bytes",
  "floway-http",
+ "floway-images",
  "floway-json",
+ "floway-platform",
+ "floway-pricing",
  "floway-protocols",
+ "floway-translate",
  "floway-upstream-runtime",
  "floway-upstream-shared",
  "futures-util",
+ "http",
+ "parking_lot",
  "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
