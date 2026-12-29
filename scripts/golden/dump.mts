@@ -37,12 +37,15 @@ for (const sql of SETUP) await db.exec(sql);
 
 const collect = async (stream: ReadableStream<Uint8Array>) => new Uint8Array(await new Response(stream).arrayBuffer());
 const files = new Map<string, Uint8Array>();
+// Low, so that many bodies have a file of their own.
+const SPILL_THRESHOLD_BYTES = 100;
 const store = new FileDumpStore(db, {
   put: async (key: string, bytes: Uint8Array) => void files.set(key, bytes),
   putStream: async (key: string, stream: ReadableStream<Uint8Array>) => void files.set(key, await collect(stream)),
   getStream: async (key: string) => files.has(key) ? new Response(files.get(key)).body : null,
   get: async (key: string) => files.get(key) ?? null,
-});
+  deleteKeys: async (keys: string[]) => keys.forEach(key => files.delete(key)),
+}, { spillThresholdBytes: SPILL_THRESHOLD_BYTES });
 const repo = new SqlRepo(db, store);
 let published: unknown[] = [];
 const broker = { publish: async (keyId: string, meta: unknown) => void published.push([keyId, meta]) };
@@ -125,7 +128,11 @@ const withoutStack = (message: string) => Object.assign(new Error(message), { st
 const decode = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
 const httpHeaders = (lines: Any[]) => lines.map(([name, value, isSecret]) => [name, isSecret ? secret(value) : value]);
 
-const run = (dump: Any, [name, ...args]: Any[]) => {
+// Blobs are numbered as bodies grow large, which TypeScript notices a few
+// promises later than Rust.
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+const run = async (dump: Any, [name, ...args]: Any[]) => {
   if (name === 'failed') return dump.failed(args[1] ? withoutStack(args[0]) : args[0]);
   if (name === 'frame' || name === 'upstreamFrame') return dump[name](args[0]);
   if (name === 'upstreamApiError') return dump.upstreamApiError({ ...args[0], body: args[0].body === null ? null : decode(args[0].body) });
@@ -142,9 +149,11 @@ const run = (dump: Any, [name, ...args]: Any[]) => {
     }),
   });
   if (recorder === undefined) return null;
+  await settle();
   if (response !== null) {
     recorder.recordResponse({ status: response.status, headers: httpHeaders(response.headers) });
     for (const chunk of response.chunks) recorder.recordChunk(decode(chunk));
+    await settle();
   }
   if (end === 'finish') recorder.finish();
   else if (end === 'cancel') recorder.cancel(withoutStack('This operation was aborted'));
@@ -154,10 +163,9 @@ const run = (dump: Any, [name, ...args]: Any[]) => {
 
 // Ids are random: each stands for the request that got it.
 const idOf = new Map<string, string>();
+const settledIds = (text: string) => [...idOf].reduce((text, [id, name]) => text.replaceAll(id, name), text);
 // An error text may be cut inside a surrogate pair, which Rust text cannot be.
-const settled = (text: string) => [...idOf]
-  .reduce((text, [id, name]) => text.replaceAll(id, name), text)
-  .replaceAll(/\\+ud83d(?=…)/g, '\ufffd');
+const settled = (text: string) => settledIds(text).replaceAll(/\\+ud83d(?=…)/g, '\ufffd');
 const rows = async (sql: string, ...values: unknown[]) => (await db.prepare(sql).bind(...values).all()).results.map((row: Any) => Object.values(row));
 const wire = async (keyId: string, id: string) => {
   const stream = await store.openWireStream(keyId, id);
@@ -178,6 +186,8 @@ for (let at = 0; at < REQUESTS; at++) {
     capturePayloads: chance(85),
     requestLog: chance(80) ? { userId: 1, operation: oneOf(['chat', 'images', 'count_tokens']), runtimeLocation: 'LOCAL', clientIp: oneOf([null, '10.0.0.1']) } : null,
   };
+  // Large bodies are written while the request runs.
+  const before = new Set(files.keys());
   const dump = new DumpAccumulator({ id: keyId }, input.request, decode(input.body), clock, {
     repo, dumpStore: store, dumpBroker: broker,
     capturePayloads: input.capturePayloads,
@@ -185,19 +195,21 @@ for (let at = 0; at < REQUESTS; at++) {
   });
   // Numbers that JSON.parse would change travel as text.
   const steps: Any[] = JSON.parse(JSON.stringify(many(pick(14), step))).map((it: unknown) => realize(it));
-  const answers = steps.map(text => {
+  const answers = [];
+  for (const text of steps) {
     clock += pick(30);
-    return { step: text, at: clock, answer: run(dump, parseJSONWithRawNumbers(text)) };
-  });
+    answers.push({ step: text, at: clock, answer: await run(dump, parseJSONWithRawNumbers(text)) });
+  }
   clock += pick(2_000);
   const response = chance(8) ? null : {
     status: oneOf([200, 200, 400, 502]), headers: headers(), rawCaptured: chance(70), streamed: chance(50),
     bytes: bytes(), payloadBytes: pick(9000), streamError: chance(12) ? 'client left' : null,
   };
   published = [];
-  const before = new Set(files.keys());
-  if (response === null) await dump.writeAborted();
-  else await dump.writeCaptured({ ...response, bytes: decode(response.bytes) });
+  if (response === null) {
+    await dump.writeAborted();
+    await dump.discard();
+  } else await dump.writeCaptured({ ...response, bytes: decode(response.bytes) });
   const written = [...files.keys()].filter(key => !before.has(key));
   const [id] = (await rows('SELECT id FROM dump_records ORDER BY rowid DESC LIMIT 1'))[0] ?? [];
   const [logId] = (await rows('SELECT id FROM request_logs ORDER BY rowid DESC LIMIT 1'))[0] ?? [];
@@ -206,7 +218,7 @@ for (let at = 0; at < REQUESTS; at++) {
   requests.push({
     input, steps: answers, response, respondedAt: clock,
     published,
-    files: written.map(key => [key, brief(gunzipSync(files.get(key)!))]),
+    files: written.map(key => [key, brief(Buffer.from(settledIds(gunzipSync(files.get(key)!).toString('latin1')), 'latin1'))]),
     wire: isNew ? await wire(keyId, id) : null,
   });
 }
@@ -214,7 +226,8 @@ for (let at = 0; at < REQUESTS; at++) {
 const dumped = async () => ({
   records: await rows('SELECT * FROM dump_records ORDER BY rowid'),
   logs: await rows('SELECT * FROM request_logs ORDER BY rowid'),
-  spilled: await rows('SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files ORDER BY rowid'),
+  spilled: await rows('SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files'),
+  blobs: await rows('SELECT * FROM dump_record_blobs'),
 });
 const tables = await dumped();
 
@@ -237,7 +250,7 @@ for (const [keyId, now, limit] of [['kept', clock - 20_000, 3], ['kept', clock, 
   sweeps.push({ keyId, now, limit, oldest, deleted: await store.deleteExpiredBatch(keyId, now, limit) });
 }
 
-const text = settled(JSON.stringify({ setup: SETUP, now: clock, requests, tables, queries, sweeps, after: await dumped() }));
+const text = settled(JSON.stringify({ setup: SETUP, spillThreshold: SPILL_THRESHOLD_BYTES, now: clock, requests, tables, queries, sweeps, after: await dumped() }));
 const file = process.argv[4] ?? join(repoRoot, 'crates/gateway/dump/tests/dump.generated.json');
 writeFileSync(file, `${text}\n`);
 console.log(`wrote ${requests.length} requests, ${ids.length} dumps to ${file} (${text.length} bytes)`);

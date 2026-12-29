@@ -160,24 +160,23 @@ impl FileStore {
         key: &str,
         write: impl FnOnce(&mut dyn io::Write) -> Result<(), E>,
     ) -> Result<(), E> {
+        let mut file = self.create_gzip_blocking(key)?;
+        write(&mut file)?;
+        Ok(file.finish()?)
+    }
+
+    /// A gzip file to write piece by piece, each on a thread that may block.
+    pub fn create_gzip_blocking(&self, key: &str) -> Result<GzipFile, FileStoreError> {
         let path = self.path_for(key)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(Self::io(key))?;
         }
         let file = std::fs::File::create(&path).map_err(Self::io(key))?;
-        let mut encoder = GzEncoder::new(io::BufWriter::new(file), Compression::default());
-        let result = write(&mut encoder).and_then(|()| {
-            encoder
-                .finish()
-                .and_then(|mut file| io::Write::flush(&mut file))
-                .map_err(Self::io(key))?;
-            Ok(())
-        });
-        if result.is_err() {
-            // The causal error wins over a failed cleanup.
-            let _ = std::fs::remove_file(&path);
-        }
-        result
+        Ok(GzipFile {
+            key: key.to_owned(),
+            path,
+            encoder: Some(GzEncoder::new(io::BufWriter::new(file), Compression::default())),
+        })
     }
 
     /// The content of a gzip file, read on the calling thread; `None` when it
@@ -257,6 +256,45 @@ impl FileStore {
     }
 }
 
+/// A gzip file being written. Dropped before it is finished, it is removed.
+pub struct GzipFile {
+    key: String,
+    path: PathBuf,
+    encoder: Option<GzEncoder<io::BufWriter<std::fs::File>>>,
+}
+
+impl GzipFile {
+    pub fn finish(mut self) -> Result<(), FileStoreError> {
+        let encoder = self.encoder.take().expect("only finishing takes it");
+        let finished = encoder.finish().and_then(|mut file| io::Write::flush(&mut file));
+        finished.map_err(|source| {
+            // The causal error wins over a failed cleanup.
+            let _ = std::fs::remove_file(&self.path);
+            FileStore::io(&self.key)(source)
+        })
+    }
+}
+
+impl io::Write for GzipFile {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.encoder.as_mut().expect("not finished").write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.encoder.as_mut().expect("not finished").flush()
+    }
+}
+
+impl Drop for GzipFile {
+    fn drop(&mut self) {
+        if let Some(encoder) = self.encoder.take() {
+            drop(encoder);
+            // Whatever ended the writing is what is reported.
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,6 +360,25 @@ mod tests {
             .await
             .unwrap();
         assert!(store.get("dumps/x.gz").await.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_gzip_file_is_kept_only_once_finished() {
+        let (_dir, store) = store();
+        let write = |key: &str| {
+            let mut file = store.create_gzip_blocking(key).unwrap();
+            for piece in [b"one ", b"two "] {
+                io::Write::write_all(&mut file, piece).unwrap();
+            }
+            file
+        };
+        write("dumps/a.gz").finish().unwrap();
+        drop(write("dumps/b.gz"));
+        let mut text = String::new();
+        let mut file = store.open_gzip_blocking("dumps/a.gz").unwrap().unwrap();
+        io::Read::read_to_string(&mut file, &mut text).unwrap();
+        assert_eq!(text, "one two ");
+        assert!(store.open_gzip_blocking("dumps/b.gz").unwrap().is_none());
     }
 
     #[tokio::test]

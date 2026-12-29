@@ -18,7 +18,7 @@ use floway_json::Json;
 use floway_platform::gzip::{gunzip_bytes, gzip_bytes};
 use floway_platform::{FileStore, sha256_hex};
 use floway_protocols::common::Frame;
-use floway_upstream_runtime::http::{CapturedRequest, ResponseHead};
+use floway_upstream_runtime::http::{CapturedRequest, HttpCaptureRecorder, ResponseHead};
 use futures_util::StreamExt as _;
 use rusqlite::types::ValueRef;
 use serde::Deserialize;
@@ -39,8 +39,10 @@ impl RepoEnv for Env {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Vectors {
     setup: Vec<String>,
+    spill_threshold: usize,
     now: i64,
     requests: Vec<Request>,
     tables: Tables,
@@ -54,6 +56,17 @@ struct Tables {
     records: Vec<Vec<Value>>,
     logs: Vec<Vec<Value>>,
     spilled: Vec<Vec<Value>>,
+    blobs: Vec<Vec<Value>>,
+}
+
+impl Tables {
+    /// Files are staged side by side, so their rows are in no order.
+    fn sort(mut self) -> Self {
+        for rows in [&mut self.spilled, &mut self.blobs] {
+            rows.sort_by_key(|row| Value::from(row.clone()).to_string());
+        }
+        self
+    }
 }
 
 #[derive(Deserialize)]
@@ -175,6 +188,17 @@ impl Ids {
             .fold(text.to_owned(), |text, (id, name)| text.replace(id, name))
     }
 
+    /// `text` for the bytes of a file, which names the files of its bodies.
+    fn bytes(&self, bytes: &[u8]) -> Vec<u8> {
+        let mut bytes = bytes.to_vec();
+        for (id, name) in &self.0 {
+            while let Some(at) = bytes.windows(id.len()).position(|part| part == id.as_bytes()) {
+                bytes.splice(at..at + id.len(), name.bytes());
+            }
+        }
+        bytes
+    }
+
     fn value(&self, value: &Value) -> Value {
         serde_json::from_str(&self.text(&value.to_string())).unwrap()
     }
@@ -194,7 +218,10 @@ struct Fixture {
 }
 
 impl Fixture {
-    async fn new(setup: &[String]) -> Self {
+    async fn new() -> Self {
+        let Vectors {
+            setup, spill_threshold, ..
+        } = vectors();
         let db = SqlDatabase::open_in_memory().unwrap();
         let setup = setup.join(";");
         db.call(move |conn| {
@@ -207,7 +234,7 @@ impl Fixture {
         let env = Arc::new(Env(AtomicI64::new(0)));
         let repo = Repo::new(db, FileStore::open(files.path()).unwrap(), env.clone());
         let dumps = Dumps {
-            store: DumpStore::new(repo.clone()),
+            store: DumpStore::new(repo.clone()).with_spill_threshold(spill_threshold),
             broker: DumpBroker::default(),
         };
         Self {
@@ -252,12 +279,12 @@ impl Fixture {
             records: named(self.rows("SELECT * FROM dump_records ORDER BY rowid").await),
             logs: named(self.rows("SELECT * FROM request_logs ORDER BY rowid").await),
             spilled: named(
-                self.rows(
-                    "SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files ORDER BY rowid",
-                )
-                .await,
+                self.rows("SELECT file_key, owner_kind, owner_key, state, collect_after FROM spilled_files")
+                    .await,
             ),
+            blobs: named(self.rows("SELECT * FROM dump_record_blobs").await),
         }
+        .sort()
     }
 
     async fn wire(&self, key_id: &str, id: &str) -> Option<String> {
@@ -272,6 +299,32 @@ impl Fixture {
         serde_json::from_str::<Value>(&text).unwrap();
         Some(self.ids.text(&text))
     }
+}
+
+impl Fixture {
+    /// A request with this body whose key keeps dumps.
+    fn accumulator(&self, body: Bytes) -> DumpAccumulator {
+        let snapshot = RequestSnapshot {
+            method: "POST".into(),
+            path: "/v1/x".into(),
+            headers: Vec::new(),
+            body_length: body.len() as u64,
+            stream_error: None,
+        };
+        let (repo, dumps) = (self.repo.clone(), Some(self.dumps.clone()));
+        DumpAccumulator::new(repo, "kept".into(), snapshot, body, 0, dumps, None)
+    }
+}
+
+/// Starts an exchange with an upstream.
+fn send(dump: &DumpAccumulator, body: RequestBody) -> Box<dyn HttpCaptureRecorder> {
+    dump.http_capture().unwrap().begin(CapturedRequest {
+        upstream_id: "u1",
+        url: "https://up.example",
+        method: "POST",
+        headers: &HttpHeaders::new(),
+        body: Some(body),
+    })
 }
 
 struct Chunks(Vec<Bytes>);
@@ -467,8 +520,8 @@ async fn repeat(fixture: &Fixture, request: &Request) -> Vec<Value> {
     published
 }
 
-/// The files under the root that are not in `known`, by key.
-fn new_files(root: &Path, known: &mut Vec<String>) -> Vec<(String, Vec<u8>)> {
+/// The keys of the files under the root.
+fn file_keys(root: &Path) -> Vec<String> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
@@ -478,14 +531,22 @@ fn new_files(root: &Path, known: &mut Vec<String>) -> Vec<(String, Vec<u8>)> {
                 pending.push(path);
                 continue;
             }
-            let key = path.strip_prefix(root).unwrap().to_str().unwrap().replace('\\', "/");
-            if !known.contains(&key) {
-                known.push(key.clone());
-                found.push((key, gunzip_bytes(&std::fs::read(path).unwrap()).unwrap()));
-            }
+            found.push(path.strip_prefix(root).unwrap().to_str().unwrap().replace('\\', "/"));
         }
     }
     found
+}
+
+/// The files under the root that are not in `known`, by key.
+fn new_files(root: &Path, known: &mut Vec<String>) -> Vec<(String, Vec<u8>)> {
+    let mut keys = file_keys(root);
+    keys.retain(|key| !known.contains(key));
+    known.extend_from_slice(&keys);
+    let read = |key: String| {
+        let bytes = std::fs::read(root.join(&key)).unwrap();
+        (key, gunzip_bytes(&bytes).unwrap())
+    };
+    keys.into_iter().map(read).collect()
 }
 
 fn sorted<T: Ord>(mut items: Vec<T>) -> Vec<T> {
@@ -496,7 +557,7 @@ fn sorted<T: Ord>(mut items: Vec<T>) -> Vec<T> {
 #[tokio::test]
 async fn records_what_typescript_records() {
     let vectors = vectors();
-    let mut fixture = Fixture::new(&vectors.setup).await;
+    let mut fixture = Fixture::new().await;
     let mut known = Vec::new();
     for (at, request) in vectors.requests.iter().enumerate() {
         let published = repeat(&fixture, request).await;
@@ -510,7 +571,9 @@ async fn records_what_typescript_records() {
         let published: Vec<Value> = published.iter().map(|value| fixture.ids.value(value)).collect();
         assert_eq!(published, request.published, "request {at}");
         let files = new_files(fixture.files.path(), &mut known);
-        let files = files.iter().map(|(key, bytes)| (fixture.ids.text(key), brief(bytes)));
+        let files = files
+            .iter()
+            .map(|(key, bytes)| (fixture.ids.text(key), brief(&fixture.ids.bytes(bytes))));
         assert_eq!(
             sorted(files.collect()),
             sorted(request.files.clone()),
@@ -534,10 +597,13 @@ async fn records_what_typescript_records() {
         assert_eq!(wire.is_some(), request.wire.is_some());
     }
     let tables = fixture.tables().await;
+    let expected = vectors.tables.sort();
+    assert!(!expected.blobs.is_empty());
     for (name, ours, theirs) in [
-        ("records", &tables.records, &vectors.tables.records),
-        ("logs", &tables.logs, &vectors.tables.logs),
-        ("spilled", &tables.spilled, &vectors.tables.spilled),
+        ("records", &tables.records, &expected.records),
+        ("logs", &tables.logs, &expected.logs),
+        ("spilled", &tables.spilled, &expected.spilled),
+        ("blobs", &tables.blobs, &expected.blobs),
     ] {
         assert_eq!(ours.len(), theirs.len(), "{name}");
         for (at, (ours, theirs)) in ours.iter().zip(theirs).enumerate() {
@@ -570,12 +636,12 @@ async fn records_what_typescript_records() {
             .await;
         assert_eq!(deleted.unwrap(), sweep.deleted);
     }
-    assert_eq!(fixture.tables().await, vectors.after);
+    assert_eq!(fixture.tables().await, vectors.after.sort());
 }
 
 /// A key that keeps dumps, and a record written in the older form.
 async fn with_record(files: &[(&str, &[u8])], columns: &str, values: &str) -> Fixture {
-    let fixture = Fixture::new(&vectors().setup).await;
+    let fixture = Fixture::new().await;
     for (key, bytes) in files {
         let bytes = gzip_bytes(bytes).unwrap();
         fixture.repo.files().put(key, &bytes).await.unwrap();
@@ -642,20 +708,28 @@ async fn broken_captures_fail_before_or_in_the_stream() {
             }
         }
     };
-    let frame = |body: &str| {
-        let head = r#"{"capture":{"exchanges":[],"response":{"body":{"encoding":"utf8","byteLength":5},"complete":true,"error":null}}}"#;
-        format!("{head}\n{body}").into_bytes()
+    let capture = |upstream: &str| {
+        let body = r#"{"fileKey":"blob","encoding":"utf8"}"#;
+        let answer = format!(r#"{{"body":{body},"complete":true,"error":null}}"#);
+        format!(r#"{{"capture":{{"exchanges":[],"response":{answer}}}{upstream}}}"#).into_bytes()
+    };
+    let is_invalid = |opened: Result<Option<String>, String>| {
+        opened.is_err_and(|error| error.starts_with("Invalid dump record r capture: "))
     };
     assert_eq!(open(&[]).await, Err("dump body missing for key=up".into()));
+    assert!(is_invalid(open(&[("up", b"{}")]).await));
+    assert!(is_invalid(open(&[("up", b"{\"capture\":")]).await));
+    let bodiless = capture(r#","upstream":{"status":200,"headers":[],"body":{"type":"bytes"}}"#);
+    assert!(is_invalid(open(&[("up", &bodiless)]).await));
+    let capture = capture("");
+    assert_eq!(open(&[("up", &capture), ("blob", b"12345")]).await, Ok(None));
     assert_eq!(
-        open(&[("up", b"{}")]).await,
-        Err("dump capture frame is truncated".into())
+        open(&[("up", &capture)]).await,
+        Ok(Some("dump body missing for key=blob".into()))
     );
-    assert_eq!(open(&[("up", b"{}\n")]).await, Err("Invalid dump capture frame".into()));
-    assert_eq!(open(&[("up", &frame("12345"))]).await, Ok(None));
     assert_eq!(
-        open(&[("up", &frame("123"))]).await,
-        Ok(Some("dump capture frame is truncated".into()))
+        open(&[("up", &capture), ("blob", b"\xff")]).await,
+        Ok(Some("The encoded data was not valid for encoding utf-8".into()))
     );
 }
 
@@ -690,21 +764,22 @@ fn a_reader_that_leaves_ends_the_rendering() {
 
 #[tokio::test]
 async fn upstreams_that_may_not_be_seen_are_left_out() {
-    let body = |length: u64| json!({ "encoding": "utf8", "byteLength": length });
-    let request = |url: &str| json!({ "url": url, "method": "POST", "headers": [], "body": body(2) });
-    let answer = json!({ "status": 500, "headers": [], "body": body(2), "complete": true, "error": null });
-    let frame = json!({
+    let body = |text: &str| json!({ "encoding": "utf8", "data": text });
+    let request = |url: &str, text: &str| json!({ "url": url, "method": "POST", "headers": [], "body": body(text) });
+    let answer = json!({ "status": 500, "headers": [], "body": body("cd"), "complete": true, "error": null });
+    let blob = json!({ "fileKey": "blob", "encoding": "utf8" });
+    let capture = json!({
         "capture": {
             "exchanges": [
-                { "upstreamId": "u1", "request": request("https://one"), "response": answer, "error": null },
-                { "upstreamId": "u2", "request": request("https://two"), "response": null, "error": "gone" },
+                { "upstreamId": "u1", "request": request("https://one", "ab"), "response": answer, "error": null },
+                { "upstreamId": "u2", "request": request("https://two", "ef"), "response": null, "error": "gone" },
             ],
-            "response": { "body": body(3), "complete": true, "error": null },
+            "response": { "body": blob, "complete": true, "error": null },
         },
-        "upstream": { "status": 200, "headers": [], "body": { "type": "bytes", "body": body(2) } },
+        "upstream": { "status": 200, "headers": [], "body": { "type": "bytes", "body": body("jk") } },
     });
     let fixture = with_record(
-        &[("up", format!("{frame}\nabcdefghijk").as_bytes())],
+        &[("up", capture.to_string().as_bytes()), ("blob", b"ghi")],
         ", upstream_id, response_upstream_body_descriptor",
         r#", 'u2', '{"key":"up","type":"capture"}'"#,
     )
@@ -736,12 +811,12 @@ async fn upstreams_that_may_not_be_seen_are_left_out() {
     assert_eq!(read(Some(&[])).await, json!([[], "ghi", null, null]));
 }
 
-/// A request body in a file that is gone.
-struct Unreadable;
+/// A request body of so many bytes in a file that is gone.
+struct Unreadable(u64);
 
 impl ReplayableBody for Unreadable {
     fn content_length(&self) -> u64 {
-        3
+        self.0
     }
 
     fn open(&self) -> BodyStream {
@@ -752,39 +827,82 @@ impl ReplayableBody for Unreadable {
 
 #[tokio::test]
 async fn an_unreadable_request_body_costs_only_itself() {
-    let fixture = Fixture::new(&vectors().setup).await;
-    let snapshot = RequestSnapshot {
-        method: "POST".into(),
-        path: "/v1/x".into(),
-        headers: Vec::new(),
-        body_length: 0,
-        stream_error: None,
-    };
-    let (repo, dumps) = (fixture.repo.clone(), Some(fixture.dumps.clone()));
-    let dump = DumpAccumulator::new(repo, "kept".into(), snapshot, Bytes::new(), 0, dumps, None);
-    for url in ["a", "b"] {
-        dump.http_capture()
-            .unwrap()
-            .begin(CapturedRequest {
-                upstream_id: "u1",
-                url,
-                method: "POST",
-                headers: &HttpHeaders::new(),
-                body: Some(match url {
-                    "a" => RequestBody::Replayable(Arc::new(Unreadable)),
-                    _ => RequestBody::Bytes(Bytes::from_static(b"abc")),
-                }),
-            })
-            .finish();
+    let fixture = Fixture::new().await;
+    let dump = fixture.accumulator(Bytes::new());
+    let gone = |length| RequestBody::Replayable(Arc::new(Unreadable(length)));
+    for body in [gone(3), RequestBody::Bytes(Bytes::from_static(b"abc")), gone(1_000)] {
+        send(&dump, body).finish();
     }
     dump.write_captured(CapturedResponse::default()).await.unwrap();
     let id = fixture.rows("SELECT id FROM dump_records").await[0][0].clone();
     let wire: Value = serde_json::from_str(&fixture.wire("kept", id.as_str().unwrap()).await.unwrap()).unwrap();
     let exchanges = &wire["capture"]["exchanges"];
-    assert_eq!(exchanges[0]["request"]["body"]["data"], "");
-    assert!(exchanges[0]["error"].as_str().unwrap().contains("the file is gone"));
+    for unreadable in [&exchanges[0], &exchanges[2]] {
+        assert_eq!(unreadable["request"]["body"]["data"], "");
+        assert!(unreadable["error"].as_str().unwrap().contains("the file is gone"));
+    }
     assert_eq!(exchanges[1]["request"]["body"]["data"], "YWJj");
     assert_eq!(exchanges[1]["error"], Value::Null);
+    let tables = fixture.tables().await;
+    assert_eq!(tables.spilled.len(), 1, "the capture");
+    assert_eq!(file_keys(fixture.files.path()).len(), 1);
+}
+
+/// A request that nobody waits for any more leaves no files, though bodies of
+/// it are on their way into some.
+#[tokio::test]
+async fn an_aborted_request_leaves_no_files() {
+    let fixture = Fixture::new().await;
+    let large = Bytes::from(vec![b'x'; 200_000]);
+    let dump = fixture.accumulator(large.clone());
+    let mut recorder = send(&dump, RequestBody::Bytes(large.clone()));
+    recorder.response(&ResponseHead {
+        status: 200,
+        headers: HttpHeaders::new(),
+    });
+    recorder.chunk(&large);
+    recorder.chunk(&large);
+    dump.write_aborted().await.unwrap();
+    recorder.chunk(&large);
+    recorder.finish();
+    assert!(fixture.tables().await.spilled.is_empty());
+    assert!(file_keys(fixture.files.path()).is_empty());
+}
+
+/// The view of a translated turn shares the blob of the answer it is of.
+#[tokio::test]
+async fn large_bodies_are_stored_once() {
+    let fixture = Fixture::new().await;
+    let dump = fixture.accumulator(Bytes::from(vec![b'x'; 1_000]));
+    dump.set_upstream_target_api(DumpTargetApi::OpenAIResponses);
+    let mut recorder = send(&dump, RequestBody::Bytes(Bytes::new()));
+    recorder.response(&ResponseHead {
+        status: 200,
+        headers: http_headers(&json!([["content-type", "text/plain"]])),
+    });
+    let answer = "é".repeat(100_000);
+    for chunk in answer.as_bytes().chunks(7_001) {
+        recorder.chunk(&Bytes::copy_from_slice(chunk));
+    }
+    recorder.finish();
+    dump.write_captured(CapturedResponse::default()).await.unwrap();
+    let tables = fixture.tables().await;
+    assert_eq!(tables.blobs.len(), 1);
+    let kinds: Vec<&Value> = tables.spilled.iter().map(|row| &row[1]).collect();
+    assert_eq!(
+        sorted(kinds.iter().map(|kind| kind.as_str().unwrap()).collect()),
+        ["dump-blob", "dump-request", "dump-response-upstream",]
+    );
+    assert!(tables.spilled.iter().all(|row| row[3] == "owned"));
+    let id = fixture.rows("SELECT id FROM dump_records").await[0][0].clone();
+    let wire: Value = serde_json::from_str(&fixture.wire("kept", id.as_str().unwrap()).await.unwrap()).unwrap();
+    let body = json!({ "encoding": "utf8", "data": answer });
+    assert_eq!(wire["capture"]["exchanges"][0]["response"]["body"], body);
+    assert_eq!(
+        wire["response"]["upstream"]["body"],
+        json!({ "type": "bytes", "body": body })
+    );
+    assert_eq!(wire["request"]["body"]["encoding"], "base64");
 }
 
 #[tokio::test]

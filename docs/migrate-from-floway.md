@@ -16,10 +16,11 @@ This way was tried with 0.1.0 and the original as of 2026-12-29, there and back.
   and do nothing.
 - **Floway on Cloudflare Workers cannot be moved this way.** Its data is not in
   a file, and the backups of the dashboard have another format.
-- **Requests recorded in detail are not readable across the two** if the
-  original is of 2026-12-29 or newer, which stores them differently. The list
-  shows them, and opening one fails. This only concerns API keys that have
-  recording turned on; usage and statistics are not affected.
+- **Requests recorded in detail do not open in 0.1.0** if the original is of
+  2026-12-29 or newer, which stores them differently. Later versions store them
+  the same way, and remove the ones of the older form at their first start, as
+  the original does. This only concerns API keys that have recording turned on;
+  usage and statistics are not affected.
 - The first start adds tables to the database. The original ignores them.
 
 Everything else that differs is in [compat-contract.md](compat-contract.md),
@@ -104,6 +105,7 @@ does not know what only the Rust server has:
   or LINUX DO do not work. Accounts without a password cannot sign in.
 - **Rules about groups of upstreams** are unknown to it: it refuses the requests
   of everyone they are for. Remove them first.
-- Requests that the Rust server recorded in detail do not open.
+- Requests that 0.1.0 recorded in detail do not open. Those of later versions do,
+  in an original of 2026-12-29 or newer.
 
 To have everything as it was before the move instead, restore the backup.

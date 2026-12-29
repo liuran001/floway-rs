@@ -4,12 +4,9 @@
 use std::io::{self, Read, Write};
 
 use anyhow::{Context as _, bail};
-use bytes::{Buf as _, Bytes};
 use floway_gateway_contracts::dump::{REDACTED_HEADER_VALUE, is_sensitive_header};
-use floway_http::{BodyStream, RequestBody};
 use floway_json::encode_base64;
 use floway_protocols::common::media_type::MediaType;
-use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 
 use crate::record::HeaderLines;
@@ -84,15 +81,71 @@ fn visit_utf8(body: &mut dyn Read, mut visit: impl FnMut(&str) -> io::Result<()>
     }
 }
 
-/// `chooseBodyEncoding`: text if the content type says so and the bytes agree.
-/// Bytes that are not declared to be text are not read.
+/// `createBodyEncodingTracker`: a body is text if its content type says so and
+/// the bytes, which come in pieces, agree.
+pub(crate) struct EncodingTracker {
+    is_text: bool,
+    /// The start of a character that the pieces so far end in.
+    cut: Vec<u8>,
+}
+
+impl EncodingTracker {
+    pub(crate) fn new(content_type: &str) -> Self {
+        Self {
+            is_text: MediaType::parse(content_type).is_some_and(|media| media.is_textual()),
+            cut: Vec::new(),
+        }
+    }
+
+    pub(crate) fn push(&mut self, mut piece: &[u8]) {
+        while self.is_text && !self.cut.is_empty() {
+            let Some((byte, rest)) = piece.split_first() else {
+                return;
+            };
+            self.cut.push(*byte);
+            piece = rest;
+            match std::str::from_utf8(&self.cut) {
+                Ok(_) => self.cut.clear(),
+                Err(error) => self.is_text = error.error_len().is_none(),
+            }
+        }
+        if !self.is_text {
+            return;
+        }
+        if let Err(error) = std::str::from_utf8(piece) {
+            self.is_text = error.error_len().is_none();
+            self.cut.extend_from_slice(&piece[error.valid_up_to()..]);
+        }
+    }
+
+    pub(crate) fn finish(&self) -> Encoding {
+        if self.is_text && self.cut.is_empty() {
+            Encoding::Utf8
+        } else {
+            Encoding::Base64
+        }
+    }
+}
+
+/// `detectBytesEncoding`.
+pub(crate) fn encoding_of(body: &[u8], content_type: &str) -> Encoding {
+    let mut tracker = EncodingTracker::new(content_type);
+    tracker.push(body);
+    tracker.finish()
+}
+
+/// `chooseBodyEncoding`. Bytes that are not declared to be text are not read.
 pub(crate) fn choose_encoding(body: &mut dyn Read, content_type: &str) -> io::Result<Encoding> {
-    let is_textual = MediaType::parse(content_type).is_some_and(|media| media.is_textual());
-    Ok(if is_textual && visit_utf8(body, |_| Ok(()))? {
-        Encoding::Utf8
-    } else {
-        Encoding::Base64
-    })
+    let mut tracker = EncodingTracker::new(content_type);
+    let mut buffer = vec![0; SLICE_BYTES];
+    while tracker.is_text {
+        let filled = fill(body, &mut buffer)?;
+        tracker.push(&buffer[..filled]);
+        if filled < buffer.len() {
+            break;
+        }
+    }
+    Ok(tracker.finish())
 }
 
 /// `renderBody`: the JSON of a `DumpBody`.
@@ -126,38 +179,6 @@ pub(crate) fn render_body(out: &mut dyn Write, encoding: Encoding, body: &mut dy
     Ok(())
 }
 
-struct StreamReader {
-    stream: BodyStream,
-    chunk: Bytes,
-    runtime: tokio::runtime::Handle,
-}
-
-impl Read for StreamReader {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        while self.chunk.is_empty() {
-            match self.runtime.block_on(self.stream.next()) {
-                Some(chunk) => self.chunk = chunk.map_err(io::Error::other)?,
-                None => return Ok(0),
-            }
-        }
-        let read = buffer.len().min(self.chunk.len());
-        self.chunk.copy_to_slice(&mut buffer[..read]);
-        Ok(read)
-    }
-}
-
-/// Reads a request body on a thread of the blocking pool.
-pub(crate) fn read_request_body(body: &RequestBody) -> Box<dyn Read + Send> {
-    match body {
-        RequestBody::Bytes(bytes) => Box::new(io::Cursor::new(bytes.clone())),
-        RequestBody::Replayable(body) => Box::new(StreamReader {
-            stream: body.open(),
-            chunk: Bytes::new(),
-            runtime: tokio::runtime::Handle::current(),
-        }),
-    }
-}
-
 pub(crate) fn write_json(out: &mut dyn Write, value: &impl Serialize) -> anyhow::Result<()> {
     serde_json::to_writer(out, value).context("Cannot write JSON")
 }
@@ -168,6 +189,7 @@ mod tests {
 
     fn render(content_type: &str, body: &[u8]) -> String {
         let encoding = choose_encoding(&mut &body[..], content_type).unwrap();
+        assert_eq!(encoding, encoding_of(body, content_type));
         let mut out = Vec::new();
         render_body(&mut out, encoding, &mut &body[..]).unwrap();
         String::from_utf8(out).unwrap()
@@ -187,6 +209,22 @@ mod tests {
             render("text/plain", b"a\xe2\x82"),
             r#"{"encoding":"base64","data":"YeKC"}"#
         );
+    }
+
+    #[test]
+    fn a_character_may_be_cut_between_pieces() {
+        let encoding = |pieces: &[&[u8]]| {
+            let mut tracker = EncodingTracker::new("text/plain");
+            pieces.iter().for_each(|piece| tracker.push(piece));
+            tracker.finish()
+        };
+        assert_eq!(
+            encoding(&[b"a\xf0", b"\x9f", b"", b"\x98\x80b\xe2", b"\x82\xac"]),
+            Encoding::Utf8
+        );
+        assert_eq!(encoding(&[b"a\xe2\x82", b"a"]), Encoding::Base64);
+        assert_eq!(encoding(&[b"\xe2", b"\x82"]), Encoding::Base64);
+        assert_eq!(encoding(&[b"\xff", b"a"]), Encoding::Base64);
     }
 
     #[test]

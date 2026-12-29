@@ -25,17 +25,17 @@ use floway_pricing::{
 };
 use floway_protocols::common::Frame;
 use floway_upstream_runtime::http::HttpCapture;
-use tokio::task::JoinHandle;
 
 use crate::broker::DumpBroker;
 use crate::events::DumpEvents;
 use crate::http_capture::Exchanges;
 use crate::record::{
-    HeaderLines, PreparedRequestBody, WriteBody, WriteCapture, WriteExchange, WriteRawResponse, WriteRecord,
-    WriteUpstream,
+    HeaderLines, WriteBody, WriteCapture, WriteExchange, WriteRawResponse, WriteRecord, WriteUpstream,
 };
+use crate::spill::{CapturedBody, DumpSession, PendingBody};
 use crate::store::DumpStore;
 use crate::ulid::ulid;
+use crate::wire::content_type_of;
 
 const MAX_ERROR_LENGTH: usize = 500;
 const MAX_FAILOVER_ATTEMPTS: usize = 16;
@@ -117,15 +117,34 @@ struct State {
 
 struct Payloads {
     dumps: Dumps,
+    session: DumpSession,
     exchanges: Exchanges,
-    /// Compressed while the upstream works on the request.
-    request_body: Mutex<Option<JoinHandle<std::io::Result<PreparedRequestBody>>>>,
+    request_body: Mutex<Option<PendingBody>>,
+}
+
+impl Payloads {
+    fn take_request_body(&self) -> Option<PendingBody> {
+        let mut body = self.request_body.lock().unwrap_or_else(PoisonError::into_inner);
+        body.take()
+    }
+
+    /// Deletes the files of a request that is not recorded.
+    async fn discard(&self) {
+        // A file must be written to its end before it can be deleted. What
+        // came of it does not matter any more.
+        self.exchanges.take().await;
+        if let Some(body) = self.take_request_body() {
+            let _ = body.finish().await;
+        }
+        self.session.discard().await;
+    }
 }
 
 /// Shared by the stages that serve one request.
 pub struct DumpAccumulator {
     repo: Repo,
     api_key_id: String,
+    record_id: String,
     request: RequestSnapshot,
     started_at: i64,
     request_log: Option<RequestLogConfig>,
@@ -149,7 +168,6 @@ pub fn one_line_error(message: &str) -> String {
 
 /// How a request ended, as far as its log entry cares.
 struct Ending {
-    record_id: String,
     completed_at: i64,
     status: u16,
     streamed: bool,
@@ -209,16 +227,23 @@ impl DumpAccumulator {
         dumps: Option<Dumps>,
         request_log: Option<RequestLogConfig>,
     ) -> Self {
-        let payloads = dumps.map(|dumps| Payloads {
-            dumps,
-            exchanges: Exchanges::default(),
-            request_body: Mutex::new(Some(tokio::task::spawn_blocking(move || {
-                PreparedRequestBody::new(&request_body)
-            }))),
+        let record_id = ulid(started_at);
+        let payloads = dumps.map(|dumps| {
+            let session = dumps
+                .store
+                .open_session(api_key_id.clone(), record_id.clone(), started_at);
+            let request_body = session.capture_request(request_body, content_type_of(&request.headers));
+            Payloads {
+                dumps,
+                exchanges: Exchanges::new(session.clone()),
+                session,
+                request_body: Mutex::new(Some(request_body)),
+            }
         });
         Self {
             repo,
             api_key_id,
+            record_id,
             request,
             started_at,
             request_log,
@@ -416,23 +441,28 @@ impl DumpAccumulator {
         Ok(())
     }
 
-    /// Logs a request whose client left before there was an answer.
+    /// Logs a request whose client left before there was an answer, if
+    /// requests are logged. There is no dump of it.
     pub async fn write_aborted(&self) -> anyhow::Result<()> {
         let completed_at = self.repo.now_ms();
         let upstream_id = self.resolved_upstream_id();
-        self.write_log(Ending {
-            record_id: ulid(completed_at),
-            completed_at,
-            status: 499,
-            streamed: false,
-            payload_bytes: 0,
-            error: None,
-            aborted: true,
-            has_dump: false,
-            upstream_id,
-            ttft_ms: None,
-        })
-        .await
+        let logged = self
+            .write_log(Ending {
+                completed_at,
+                status: 499,
+                streamed: false,
+                payload_bytes: 0,
+                error: None,
+                aborted: true,
+                has_dump: false,
+                upstream_id,
+                ttft_ms: None,
+            })
+            .await;
+        if let Some(payloads) = &self.payloads {
+            payloads.discard().await;
+        }
+        logged
     }
 
     fn resolved_upstream_id(&self) -> Option<String> {
@@ -442,13 +472,16 @@ impl DumpAccumulator {
 
     /// Writes the dump, if the key keeps any, and the log entry.
     pub async fn write_captured(&self, response: CapturedResponse) -> anyhow::Result<()> {
+        let exchanges = match &self.payloads {
+            Some(payloads) => payloads.exchanges.take().await,
+            None => Vec::new(),
+        };
         let completed_at = self.repo.now_ms();
         let upstream_id = self.resolved_upstream_id();
         let ending = {
             let state = self.state();
             let failed = |reason: &Option<String>| reason.clone().map(|reason| DumpErrorMeta::Failed { reason });
             Ending {
-                record_id: ulid(completed_at),
                 completed_at,
                 status: response.status,
                 streamed: response.streamed,
@@ -465,13 +498,21 @@ impl DumpAccumulator {
             }
         };
         if let Some(payloads) = &self.payloads {
-            self.write_dump(payloads, &ending, response).await?;
+            let written = self.write_dump(payloads, exchanges, &ending, response).await;
+            // What the record adopted stays.
+            payloads.discard().await;
+            written?;
         }
         self.write_log(ending).await
     }
 
-    async fn write_dump(&self, payloads: &Payloads, ending: &Ending, response: CapturedResponse) -> anyhow::Result<()> {
-        let exchanges = payloads.exchanges.take();
+    async fn write_dump(
+        &self,
+        payloads: &Payloads,
+        exchanges: Vec<WriteExchange>,
+        ending: &Ending,
+        response: CapturedResponse,
+    ) -> anyhow::Result<()> {
         let (metadata, response_body, upstream) = {
             let mut state = self.state();
             let events = std::mem::take(&mut state.events);
@@ -483,7 +524,7 @@ impl DumpAccumulator {
                 WriteBody::None
             };
             let metadata = PersistedDumpMetadata {
-                id: ending.record_id.clone(),
+                id: self.record_id.clone(),
                 started_at: self.started_at,
                 completed_at: ending.completed_at,
                 method: self.request.method.clone(),
@@ -503,11 +544,11 @@ impl DumpAccumulator {
             (metadata, response_body, upstream)
         };
         let request_body = payloads
-            .request_body
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-            .context("the request was dumped already")?;
+            .take_request_body()
+            .context("the request was dumped already")?
+            .finish()
+            .await
+            .context("Cannot keep the request body")?;
         let metadata = DumpMetadata {
             persisted: metadata,
             upstream: self.upstream_ref(ending.upstream_id.clone()).await?,
@@ -519,20 +560,17 @@ impl DumpAccumulator {
         });
         let record = WriteRecord {
             metadata: metadata.clone(),
-            capture: Some(WriteCapture {
+            capture: WriteCapture {
                 exchanges,
                 response: raw_response,
-            }),
+            },
             request_headers: self.request.headers.clone(),
-            request_body: request_body
-                .await
-                .context("Compressing the request body failed")?
-                .context("Cannot compress the request body")?,
+            request_body,
             response_headers: response.headers,
             response_body,
             upstream,
         };
-        payloads.dumps.store.put(self.api_key_id.clone(), record).await?;
+        payloads.dumps.store.put(payloads.session.clone(), record).await?;
         payloads.dumps.broker.publish(&self.api_key_id, metadata);
         Ok(())
     }
@@ -572,7 +610,7 @@ impl DumpAccumulator {
                 response_bytes: ending.payload_bytes,
             };
             RequestLogRecord {
-                id: ending.record_id,
+                id: self.record_id.clone(),
                 started_at: self.started_at,
                 created_at: ending.completed_at,
                 user_id: config.user_id,
@@ -621,7 +659,9 @@ fn upstream_view(state: &mut State, exchanges: &[WriteExchange]) -> Option<Write
         return Some(WriteUpstream {
             status: Some(error.status),
             headers: error.headers,
-            body: error.body.map_or(WriteBody::None, WriteBody::Bytes),
+            body: error
+                .body
+                .map_or(WriteBody::None, |body| WriteBody::Bytes(CapturedBody::Bytes(body))),
         });
     }
     let winner = match &state.upstream_id {

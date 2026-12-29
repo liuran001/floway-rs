@@ -1,6 +1,6 @@
 {
  "scenario": "openai-chat/auth-errors",
- "flowayCommit": "c691ea0c2d13dee091863355ec9dd06ae8645b22",
+ "flowayCommit": "1a1b7d51c936ec3d1c60188e8b9262a2e36d7cf4",
  "mockPort": 18799,
  "seed": {
   "rows": {
@@ -13,23 +13,23 @@
      "scope_key": "upstreams",
      "sort_order": 0,
      "values_json": "{\"Model.Use\":true}",
-     "created_at": "2026-12-28T14:45:39.437Z",
-     "updated_at": "2026-12-28T14:45:39.437Z"
+     "created_at": "2026-12-29T05:38:04.657Z",
+     "updated_at": "2026-12-29T05:38:04.657Z"
     }
    ],
    "api_keys": [
     {
-     "id": "4e8dbe37-5a9f-4469-8fdf-4586dfa2129b",
+     "id": "8517b4d4-68c2-43ca-8508-341d0dd9aac9",
      "user_id": 1,
      "name": "parity",
      "key": "sk-parity-key",
      "enabled": 1,
-     "created_at": "2026-12-28T14:45:45.357Z",
+     "created_at": "2026-12-29T05:38:06.554Z",
      "last_used_at": null,
      "upstream_ids": null,
      "deleted_at": null,
      "dump_retention_seconds": null,
-     "server_secret": "e006a37d5141e16e3884ee7c0665d57d8d217f6cfa201b9d1f4d3f03de81d5ed"
+     "server_secret": "d901d11b9f6abcfff4199d7a58228db7569d846f86661ca929047c5518dae4e5"
     }
    ],
    "cleanup_backfills": [
@@ -62,7 +62,7 @@
      "backend": "disabled",
      "tavily_api_key": "",
      "microsoft_web_iq_api_key": "",
-     "updated_at": "2026-12-28T14:45:39.467Z",
+     "updated_at": "2026-12-29T05:38:04.673Z",
      "jina_api_key": "",
      "passthrough_openai_search": 0,
      "alpha_search_upstream_id": "",
@@ -73,7 +73,7 @@
     {
      "id": 1,
      "site_name": null,
-     "updated_at": "2026-12-28T14:45:40.105Z",
+     "updated_at": "2026-12-29T05:38:04.985Z",
      "request_log_enabled": 1,
      "request_log_retention_days": null,
      "request_log_record_ip": 1,
@@ -90,7 +90,7 @@
    ],
    "upstream_models": [
     {
-     "upstream_id": "up_9037538f21454443a6e98385",
+     "upstream_id": "up_7ef7bfad85fa42b5b6857350",
      "model_id": "mock-model",
      "upstream_model_id": "mock-model",
      "kind": "generation",
@@ -101,13 +101,13 @@
    ],
    "upstreams": [
     {
-     "id": "up_9037538f21454443a6e98385",
+     "id": "up_7ef7bfad85fa42b5b6857350",
      "kind": "custom",
      "name": "Parity mock",
      "enabled": 1,
      "sort_order": 0,
-     "created_at": "2026-12-28T14:45:45.319Z",
-     "updated_at": "2026-12-28T14:45:45.319Z",
+     "created_at": "2026-12-29T05:38:06.523Z",
+     "updated_at": "2026-12-29T05:38:06.523Z",
      "config_json": "{\"apiKey\":\"sk-upstream-secret\",\"baseUrl\":\"http://127.0.0.1:18799\",\"endpoints\":{\"openaiChatCompletions\":{}},\"ingressHeadersRules\":[],\"modelsFetch\":{\"authStyle\":\"bearer\",\"enabled\":true,\"endpoint\":\"/v1/models\"},\"openaiResponsesRetentionSeconds\":0,\"openaiResponsesWebSocket\":false}",
      "state_json": null,
      "option_overrides": "{}",
@@ -116,13 +116,13 @@
      "model_prefix": null,
      "model_prefix_addressable": null,
      "model_prefix_listed": null,
-     "models_cache_revision": 45,
-     "models_cache_fetched_at": 1798469145371,
+     "models_cache_revision": 46,
+     "models_cache_fetched_at": 1798522686548,
      "models_cache_error_message": null,
      "models_cache_error_at": null,
      "models_cache_failure_count": 0,
      "hue": 210,
-     "version": 243303851473506,
+     "version": 235245724463441,
      "usage_refresh_interval_minutes": 0
     }
    ],
@@ -132,7 +132,7 @@
      "username": "admin",
      "password_hash": null,
      "is_admin": 1,
-     "created_at": "2026-12-28T14:45:39.437Z",
+     "created_at": "2026-12-29T05:38:04.657Z",
      "deleted_at": null,
      "password_change_required": 0,
      "enabled": 1
@@ -242,7 +242,7 @@
      "upstream_ids": null,
      "deleted_at": null,
      "dump_retention_seconds": null,
-     "server_secret": "e006a37d5141e16e3884ee7c0665d57d8d217f6cfa201b9d1f4d3f03de81d5ed"
+     "server_secret": "d901d11b9f6abcfff4199d7a58228db7569d846f86661ca929047c5518dae4e5"
     }
    ],
    "cleanup_backfills": [
@@ -359,13 +359,13 @@
      "model_prefix": null,
      "model_prefix_addressable": null,
      "model_prefix_listed": null,
-     "models_cache_revision": 45,
+     "models_cache_revision": 46,
      "models_cache_fetched_at": "<epoch-ms>",
      "models_cache_error_message": null,
      "models_cache_error_at": null,
      "models_cache_failure_count": 0,
      "hue": 210,
-     "version": 243303851473506,
+     "version": 235245724463441,
      "usage_refresh_interval_minutes": 0
     }
    ],

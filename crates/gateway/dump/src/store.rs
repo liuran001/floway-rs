@@ -1,10 +1,11 @@
 //! Dumps: rows in the database, bodies in files. Port of
 //! `gateway/dump/src/dump-store.ts`, `record-wire.ts` and `storage-codec.ts`.
 //!
-//! A body lives at `dumps/v1/{key}/{YYYYMMDDHH}/{record}-{uuid}.{side}.gz`.
-//! The hour is there for people; what is kept and collected is up to the
-//! `spilled_files` registry.
+//! What went over the wire for a record is one file of JSON, in which a large
+//! body is but the name of a file of its own. `dump_record_blobs` ties those
+//! to the record.
 
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::pin::Pin;
 
@@ -12,10 +13,8 @@ use anyhow::{anyhow, bail};
 use bytes::Bytes;
 use floway_gateway_contracts::dump::{DumpMetadata, DumpUpstreamRef};
 use floway_gateway_repo::row::Row;
-use floway_gateway_repo::spilled_files::SPILLED_FILE_STAGE_GRACE_MS;
 use floway_gateway_repo::upstreams::{read_hue_column, read_kind_column};
 use floway_gateway_repo::{Ctx, Repo};
-use floway_json::date;
 use floway_platform::FileStore;
 use futures_util::Stream;
 use rusqlite::types::Value as SqlValue;
@@ -25,9 +24,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use crate::capture::{CaptureFile, write_capture};
+use crate::capture::{CaptureFile, EncodedCapture, StoredBody};
 use crate::record::{HeaderLines, WriteBody, WriteRecord};
-use crate::wire::{choose_encoding, content_type_of, render_body, write_json};
+use crate::spill::{CapturedBody, DumpSession, RecordFile, SPILL_THRESHOLD_BYTES, Side};
+use crate::wire::{Encoding, choose_encoding, content_type_of, encoding_of, render_body, write_json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -44,6 +44,9 @@ struct BodyDescriptor {
     key: String,
     #[serde(rename = "type")]
     kind: BodyType,
+    /// Older records do not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    encoding: Option<Encoding>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -72,6 +75,7 @@ pub type DumpWireStream = Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>;
 #[derive(Clone)]
 pub struct DumpStore {
     repo: Repo,
+    spill_threshold: usize,
 }
 
 fn read_json<T: DeserializeOwned>(text: &str, context: impl FnOnce() -> String) -> anyhow::Result<T> {
@@ -121,42 +125,66 @@ const DUMP_SOURCE: &str = "FROM dump_records d LEFT JOIN upstreams u ON u.id = d
      JOIN api_keys k ON k.id = d.key_id AND k.deleted_at IS NULL AND k.dump_retention_seconds IS NOT NULL";
 const UPSTREAM_COLUMNS: &str = "d.upstream_id, u.name AS upstream_name, u.kind AS upstream_kind, u.hue AS upstream_hue";
 
-/// Names the files of one record.
-struct BodyPaths<'r> {
-    repo: &'r Repo,
-    prefix: String,
-    staged: Vec<serde_json::Value>,
+/// The blobs a record is to own, and their index.
+pub(crate) struct Blobs<'s> {
+    session: &'s DumpSession,
+    completed_at: i64,
+    adopted: BTreeMap<String, i64>,
 }
 
-impl BodyPaths<'_> {
-    fn add(&mut self, side: &str, owner_kind: &str) -> String {
-        let mut uuid = self.repo.random_bytes::<16>();
-        uuid[6] = (uuid[6] & 0x0f) | 0x40;
-        uuid[8] = (uuid[8] & 0x3f) | 0x80;
-        let hex = floway_json::encode_hex(&uuid);
-        let key = format!(
-            "{}-{}-{}-{}-{}-{}.{side}.gz",
-            self.prefix,
-            &hex[..8],
-            &hex[8..12],
-            &hex[12..16],
-            &hex[16..20],
-            &hex[20..]
-        );
-        self.staged.push(json!({ "fileKey": key, "ownerKind": owner_kind }));
-        key
+impl Blobs<'_> {
+    /// `encodeCaptureBody`: a body as a capture has it.
+    pub(crate) fn store(&mut self, body: CapturedBody, content_type: &str) -> anyhow::Result<StoredBody> {
+        let body = match body {
+            CapturedBody::Spilled(body) => {
+                let index = body
+                    .blob_index
+                    .ok_or_else(|| anyhow!("dump file {} is the request of the client, not a blob", body.key))?;
+                self.adopted.insert(body.key.clone(), index);
+                return Ok(StoredBody::blob(body.key, body.encoding));
+            }
+            CapturedBody::Bytes(body) => body,
+        };
+        let encoding = encoding_of(&body, content_type);
+        if body.len() < self.session.threshold() {
+            return Ok(StoredBody::inline(body, encoding));
+        }
+        let side = self.session.next_blob();
+        let file = self.session.file(side, self.completed_at);
+        self.session.stage(std::slice::from_ref(&file))?;
+        put_bytes(self.session.repo().files(), &file.key, &body)?;
+        if let Side::Blob(index) = side {
+            self.adopted.insert(file.key.clone(), index);
+        }
+        Ok(StoredBody::blob(file.key, encoding))
     }
 }
 
 impl DumpStore {
     pub fn new(repo: Repo) -> Self {
-        Self { repo }
+        Self {
+            repo,
+            spill_threshold: SPILL_THRESHOLD_BYTES,
+        }
+    }
+
+    /// `spillThresholdBytes`: the length from which a body has its own file.
+    #[must_use]
+    pub fn with_spill_threshold(self, bytes: usize) -> Self {
+        Self {
+            spill_threshold: bytes,
+            ..self
+        }
+    }
+
+    pub(crate) fn open_session(&self, key_id: String, record_id: String, started_at: i64) -> DumpSession {
+        DumpSession::new(self.repo.clone(), key_id, record_id, started_at, self.spill_threshold)
     }
 
     /// Writes the files before the row: a failure in between leaves files the
     /// sweep collects, not a record whose bodies are missing.
-    pub async fn put(&self, key_id: String, record: WriteRecord) -> anyhow::Result<()> {
-        self.repo.blocking(move |repo| put(repo, &key_id, record)).await
+    pub(crate) async fn put(&self, session: DumpSession, record: WriteRecord) -> anyhow::Result<()> {
+        self.repo.blocking(move |_| put(&session, record)).await
     }
 
     /// Newest first. Records past the key's retention are left out even before
@@ -200,7 +228,7 @@ impl DumpStore {
     }
 }
 
-fn put(repo: &Repo, key_id: &str, record: WriteRecord) -> anyhow::Result<()> {
+fn put(session: &DumpSession, record: WriteRecord) -> anyhow::Result<()> {
     let WriteRecord {
         metadata,
         capture,
@@ -210,119 +238,130 @@ fn put(repo: &Repo, key_id: &str, record: WriteRecord) -> anyhow::Result<()> {
         response_body,
         upstream,
     } = record;
+    let (repo, key_id) = (session.repo(), session.key_id());
     let files = repo.files();
     let id = &metadata.persisted.id;
     let created_at = metadata.persisted.completed_at;
 
-    let hour: String = date::iso_string(created_at)[..13]
-        .chars()
-        .filter(char::is_ascii_digit)
-        .collect();
-    let mut paths = BodyPaths {
-        repo,
-        prefix: format!("dumps/v1/{key_id}/{hour}/{id}"),
-        staged: Vec::new(),
+    let mut staged: Vec<RecordFile> = Vec::new();
+    let mut add = |side| {
+        staged.push(session.file(side, created_at));
+        staged[staged.len() - 1].key.clone()
     };
-    let is_stored = |body: &WriteBody| match body {
-        WriteBody::Stream(_) => true,
-        WriteBody::Bytes(body) => !body.is_empty(),
-        WriteBody::None => false,
+    // One that was spilled has its file.
+    let request_key = match &request_body {
+        CapturedBody::Bytes(body) if !body.is_empty() => Some(add(Side::Request)),
+        _ => None,
     };
-    let has_upstream = capture.is_some() || upstream.as_ref().is_some_and(|upstream| is_stored(&upstream.body));
-    let request_key = (request_body.decoded_length > 0).then(|| paths.add("req", "dump-request"));
-    let response_key = is_stored(&response_body).then(|| paths.add("resp", "dump-response"));
-    let upstream_key = has_upstream.then(|| paths.add("resp.up", "dump-response-upstream"));
-    if !paths.staged.is_empty() {
-        let staged = serde_json::Value::from(paths.staged).to_string();
-        let collect_after = repo.now_ms() + SPILLED_FILE_STAGE_GRACE_MS;
-        repo.call_blocking(|repo| {
-            repo.run(
-                "INSERT INTO spilled_files (file_key, owner_kind, owner_key, state, collect_after)
-                 SELECT
-                   json_extract(value, '$.fileKey'),
-                   json_extract(value, '$.ownerKind'),
-                   json_array(?, ?),
-                   'staged',
-                   ?
-                 FROM json_each(?)",
-                params![key_id, id, collect_after, staged],
-            )
-        })?;
-    }
+    let response_key = match &response_body {
+        WriteBody::Stream(_) => Some(add(Side::Response)),
+        WriteBody::Bytes(body) if !body.is_empty() => Some(add(Side::Response)),
+        _ => None,
+    };
+    let capture_key = add(Side::Upstream);
+    session.stage(&staged)?;
 
-    let descriptor =
-        |key: String, kind| -> anyhow::Result<String> { Ok(serde_json::to_string(&BodyDescriptor { key, kind })?) };
-    let request_descriptor = match request_key {
-        Some(key) => {
-            files.put_blocking(&key, &request_body.gzip)?;
-            Some(descriptor(key, BodyType::Bytes)?)
+    let request_descriptor = match (request_key, request_body) {
+        (Some(key), CapturedBody::Bytes(body)) => {
+            put_bytes(files, &key, &body)?;
+            Some(BodyDescriptor {
+                key,
+                kind: BodyType::Bytes,
+                encoding: Some(encoding_of(&body, content_type_of(&request_headers))),
+            })
         }
-        None => None,
+        (_, CapturedBody::Spilled(body)) => Some(BodyDescriptor {
+            key: body.key,
+            kind: BodyType::Bytes,
+            encoding: Some(body.encoding),
+        }),
+        (None, CapturedBody::Bytes(_)) => None,
     };
     let has_response = !matches!(response_body, WriteBody::None);
-    let response_descriptor = match response_key {
-        Some(key) => {
-            let kind = put_body(files, &key, response_body)?;
-            Some(descriptor(key, kind)?)
-        }
-        None => None,
-    };
-    let upstream_descriptor = match (upstream_key, capture, upstream) {
-        (Some(key), Some(capture), upstream) => {
-            files.put_gzip_blocking(&key, |out| {
-                write_capture(out, capture, content_type_of(&response_headers), upstream, files)
+    let response_content_type = content_type_of(&response_headers);
+    let response_descriptor = match (response_key, response_body) {
+        (Some(key), WriteBody::Stream(events)) => {
+            let texts = events.into_json(files)?;
+            files.put_gzip_blocking::<anyhow::Error>(&key, |out| {
+                texts.iter().try_for_each(|text| Ok(out.write_all(text.as_bytes())?))
             })?;
-            Some(descriptor(key, BodyType::Capture)?)
+            Some(BodyDescriptor {
+                key,
+                kind: BodyType::Events,
+                encoding: None,
+            })
         }
-        (Some(key), None, Some(upstream)) => {
-            let kind = put_body(files, &key, upstream.body)?;
-            Some(descriptor(key, kind)?)
+        (Some(key), WriteBody::Bytes(body)) => {
+            put_bytes(files, &key, &body)?;
+            Some(BodyDescriptor {
+                key,
+                kind: BodyType::Bytes,
+                encoding: Some(encoding_of(&body, response_content_type)),
+            })
         }
         _ => None,
     };
+    let mut blobs = Blobs {
+        session,
+        completed_at: created_at,
+        adopted: BTreeMap::new(),
+    };
+    let capture = EncodedCapture::new(capture, response_content_type, upstream, files, &mut blobs)?;
+    files.put_gzip_blocking(&capture_key, |out| capture.write(out))?;
+    let capture_descriptor = BodyDescriptor {
+        key: capture_key,
+        kind: BodyType::Capture,
+        encoding: None,
+    };
 
+    let descriptor = |body: &BodyDescriptor| serde_json::to_string(body);
+    let request_descriptor = request_descriptor.as_ref().map(descriptor).transpose()?;
+    let response_descriptor = response_descriptor.as_ref().map(descriptor).transpose()?;
+    let capture_descriptor = descriptor(&capture_descriptor)?;
     let upstream_id = metadata.upstream.as_ref().map(|upstream| &upstream.id);
     let metadata_json = serde_json::to_string(&metadata.persisted)?;
     let request_headers = serde_json::to_string(&request_headers)?;
     let response_headers = has_response
         .then(|| serde_json::to_string(&response_headers))
         .transpose()?;
+    let adopted = blobs.adopted.iter();
+    let adopted: Vec<_> = adopted
+        .map(|(key, index)| json!({ "fileKey": key, "blobIndex": index }))
+        .collect();
     repo.call_blocking(|repo| {
-        repo.run(
-            "INSERT INTO dump_records
-             (key_id, id, created_at, upstream_id, meta_json, request_headers_json, response_headers_json, request_body_descriptor, response_body_descriptor, response_upstream_body_descriptor)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            params![
-                key_id,
-                id,
-                created_at,
-                upstream_id,
-                metadata_json,
-                request_headers,
-                response_headers,
-                request_descriptor,
-                response_descriptor,
-                upstream_descriptor,
-            ],
-        )
-    })?;
-    Ok(())
+        repo.atomic(|| {
+            repo.run(
+                "INSERT INTO dump_records
+                 (key_id, id, created_at, upstream_id, meta_json, request_headers_json, response_headers_json, request_body_descriptor, response_body_descriptor, response_upstream_body_descriptor)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    key_id,
+                    id,
+                    created_at,
+                    upstream_id,
+                    metadata_json,
+                    request_headers,
+                    response_headers,
+                    request_descriptor,
+                    response_descriptor,
+                    capture_descriptor,
+                ],
+            )?;
+            if !adopted.is_empty() {
+                repo.run(
+                    "INSERT INTO dump_record_blobs (key_id, record_id, blob_index, file_key)
+                     SELECT ?, ?, json_extract(value, '$.blobIndex'), json_extract(value, '$.fileKey')
+                     FROM json_each(?)",
+                    params![key_id, id, serde_json::Value::from(adopted).to_string()],
+                )?;
+            }
+            Ok(())
+        })
+    })
 }
 
-fn put_body(files: &FileStore, key: &str, body: WriteBody) -> anyhow::Result<BodyType> {
-    let (texts, bytes, kind) = match body {
-        WriteBody::Stream(events) => (events.into_json(files)?, Bytes::new(), BodyType::Events),
-        WriteBody::Bytes(bytes) => (Vec::new(), bytes, BodyType::Bytes),
-        WriteBody::None => unreachable!("an absent body has no file"),
-    };
-    files.put_gzip_blocking::<anyhow::Error>(key, |out| {
-        for text in &texts {
-            out.write_all(text.as_bytes())?;
-        }
-        out.write_all(&bytes)?;
-        Ok(())
-    })?;
-    Ok(kind)
+fn put_bytes(files: &FileStore, key: &str, bytes: &[u8]) -> anyhow::Result<()> {
+    files.put_gzip_blocking::<anyhow::Error>(key, |out| Ok(out.write_all(bytes)?))
 }
 
 fn list(repo: Ctx<'_>, key_id: &str, options: DumpListOptions) -> anyhow::Result<Vec<DumpMetadata>> {
@@ -436,10 +475,10 @@ struct RecordWire {
     upstream_body: Option<BodyDescriptor>,
 }
 
-fn open_body(files: &FileStore, body: &BodyDescriptor) -> anyhow::Result<Box<dyn Read + Send>> {
-    match files.open_gzip_blocking(&body.key)? {
+pub(crate) fn open_body(files: &FileStore, key: &str) -> anyhow::Result<Box<dyn Read + Send>> {
+    match files.open_gzip_blocking(key)? {
         Some(file) => Ok(Box::new(file)),
-        None => bail!("dump body missing for key={}", body.key),
+        None => bail!("dump body missing for key={key}"),
     }
 }
 
@@ -488,10 +527,12 @@ impl RecordWire {
         let Some(mut wire) = found.into_iter().next() else {
             return Ok(None);
         };
-        // Opened here, so that a missing or broken file is reported before the
-        // answer starts.
+        // Read here, so that a missing or broken file is reported before the
+        // answer starts. Large bodies are not in it.
         if let Some(body) = wire.upstream_body.take_if(|body| body.kind == BodyType::Capture) {
-            wire.capture = Some(CaptureFile::open(open_body(&wire.files, &body)?)?);
+            let mut text = String::new();
+            open_body(files, &body.key)?.read_to_string(&mut text)?;
+            wire.capture = Some(CaptureFile::parse(&text, &context("capture"))?);
         }
         if let Some(seen) = seen_upstreams {
             if wire.metadata.upstream.is_none() {
@@ -510,14 +551,14 @@ impl RecordWire {
         body: Option<&BodyDescriptor>,
         content_type: &str,
     ) -> anyhow::Result<()> {
-        let open = || -> anyhow::Result<Box<dyn Read + Send>> {
-            match body {
-                Some(body) => open_body(&self.files, body),
-                None => Ok(Box::new(io::empty())),
-            }
+        let Some(body) = body else {
+            return render_body(out, encoding_of(&[], content_type), &mut io::empty());
         };
-        let encoding = choose_encoding(&mut *open()?, content_type)?;
-        render_body(out, encoding, &mut *open()?)
+        let encoding = match body.encoding {
+            Some(encoding) => encoding,
+            None => choose_encoding(&mut *open_body(&self.files, &body.key)?, content_type)?,
+        };
+        render_body(out, encoding, &mut *open_body(&self.files, &body.key)?)
     }
 
     fn render_stored(
@@ -529,7 +570,7 @@ impl RecordWire {
         match body {
             Some(body) if body.kind == BodyType::Events => {
                 out.write_all(br#"{"type":"stream","events":"#)?;
-                io::copy(&mut open_body(&self.files, body)?, out)?;
+                io::copy(&mut open_body(&self.files, &body.key)?, out)?;
             }
             body => {
                 out.write_all(br#"{"type":"bytes","body":"#)?;
@@ -542,12 +583,12 @@ impl RecordWire {
 
     /// `renderDumpRecordWire`.
     fn render(mut self, out: &mut dyn Write) -> anyhow::Result<()> {
-        let mut capture = self.capture.take();
+        let capture = self.capture.take();
         let metadata = &self.metadata.persisted;
         out.write_all(b"{")?;
-        if let Some(capture) = &mut capture {
+        if let Some(capture) = &capture {
             out.write_all(br#""capture":"#)?;
-            capture.render_capture(out)?;
+            capture.render_capture(out, &self.files)?;
             out.write_all(b",")?;
         }
         out.write_all(br#""meta":"#)?;
@@ -570,9 +611,9 @@ impl RecordWire {
             None => out.write_all(br#"{"type":"none"}"#)?,
             Some(headers) => self.render_stored(out, self.response_body.as_ref(), content_type_of(headers))?,
         }
-        if let Some(capture) = capture.as_mut().filter(|capture| capture.has_upstream()) {
+        if let Some(upstream) = capture.as_ref().and_then(CaptureFile::upstream) {
             out.write_all(br#","upstream":"#)?;
-            capture.render_upstream(out)?;
+            upstream.render(out, &self.files)?;
         } else if let Some(body) = &self.upstream_body {
             // Its status and headers were not kept in this older form.
             out.write_all(br#","upstream":{"status":null,"headers":[],"body":"#)?;

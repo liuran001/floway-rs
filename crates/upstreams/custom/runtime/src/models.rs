@@ -2,14 +2,17 @@
 //!
 //! The listing may be OpenAI's (`data` with `created`), Anthropic's (`data`
 //! with `created_at`), one of Floway or a superset of these, or Gemini's
-//! (`models` with `name`, in pages). A model needs an id; whatever else it
-//! states is taken where it is well formed and ignored otherwise.
+//! (`models` with `name`). Each may come in pages, which are followed to the
+//! last. A model needs an id; whatever else it states is taken where it is well
+//! formed and ignored otherwise.
 
-use anyhow::Result;
+use std::collections::HashSet;
+
+use anyhow::{Result, anyhow};
 use floway_http::{FetchRequest, Fetcher};
 use floway_json::string::{encode_uri_component, trim};
 use floway_json::{date, read_finite};
-use floway_upstream_runtime::models_fetch::fetch_upstream_models;
+use floway_upstream_runtime::models_fetch::{UpstreamModelsUnavailableError, fetch_upstream_models};
 use floway_upstream_shared::client_profiles::{ClientProfile, claude_code_client_profile_options};
 use floway_upstream_shared::endpoints::{ModelEndpoint, ModelEndpoints, ModelKind, parse_model_kind};
 use floway_upstream_shared::model::{
@@ -22,6 +25,7 @@ use floway_upstream_shared::model_config::{
 use floway_upstream_shared::record::UpstreamRecord;
 use floway_upstream_shared::url::join_base_and_path;
 use serde_json::{Map, Value};
+use url::form_urlencoded;
 
 use crate::config::{CustomAuthStyle, CustomUpstreamConfig, custom_config};
 use crate::default_options;
@@ -111,38 +115,95 @@ fn listed_gemini_model(value: &Value) -> Option<ListedModel> {
     Some(ListedModel { model, kind: None })
 }
 
+/// Keeps an upstream that misbehaves from having the catalog listed forever.
+/// Even at Anthropic's default page size of 20 models, 100 pages accommodates
+/// 2,000 models.
+const MAX_MODELS_PAGES: usize = 100;
+
+/// `CustomModelsPageCursor`: the query parameter that asks for the next page:
+/// `pageToken` of Gemini, `after_id` of Anthropic or `after` of OpenAI.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct PageCursor {
+    param: &'static str,
+    value: String,
+}
+
 struct Page {
     models: Vec<ListedModel>,
-    next_page_token: Option<String>,
+    next: Option<PageCursor>,
+}
+
+/// `cursorParamForDataPage`. OpenAI's list declares `object: "list"` and pages
+/// with `after`; Anthropic's has no `object` and pages with `after_id`.
+/// <https://docs.anthropic.com/en/api/models-list>
+/// <https://github.com/anthropics/anthropic-sdk-typescript/blob/36669d1d1fb1e2fc17c687b97b3cf6291d5ee919/src/core/pagination.ts#L172-L217>
+/// <https://platform.openai.com/docs/api-reference/models/list>
+/// <https://github.com/openai/openai-node/blob/cfaf336ad1288a2bd5f656a32d595926f117fa05/src/core/pagination.ts#L160-L248>
+fn data_cursor_param(listing: &Map<String, Value>, auth_style: CustomAuthStyle) -> &'static str {
+    if listing.get("object").is_some_and(|object| object == "list") {
+        return "after";
+    }
+    let is_anthropic =
+        auth_style == CustomAuthStyle::XApiKey || listing.contains_key("first_id") || listing.contains_key("last_id");
+    if is_anthropic { "after_id" } else { "after" }
 }
 
 /// `parseCustomModelsPage`.
 /// <https://ai.google.dev/api/models#method:-models.list>
-fn page(listing: &Value) -> Option<Page> {
+fn page(listing: &Value, auth_style: CustomAuthStyle) -> Option<Page> {
     let listing = listing.as_object()?;
     let entries = |key: &str| listing.get(key).and_then(Value::as_array);
     if let Some(models) = entries("models") {
         return Some(Page {
             models: models.iter().filter_map(listed_gemini_model).collect(),
-            next_page_token: text(listing, "nextPageToken"),
+            next: text(listing, "nextPageToken").map(|value| PageCursor {
+                param: "pageToken",
+                value,
+            }),
         });
     }
-    Some(Page {
-        models: entries("data")?.iter().filter_map(listed_model).collect(),
-        next_page_token: None,
-    })
+    let data = entries("data")?;
+    let models: Vec<ListedModel> = data.iter().filter_map(listed_model).collect();
+    let has_more = listing.get("has_more") == Some(&Value::Bool(true)) && !data.is_empty();
+    let last_id = || text(listing, "last_id").or_else(|| Some(models.last()?.model.id.clone()));
+    let next = has_more.then(last_id).flatten().map(|value| PageCursor {
+        param: data_cursor_param(listing, auth_style),
+        value,
+    });
+    Some(Page { models, next })
+}
+
+/// `withModelsCursor`: `path` with the cursor in its query, in place of one an
+/// operator's endpoint already has.
+fn with_cursor(path: &str, cursor: &PageCursor) -> String {
+    let Some((path, query)) = path.split_once('?') else {
+        return format!("{path}?{}={}", cursor.param, encode_uri_component(&cursor.value));
+    };
+    let mut pairs: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+    // As `URLSearchParams.set` does: the first one is replaced, the others go.
+    let mut value = Some(cursor.value.clone());
+    pairs.retain_mut(|(name, stated)| {
+        if name != cursor.param {
+            return true;
+        }
+        value.take().map(|value| *stated = value).is_some()
+    });
+    pairs.extend(value.map(|value| (cursor.param.to_owned(), value)));
+    let query = form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(pairs)
+        .finish();
+    format!("{path}?{query}")
 }
 
 /// `customFetchModels`: the request for a page.
-fn listing_request(config: &CustomUpstreamConfig, page_token: Option<&str>) -> FetchRequest {
+fn listing_request(config: &CustomUpstreamConfig, cursor: Option<&PageCursor>) -> FetchRequest {
     let fetch = &config.models_fetch;
     let mut path = match &fetch.endpoint {
         Some(endpoint) => endpoint.clone(),
         None => fetch.auth_style.default_models_endpoint().to_owned(),
     };
-    if let Some(token) = page_token {
-        path.push(if path.contains('?') { '&' } else { '?' });
-        path += &format!("pageToken={}", encode_uri_component(token));
+    if let Some(cursor) = cursor {
+        path = with_cursor(&path, cursor);
     }
     let key = config.api_key.clone();
     let headers = match fetch.auth_style {
@@ -168,16 +229,30 @@ pub struct Listing(Vec<ListedModel>);
 /// `fetchCustomModels`.
 pub async fn fetch_models(config: &CustomUpstreamConfig, fetcher: &dyn Fetcher) -> Result<Listing> {
     let mut models = Vec::new();
-    let mut page_token: Option<String> = None;
-    loop {
-        let request = listing_request(config, page_token.as_deref());
-        let listed = fetch_upstream_models(fetcher.fetch(request), |listing| page(&listing)).await?;
-        models.extend(listed.models);
-        page_token = listed.next_page_token;
-        if page_token.is_none() {
+    let mut seen_ids = HashSet::new();
+    let mut seen_cursors = HashSet::new();
+    let mut cursor: Option<PageCursor> = None;
+    let auth_style = config.models_fetch.auth_style;
+    for _ in 0..MAX_MODELS_PAGES {
+        let request = listing_request(config, cursor.as_ref());
+        let listed = fetch_upstream_models(fetcher.fetch(request), |listing| page(&listing, auth_style)).await?;
+        let new = |listed: &ListedModel| seen_ids.insert(listed.model.id.clone());
+        models.extend(listed.models.into_iter().filter(new));
+        let Some(next) = listed.next else {
             return Ok(Listing(models));
+        };
+        if !seen_cursors.insert(next.clone()) {
+            let repeated = anyhow!(
+                "Upstream /models pagination repeated cursor {}={}",
+                next.param,
+                next.value
+            );
+            return Err(UpstreamModelsUnavailableError::failed(repeated).into());
         }
+        cursor = Some(next);
     }
+    let endless = anyhow!("Upstream /models pagination exceeded {MAX_MODELS_PAGES} pages");
+    Err(UpstreamModelsUnavailableError::failed(endless).into())
 }
 
 const EMBEDDINGS: ModelEndpoints = ModelEndpoints::of(&[ModelEndpoint::OpenaiEmbeddings]);

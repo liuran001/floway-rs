@@ -10,6 +10,7 @@ mod capture;
 mod events;
 mod http_capture;
 pub mod record;
+mod spill;
 mod store;
 pub mod ulid;
 mod wire;

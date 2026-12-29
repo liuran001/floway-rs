@@ -615,10 +615,10 @@ index 11b0fc5..632ae40 100644
  
  it('loads a page once for the pointer and the click after it', async () => {
 diff --git a/web/app/__tests__/routes/dashboard-admin-permissions_test.tsx b/web/app/__tests__/routes/dashboard-admin-permissions_test.tsx
-index 27b3dfd..b41b579 100644
+index 56cd7d6..e54cd89 100644
 --- a/web/app/__tests__/routes/dashboard-admin-permissions_test.tsx
 +++ b/web/app/__tests__/routes/dashboard-admin-permissions_test.tsx
-@@ -27,7 +27,7 @@ const initial: PermissionsData = {
+@@ -28,7 +28,7 @@ const initial: PermissionsData = {
      { id: 2, principal: { kind: 'group', id: 1 }, scope, sortOrder: 0, values: { 'Model.Use': false, 'Upstream.View': true }, createdAt: '', updatedAt: '' },
      { id: 3, principal: { kind: 'user', id: 2 }, scope, sortOrder: 0, values: { 'Model.Use': true }, createdAt: '', updatedAt: '' },
    ],
@@ -716,7 +716,7 @@ index 0000000..596ec70
 +  await expect(load('?none')).rejects.toMatchObject({ status: 302 });
 +});
 diff --git a/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx b/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
-index 00ea4e5..224286c 100644
+index 06f43cc..e544cdb 100644
 --- a/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
 +++ b/web/app/__tests__/routes/dashboard-providers-upstreams_test.tsx
 @@ -50,6 +50,8 @@ const toListed = (
@@ -728,16 +728,17 @@ index 00ea4e5..224286c 100644
    loadError: null,
  };
  const withAccess = (view: boolean, edit: 'off' | 'models' | 'full'): typeof loaderData => ({
-@@ -95,6 +97,8 @@ const stubGateway = (
+@@ -95,7 +97,8 @@ const stubGateway = (
  ) => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
    if (url.pathname === '/api/upstreams') return Response.json(pageData.upstreams);
+-  if (url.pathname === '/api/plugins/web-runtime') return Response.json({ plugins: [] });
 +  if (url.pathname === '/api/upstream-groups') return Response.json(pageData.groups);
 +  if (url.pathname === '/api/upstream-group-options') return Response.json(pageData.canCreate ? [{ id: 'ug_1', name: 'One', hue: 1 }] : []);
    return await handler(url, init?.signal as AbortSignal | undefined);
  }));
  
-@@ -203,6 +207,8 @@ it('formats Vertex and ChatGPT summaries cleanly and labels zero-model fetched u
+@@ -205,6 +208,8 @@ it('formats Vertex and ChatGPT summaries cleanly and labels zero-model fetched u
    }));
    const pageData = {
      upstreams: [vertex, chatgpt],
@@ -746,7 +747,7 @@ index 00ea4e5..224286c 100644
      loadError: null,
    };
    renderPage(user, pageData);
-@@ -281,7 +287,7 @@ it('disables Copy for non-creatable plugin kinds and pluginUnavailable rows whil
+@@ -283,7 +288,7 @@ it('disables Copy for non-creatable plugin kinds and pluginUnavailable rows whil
      pluginUnavailable: true,
    } as unknown as UpstreamRecord);
  
@@ -755,7 +756,7 @@ index 00ea4e5..224286c 100644
  
    const healthyCopy = await screen.findByRole('link', { name: 'Copy upstream Healthy Plugin' });
    expect(healthyCopy.getAttribute('aria-disabled')).toBeNull();
-@@ -292,3 +298,13 @@ it('disables Copy for non-creatable plugin kinds and pluginUnavailable rows whil
+@@ -294,3 +299,13 @@ it('disables Copy for non-creatable plugin kinds and pluginUnavailable rows whil
    const unavailableCopy = screen.getByRole('link', { name: 'Copy upstream Unavailable Plugin' });
    expect(unavailableCopy.getAttribute('aria-disabled')).toBe('true');
  });
@@ -1604,17 +1605,18 @@ index 0000000..4e9d21f
 +  return <OutcomeMessageBar intent="warning">{lines.join(' ')}</OutcomeMessageBar>;
 +}
 diff --git a/web/app/src/components/access-control/data.ts b/web/app/src/components/access-control/data.ts
-index 2398cfe..0244826 100644
+index b73552d..703aed8 100644
 --- a/web/app/src/components/access-control/data.ts
 +++ b/web/app/src/components/access-control/data.ts
-@@ -1,16 +1,18 @@
+@@ -1,6 +1,7 @@
  import { abortOptions, api, callApi } from '../../api/client';
  import { mapResult, mergeResults } from '../../api/partial-results';
  import type { AccessRecord, ControlPlaneModel, PermissionsDirectory, UpstreamOption } from '../../api/types';
 +import type { UpstreamGroupOption } from '../../api/upstream-groups';
+ import { ensureUpstreamKindsResolved } from '../../upstreams';
  
  export interface PermissionsData {
-   records: AccessRecord[] | null;
+@@ -8,10 +9,11 @@ export interface PermissionsData {
    directory: PermissionsDirectory | null;
    models: ControlPlaneModel[] | null;
    upstreams: UpstreamOption[] | null;
@@ -1625,9 +1627,9 @@ index 2398cfe..0244826 100644
 -export const unloadedPermissionsData: Omit<PermissionsData, 'error'> = { records: null, directory: null, models: null, upstreams: null };
 +export const unloadedPermissionsData: Omit<PermissionsData, 'error'> = { records: null, directory: null, models: null, upstreams: null, upstreamGroups: null };
  
- export const loadPermissionsData = async (current: Omit<PermissionsData, 'error'>, signal?: AbortSignal): Promise<PermissionsData> => {
-   const [permissions, models] = await Promise.all([
-@@ -21,6 +23,8 @@ export const loadPermissionsData = async (current: Omit<PermissionsData, 'error'
+ export const resolvePermissionsKinds = ({ upstreams, models }: Pick<PermissionsData, 'upstreams' | 'models'>): Promise<void> =>
+   ensureUpstreamKindsResolved([
+@@ -28,6 +30,8 @@ export const loadPermissionsData = async (current: Omit<PermissionsData, 'error'
      records: mapResult(permissions, body => body.records),
      directory: mapResult(permissions, body => body.directory),
      upstreams: mapResult(permissions, body => body.upstreams),
@@ -1635,7 +1637,7 @@ index 2398cfe..0244826 100644
 +    upstreamGroups: mapResult(permissions, body => (body as { upstreamGroups?: UpstreamGroupOption[] }).upstreamGroups ?? []),
      models: mapResult(models, body => body.data),
    });
-   return { ...merged.values, error: merged.error };
+   if (!signal?.aborted) {
 diff --git a/web/app/src/components/access-control/effective.ts b/web/app/src/components/access-control/effective.ts
 index 7e6cd6f..cfe8e74 100644
 --- a/web/app/src/components/access-control/effective.ts
@@ -7577,7 +7579,7 @@ index 75f3166..68a7740 100644
    [/^\/dashboard\/admin\/site-settings$/, loaderOf(() => import('./routes/dashboard-admin-site-settings'))],
    [/^\/dashboard\/settings$/, loaderOf(() => import('./routes/dashboard-settings'))],
 diff --git a/web/app/src/plugins/loader.ts b/web/app/src/plugins/loader.ts
-index 24d1984..1ddd8d7 100644
+index b77982f..33af54d 100644
 --- a/web/app/src/plugins/loader.ts
 +++ b/web/app/src/plugins/loader.ts
 @@ -1,4 +1,4 @@
@@ -7586,30 +7588,30 @@ index 24d1984..1ddd8d7 100644
  import { i18n } from '../i18n';
  import {
    commitWebPluginClientState,
-@@ -399,21 +399,8 @@ const isSameClientEntry = (
- const runSyncWebPlugins = async (): Promise<void> => {
+@@ -431,21 +431,8 @@ const fetchWebRuntimeManifest = (): Promise<readonly PluginWebRuntimeEntry[] | n
+ 
    ensureLanguageListener();
- 
--  const result = await callApi(() => api.api.plugins['web-runtime'].$get());
--  if (result.error) {
--    const syncError = result.error.message || (result.error.status > 0 ? `HTTP ${result.error.status}` : 'Unknown error');
--    console.error('[plugins] failed to sync web plugins:', result.error.cause ?? result.error);
--    commitWebPluginClientState({ syncError });
--    return;
--  }
+   const task = (async (): Promise<readonly PluginWebRuntimeEntry[] | null> => {
+-    const result = await callApi(() => api.api.plugins['web-runtime'].$get());
+-    if (result.error) {
+-      const syncError = result.error.message || (result.error.status > 0 ? `HTTP ${result.error.status}` : 'Unknown error');
+-      console.error('[plugins] failed to sync web plugins:', result.error.cause ?? result.error);
+-      commitWebPluginClientState({ syncError });
+-      return null;
+-    }
 -
--  const payload = result.data;
--  if (!Array.isArray(payload?.plugins)) {
--    const syncError = 'Invalid /api/plugins/web-runtime response payload';
--    console.error('[plugins] failed to sync web plugins:', syncError);
--    commitWebPluginClientState({ syncError });
--    return;
--  }
-+  // This server runs no plugins.
-+  const payload: { readonly plugins: readonly PluginWebRuntimeEntry[] } = { plugins: [] };
+-    const payload = result.data;
+-    if (!Array.isArray(payload?.plugins)) {
+-      const syncError = 'Invalid /api/plugins/web-runtime response payload';
+-      console.error('[plugins] failed to sync web plugins:', syncError);
+-      commitWebPluginClientState({ syncError });
+-      return null;
+-    }
++    // This server runs no plugins.
++    const payload: { readonly plugins: readonly PluginWebRuntimeEntry[] } = { plugins: [] };
  
-   const previousClientPlugins = getWebPluginClientState().plugins;
-   const nextIds = new Set(payload.plugins.map(entry => entry.id));
+     cachedManifest = payload.plugins;
+     reconcileRemovedPlugins(payload.plugins);
 diff --git a/web/app/src/routes.ts b/web/app/src/routes.ts
 index 4a45156..b133c6b 100644
 --- a/web/app/src/routes.ts
@@ -8292,7 +8294,7 @@ index 27215b1..ba1f36d 100644
              onSortChange={setSort} percentile={percentile} rows={tableView.rows} sort={sort} />}
          </Panel>
 diff --git a/web/app/src/routes/dashboard-playground.tsx b/web/app/src/routes/dashboard-playground.tsx
-index aade6e9..b28f4a7 100644
+index 7087614..733d705 100644
 --- a/web/app/src/routes/dashboard-playground.tsx
 +++ b/web/app/src/routes/dashboard-playground.tsx
 @@ -30,6 +30,7 @@ import {
@@ -8302,8 +8304,8 @@ index aade6e9..b28f4a7 100644
 +import { savedReach } from '../components/upstreams/option-groups';
  import { useTranslation } from '../i18n/translation';
  import { loadPage } from '../page-data';
- import { usePageData, useSeededState } from '../use-page-data';
-@@ -338,7 +339,7 @@ export default function DashboardPlayground({ loaderData: shownData }: Route.Com
+ import { ensureUpstreamKindsResolved } from '../upstreams';
+@@ -343,7 +344,7 @@ export default function DashboardPlayground({ loaderData: shownData }: Route.Com
      () => sortedKeys?.find(key => key.id === keyId) ?? null,
      [keyId, sortedKeys],
    );
@@ -8428,7 +8430,7 @@ index a21296c..8ec09ea 100644
  
  export const shouldRevalidate = revalidateOnPathnameChange;
 diff --git a/web/app/src/routes/dashboard-providers-upstreams.tsx b/web/app/src/routes/dashboard-providers-upstreams.tsx
-index 7e33bc0..6b3d636 100644
+index 4d0190b..a9b8ebb 100644
 --- a/web/app/src/routes/dashboard-providers-upstreams.tsx
 +++ b/web/app/src/routes/dashboard-providers-upstreams.tsx
 @@ -12,10 +12,17 @@ import {
@@ -8450,7 +8452,7 @@ index 7e33bc0..6b3d636 100644
  import { UpstreamTrialDialog } from '../components/upstream-trials/dialog';
  import type { TrialScope } from '../components/upstream-trials/targets';
  import { UpstreamMetricsRow, loadUpstreamMetricsPanel, type UpstreamMetricsData, type UpstreamMetricsQuery } from '../components/upstreams/metrics';
-@@ -75,6 +82,8 @@ import {
+@@ -76,6 +83,8 @@ import {
    MenuTrigger,
    Spinner,
    Switch,
@@ -8459,7 +8461,7 @@ index 7e33bc0..6b3d636 100644
    Table,
    TableBody,
    TableCell,
-@@ -149,6 +158,9 @@ const useStyles = makeStyles({
+@@ -150,6 +159,9 @@ const useStyles = makeStyles({
  interface LoaderData {
    /** `null` when the fetch failed, not the same as none configured. */
    upstreams: ListedUpstreamRecord[] | null;
@@ -8469,21 +8471,26 @@ index 7e33bc0..6b3d636 100644
    loadError: string | null;
  }
  
-@@ -171,23 +183,29 @@ interface ReorderPlan {
+@@ -172,13 +184,12 @@ interface ReorderPlan {
  const upstreamEditorPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}`;
  const upstreamCopyPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}/copy`;
  
--const loadPageData = async (signal?: AbortSignal): Promise<LoaderData> => {
--  const upstreamsResult = await callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal)));
+-const loadPageData = async (
+-  signal?: AbortSignal,
+-  options?: { readonly includeCreatablePlugins?: boolean },
+-): Promise<LoaderData> => {
+-  const [upstreamsResult] = await Promise.all([
 +const loadPageData = async (isAdmin: boolean, signal?: AbortSignal): Promise<LoaderData> => {
 +  const [upstreamsResult, groupsResult, createInResult] = await Promise.all([
-+    callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal))),
+     callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal))),
+-    options?.includeCreatablePlugins === true ? ensureAllUpstreamPluginsLoaded() : Promise.resolve(),
 +    isAdmin ? listUpstreamGroups(signal) : null,
 +    isAdmin ? null : listGroupsToCreateIn(signal),
-+  ]);
++    isAdmin ? ensureAllUpstreamPluginsLoaded() : null,
+   ]);
    const upstreams = upstreamsResult.data?.sort(compareUpstreams) ?? null;
    if (upstreams !== null) {
-     await ensureUpstreamKindsResolved(upstreams.map(record => record.kind));
+@@ -186,15 +197,17 @@ const loadPageData = async (
    }
    return {
      upstreams,
@@ -8497,14 +8504,14 @@ index 7e33bc0..6b3d636 100644
  export const handle = dashboardSubpageHandle('/dashboard/providers/upstreams');
  
  export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
--  await requireDashboardUser();
--  return await loadPage(request, loadPageData);
+-  const user = await requireDashboardUser();
+-  return await loadPage(request, () => loadPageData(undefined, { includeCreatablePlugins: user.isAdmin }));
 +  const { isAdmin } = await requireDashboardUser();
 +  return await loadPage(request, () => loadPageData(isAdmin));
  }
  
  // The page strips the missing-upstream flag from the search after announcing
-@@ -209,6 +227,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -216,6 +229,13 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
    const location = useLocation();
    const rewrite = useEntryRewrite();
    const toasts = useOutcomeToasts();
@@ -8518,7 +8525,7 @@ index 7e33bc0..6b3d636 100644
    // Seeded from the loader, then owned by the page: every refresh and every
    // optimistic mutation writes here, so the loader payload is only first paint.
    const [data, setData] = useSeededState(usePageData(loaderData));
-@@ -267,12 +292,14 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -274,12 +294,14 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
    const { cancel, poll, refresh: reload, refreshing } = useRefresh(useCallback(async (signal: AbortSignal) => {
      const requested = queryRef.current;
      const [next, readings] = await Promise.all([
@@ -8534,7 +8541,7 @@ index 7e33bc0..6b3d636 100644
        loadError: next.loadError,
      }));
      lastLoadError.current = next.loadError;
-@@ -287,7 +314,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -294,7 +316,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
        setMetrics(readings.data);
      }
      loadedQueryRef.current = requested;
@@ -8543,7 +8550,7 @@ index 7e33bc0..6b3d636 100644
  
    const reorderBusy = mutation !== null || refreshing;
    const surfaceBusy = refreshing;
-@@ -428,12 +455,28 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -435,12 +457,28 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
      handle.succeed(t('upstreams.toast.delete.success', { name: record.name }));
    };
  
@@ -8573,7 +8580,7 @@ index 7e33bc0..6b3d636 100644
              createLabel={t('upstreams.actions.create')}
              createTrailingIcon={<ChevronDownRegular className="ml-1.5" />}
              createTrigger={button => (
-@@ -466,6 +509,11 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -473,6 +511,11 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
              refreshLabel={t('upstreams.actions.refresh')}
              refreshing={refreshing}
            /> : <ResourceListActions
@@ -8585,7 +8592,7 @@ index 7e33bc0..6b3d636 100644
              disabled={surfaceBusy}
              onRefresh={() => void handleRefresh()}
              refreshLabel={t('upstreams.actions.refresh')}
-@@ -475,6 +523,21 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -482,6 +525,21 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
          title={t('upstreams.title')}
        />
  
@@ -8607,7 +8614,7 @@ index 7e33bc0..6b3d636 100644
        {pageError && (
          <OutcomeMessageBar onDismiss={() => setPageError(null)}>{pageError}</OutcomeMessageBar>
        )}
-@@ -485,7 +548,19 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -492,7 +550,19 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
          </OutcomeMessageBar>
        )}
  
@@ -8628,7 +8635,7 @@ index 7e33bc0..6b3d636 100644
          <UpstreamsTable
            administrator={user.isAdmin}
            data={data}
-@@ -508,7 +583,30 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
+@@ -515,7 +585,30 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
            onToggle={(record, enabled) => void setEnabled(record, enabled)}
            pendingEnabled={pendingEnabled}
          />
@@ -8660,19 +8667,19 @@ index 7e33bc0..6b3d636 100644
  
        {trialDialog.invocation && <UpstreamTrialDialog
          key={trialDialog.invocation.key}
-@@ -734,7 +832,10 @@ function UpstreamSegment({
+@@ -736,7 +829,10 @@ function UpstreamSegment({
            </div>
          </TableCell>
-         <TableCell className="overflow-hidden">
+         <TableCell className="overflow-x-clip">
 -          <UpstreamBadge label={record.name} to={canView || canEdit ? upstreamEditorPath(record) : undefined} upstream={record} />
 +          <div className="flex items-center gap-1.5 min-w-0">
 +            <UpstreamBadge label={record.name} to={canView || canEdit ? upstreamEditorPath(record) : undefined} upstream={record} />
 +            {record.group && <UpstreamGroupMark administrator={administrator} group={record.group} />}
 +          </div>
          </TableCell>
-         <TableCell className="overflow-hidden"><UpstreamDetailsCell record={record} /></TableCell>
+         <TableCell className="overflow-x-clip py-2"><UpstreamDetailsCell record={record} /></TableCell>
          <TableCell><ModelStatus count={record.modelsCache.modelCount} record={record} /></TableCell>
-@@ -760,6 +861,16 @@ function UpstreamSegment({
+@@ -762,6 +858,16 @@ function UpstreamSegment({
    </TableBody>;
  }
  
@@ -8903,7 +8910,7 @@ index 0000000..71a849a
 +  </section>;
 +}
 diff --git a/web/app/src/routes/dashboard.tsx b/web/app/src/routes/dashboard.tsx
-index 9075c38..3f43393 100644
+index ceba5c4..d4dc60b 100644
 --- a/web/app/src/routes/dashboard.tsx
 +++ b/web/app/src/routes/dashboard.tsx
 @@ -11,6 +11,7 @@ import {
@@ -8914,7 +8921,7 @@ index 9075c38..3f43393 100644
  import { FlowayLogo } from '../components/logo';
  import { pageFrameTransitionClass, usePageFrames } from '../components/page-frames';
  import { Sidebar } from '../components/sidebar/nav';
-@@ -99,7 +100,8 @@ const isSameAccount = (left: AuthUser, right: AuthUser): boolean =>
+@@ -98,7 +99,8 @@ const isSameAccount = (left: AuthUser, right: AuthUser): boolean =>
    && left.username === right.username
    && left.isAdmin === right.isAdmin
    && left.canViewPermissions === right.canViewPermissions
@@ -8924,7 +8931,7 @@ index 9075c38..3f43393 100644
  
  // The page went ahead with the remembered account. If the gateway answers for
  // another, or for other rights, nothing on it can be trusted to be this one's.
-@@ -230,7 +232,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
+@@ -225,7 +227,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
    }, [currentFrame.id, leavingFrame?.id, headerHost]);
  
    return (
@@ -8933,7 +8940,7 @@ index 9075c38..3f43393 100644
        <PageHeaderHostContext.Provider value={headerHostContext}>
          <a
            className="fixed left-3 top-3 z-[100000] [transform:translateY(-5rem)] rounded-md bg-fui-bg1 px-3 py-2 text-fui-fg1 [box-shadow:0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-4px_rgba(0,0,0,0.1)] focus:[transform:translateY(0)]"
-@@ -296,7 +298,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
+@@ -291,7 +293,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
            </DrawerBody>
          </OverlayDrawer>
        </PageHeaderHostContext.Provider>

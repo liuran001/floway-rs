@@ -225,8 +225,7 @@ impl Record {
             services.drain().await;
             let written = match captured {
                 Some(captured) => dump.write_captured(captured).await,
-                None if dump.logs_request() => dump.write_aborted().await,
-                None => Ok(()),
+                None => dump.write_aborted().await,
             };
             if let Err(error) = written {
                 tracing::error!("[dump] archive write failed: {error:#}");

@@ -72,6 +72,15 @@ struct DumpBodyDescriptor {
     key: String,
     #[serde(rename = "type")]
     _kind: DumpBodyKind,
+    #[serde(default, rename = "encoding")]
+    _encoding: Option<DumpBodyEncoding>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum DumpBodyEncoding {
+    Utf8,
+    Base64,
 }
 
 #[derive(Deserialize)]
