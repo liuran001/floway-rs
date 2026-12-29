@@ -28,6 +28,7 @@ reference; `node scripts/floway.mjs` checks it out into `.tools/floway`.
 | Workspace | `crates/gateway/*` | Gateway packages (`access-control`, `agent-setup`, `contracts`, `control-plane`, `dial`, `repo`, `runtime`). |
 | Workspace | `crates/libs/*` | Foundation libraries (`http`, `json`, `platform`, `poly-hash`, `pricing`, `protocols`, `proxy`, `translate`). |
 | Docs | `docs/compat-contract.md` | Drop-in compatibility requirements and their checks. |
+| Docs | `docs/migrate-from-floway.md`, `docs/migrate-from-new-api.md` | How users move from the original Floway and, with `scripts/from-new-api.mjs`, from New API. |
 | Docs | `SYNC.md` | Floway commits ported so far. |
 | Scripts | `scripts/setup-linux-cross.sh`, `scripts/build-linux.sh`, `scripts/smoke.sh` | musl cross toolchain setup, Linux x64/arm64 release builds, and a smoke test of a built binary. |
 | Bench | `bench/` | Node target vs Rust under identical load (`run.mjs`); dated results in `bench/results/`. |

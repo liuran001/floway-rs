@@ -40,7 +40,9 @@ otherwise. `docker/` has an image, a compose file and systemd units.
 
 ## Documentation
 
-- [Deploying, and moving from the Node server](docs/deploy.md)
+- [Deploying](docs/deploy.md)
+- [Moving from the original Floway](docs/migrate-from-floway.md)
+- [Moving from New API](docs/migrate-from-new-api.md)
 - [What is kept compatible, and what differs](docs/compat-contract.md)
 - [Floway commits ported so far](SYNC.md)
 

@@ -119,7 +119,9 @@ jobs:
           docker pull ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}
           \`\`\`
 
-          [Deploying, and moving from the Node server](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/deploy.md)
+          - [Deploying](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/deploy.md)
+          - [Moving from the original Floway](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/migrate-from-floway.md)
+          - [Moving from New API](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/migrate-from-new-api.md)
           NOTES
           flags=()
           case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
