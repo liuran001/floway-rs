@@ -68,7 +68,9 @@ fn verify_argon2id(plaintext: &str, encoded: &str) -> anyhow::Result<bool> {
     if t < 1.0 || m < 1.0 || p < 1.0 || m > 4.0 * 1024.0 * 1024.0 || p > 64.0 {
         return Ok(false);
     }
-    let (Ok(salt), Ok(expected)) = (decode_forgiving_base64url(salt), decode_forgiving_base64url(expected)) else {
+    // `decodeBase64Any`: argon2 itself writes the alphabet with `+` and `/`.
+    let decode = |text: &str| decode_forgiving_base64url(&text.replace('+', "-").replace('/', "_"));
+    let (Ok(salt), Ok(expected)) = (decode(salt), decode(expected)) else {
         return Ok(false);
     };
     if salt.len() < 8 || !(16..=128).contains(&expected.len()) {
@@ -124,4 +126,20 @@ pub fn verify_password(plaintext: &str, encoded: &str) -> anyhow::Result<bool> {
 /// or without a password.
 pub fn burn_password_check(plaintext: &str) -> anyhow::Result<()> {
     verify_password(plaintext, DUMMY_HASH).map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As New API 1.0.0-rc.53 stored it, and in the alphabet of base64url.
+    #[test]
+    fn argon2id_hashes_are_read_in_either_alphabet() {
+        let stored =
+            "$argon2id$v=19$m=19456,t=2,p=1$+GhYb07FcjKK+LwAoyH8xQ$YSNO9fNlOfCRBFFtl/pn5nz91NKKQ3YmaXCyzPFy6PI";
+        for hash in [stored.to_owned(), stored.replace('+', "-").replace('/', "_")] {
+            assert!(verify_password("ming-pass-12", &hash).unwrap());
+            assert!(!verify_password("ming-pass-13", &hash).unwrap());
+        }
+    }
 }
