@@ -739,6 +739,21 @@ async fn recorded(server: &Server, seen: &mut Seen) -> Recorded {
     recorded
 }
 
+/// Deletes what was kept since `last` in the tables where TypeScript kept
+/// nothing, so that no later request finds it.
+async fn forget(server: &Server, seen: &mut Seen, last: [i64; KEPT.len()], recorded_there: &Recorded) {
+    for (at, (table, _)) in KEPT.into_iter().enumerate() {
+        if recorded_there.contains_key(table) {
+            continue;
+        }
+        let sql = format!("DELETE FROM {table} WHERE rowid > {}", last[at]);
+        let deleted = server.repo.call(move |repo| Ok(repo.conn.execute(&sql, [])?));
+        deleted.await.unwrap();
+        // The next row may take the place of a deleted one.
+        seen.last[at] = last[at];
+    }
+}
+
 /// The record of the dashboard, read before its row is deleted.
 async fn wire(server: &Server) -> Option<String> {
     let find = server.repo.call(|repo| {
@@ -1020,6 +1035,7 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
         let outside = std::mem::take(&mut *server.script.sent_outside.lock().unwrap());
         let mut outside: Vec<_> = outside.iter().map(|sent| format!("{sent:?}")).collect();
         outside.sort();
+        let last = seen.last;
         let recorded = recorded(&server, &mut seen).await;
         let mut recorded_there = case.recorded;
         without_refused(&mut recorded_there, &recorded, refused, answered_there);
@@ -1038,6 +1054,7 @@ UPDATE access_records SET values_json = '{"Model.Use":true,"Upstream.View":true}
             || expected_text.contains("must be a non-negative safe integer: ")
             || has_nameless_call(&label)
         {
+            forget(&server, &mut seen, last, &recorded_there).await;
             continue;
         }
         // A search ends with the response, maybe before it was sent.

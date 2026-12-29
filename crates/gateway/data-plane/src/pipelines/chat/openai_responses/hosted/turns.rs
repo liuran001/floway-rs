@@ -11,7 +11,7 @@ use indexmap::IndexMap;
 
 use super::super::usage::sum_usage;
 use super::super::{kind, text};
-use super::prepare::Active;
+use super::prepare::{Active, allows, is_native};
 use super::{Call, Outcome, Slot};
 use crate::pipelines::common::stamp::hex_id;
 
@@ -109,7 +109,6 @@ struct Open {
 /// A call that may be one of Floway's tools.
 struct Intercepted {
     added: Json,
-    place: u64,
     events: Vec<Json>,
 }
 
@@ -119,11 +118,22 @@ pub struct Turn {
     pub deferral: Deferral,
     pub dispatched: Vec<Dispatched>,
     pub has_client_call: bool,
+    /// A call of one of Floway's tools that the request does not allow.
+    has_refused: bool,
+    /// Anything but reasoning.
+    has_answer: bool,
     usage: Option<Json>,
     end: Option<End>,
     has_error: bool,
     open: HashMap<Place, Open>,
     intercepted: IndexMap<Place, Intercepted>,
+}
+
+impl Turn {
+    /// Whether the model did nothing but call what it may not.
+    pub fn has_only_refused(&self) -> bool {
+        self.has_refused && !self.has_answer && !self.has_client_call
+    }
 }
 
 /// `MergeState` and `HostedToolLoopState`.
@@ -141,6 +151,7 @@ pub struct Turns {
     usage: Option<Json>,
     snapshot: Option<JsonObject>,
     /// What the first turn said of the request.
+    tools: Option<Json>,
     tool_choice: Option<Json>,
     max_tool_calls: Option<Json>,
 }
@@ -158,6 +169,7 @@ impl Turns {
             output: BTreeMap::new(),
             usage: None,
             snapshot: None,
+            tools: None,
             tool_choice: None,
             max_tool_calls: None,
         }
@@ -176,6 +188,18 @@ impl Turns {
 
     pub fn is_hosted(&self, name: &str) -> bool {
         self.hosted(name).is_some()
+    }
+
+    /// `reserveHostedCall`: counts a call. False if there were too many before.
+    fn reserve_call(&mut self) -> bool {
+        match &mut self.remaining_calls {
+            None => true,
+            Some(remaining) if *remaining <= 0.0 => false,
+            Some(remaining) => {
+                *remaining -= 1.0;
+                true
+            }
+        }
     }
 
     fn next_place(&mut self) -> u64 {
@@ -203,6 +227,9 @@ impl Turns {
     fn capture(&mut self, response: Option<&Json>) {
         let response = response.and_then(Json::as_object).cloned().unwrap_or_default();
         if self.iteration == 1 {
+            if self.tools.is_none() {
+                self.tools = response.get("tools").filter(|tools| !tools.is_null()).cloned();
+            }
             self.tool_choice = response.get("tool_choice").cloned();
             self.max_tool_calls = response.get("max_tool_calls").cloned();
         }
@@ -216,8 +243,12 @@ impl Turns {
         }
     }
 
-    /// `restoreEchoedTools`: the tools as the client declared them.
+    /// `restoreEchoedTools`: the tools as the client declared them. Later turns
+    /// may have fewer.
     fn restore_tools(&self, response: &mut JsonObject) {
+        if let Some(tools) = &self.tools {
+            response.set("tools", tools.clone());
+        }
         let Some(tools) = response.get_mut("tools").and_then(Json::as_array_mut) else {
             return;
         };
@@ -379,7 +410,14 @@ impl Turns {
 
     /// Takes the next event of `turn` and puts what the client sees of it into
     /// `out`.
-    pub fn accept(&mut self, turn: &mut Turn, mut event: Json, input: &Json, out: &mut Vec<Json>) -> Result<()> {
+    pub fn accept(
+        &mut self,
+        turn: &mut Turn,
+        mut event: Json,
+        input: &Json,
+        choice: Option<&Json>,
+        out: &mut Vec<Json>,
+    ) -> Result<()> {
         let is_first = self.iteration == 1;
         let kind_of_event = kind(&event).to_owned();
         match kind_of_event.as_str() {
@@ -425,17 +463,20 @@ impl Turns {
             "response.output_item.added" => {
                 let added = item(&event);
                 let kind_of_item = kind(&added).to_owned();
-                let next = self.next_place();
+                if is_native(&added) {
+                    self.reserve_call();
+                }
                 if kind_of_item == "function_call" && text(&added, "name").is_some_and(|name| self.is_hosted(name)) {
                     let intercepted = Intercepted {
                         added,
-                        place: next,
                         events: Vec::new(),
                     };
                     turn.intercepted.insert(place(&event), intercepted);
                     return Ok(());
                 }
                 turn.has_client_call |= matches!(kind_of_item.as_str(), "function_call" | "custom_tool_call");
+                turn.has_answer |= kind_of_item != "reasoning";
+                let next = self.next_place();
                 let mut added = added;
                 let own = added
                     .get("id")
@@ -457,7 +498,7 @@ impl Turns {
                 let mut done = item(&event);
                 let upstream_place = place(&event);
                 if let Some(intercepted) = turn.intercepted.shift_remove(&upstream_place) {
-                    return self.close(turn, upstream_place, intercepted, done, input, out);
+                    return self.close(turn, upstream_place, intercepted, done, input, choice, out);
                 }
                 let Some(open) = turn.open.get(&upstream_place) else {
                     return Ok(());
@@ -505,6 +546,7 @@ impl Turns {
     }
 
     /// A call is complete, and it is known whether it is one of Floway's.
+    #[allow(clippy::too_many_arguments)]
     fn close(
         &mut self,
         turn: &mut Turn,
@@ -512,14 +554,16 @@ impl Turns {
         intercepted: Intercepted,
         mut done: Json,
         input: &Json,
+        choice: Option<&Json>,
         out: &mut Vec<Json>,
     ) -> Result<()> {
-        let Intercepted { added, place, events } = intercepted;
+        let Intercepted { added, events } = intercepted;
         let is_same = |name: &str| done.get(name) == added.get(name);
         if kind(&done) != "function_call" || !["name", "call_id", "id"].into_iter().all(is_same) {
             bail!("Upstream changed a server-tool function identity before closing its call.");
         }
         if done.get("namespace").is_some() {
+            let place = self.next_place();
             let id = done.get("id").cloned();
             turn.open.insert(upstream_place, Open { place, id });
             turn.has_client_call = true;
@@ -539,6 +583,12 @@ impl Turns {
         }
 
         let name = text(&done, "name").unwrap_or_default();
+        // Several calls may come at once, so each is counted before it runs. One
+        // that is refused has no place in the output.
+        if !allows(choice, name) || !self.reserve_call() {
+            turn.has_refused = true;
+            return Ok(());
+        }
         let entry = self.hosted(name).expect("the call was intercepted for its name");
         let slot = entry.tool.start(Call {
             name,
@@ -546,9 +596,7 @@ impl Turns {
             iteration: self.iteration,
             input,
         })?;
-        if let Some(remaining) = &mut self.remaining_calls {
-            *remaining -= 1.0;
-        }
+        let place = self.next_place();
         let dispatched = Dispatched {
             call: done,
             carrier_place: place,

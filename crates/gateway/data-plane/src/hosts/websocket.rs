@@ -17,7 +17,6 @@ use floway_gateway_dump::{CapturedResponse, DumpAccumulator, RequestLogConfig, R
 use floway_gateway_repo::settings::RequestLogSettings;
 use floway_gateway_runtime::auth::{presented_api_key, resolve_api_key};
 use floway_gateway_runtime::{ApiKeyCaller, AuthFailure, client_ip, header_text};
-use floway_gateway_web_search::WebSearchService;
 use floway_http::{BoxFuture, HttpHeaders};
 use floway_json::json;
 use floway_upstream_runtime::graceful_interrupt::GracefulInterrupt;
@@ -202,10 +201,6 @@ impl WebSocketRoute {
             shared: ConnectionServices {
                 web_sockets: Arc::new(WebSocketSlot::default()),
                 dial: Arc::new(RequestDial::new(environment.dial.clone())),
-                web_search: Arc::new(WebSearchService::new(
-                    environment.repo.clone(),
-                    environment.external.clone(),
-                )),
             },
             outbound,
             gone: CancellationToken::new(),

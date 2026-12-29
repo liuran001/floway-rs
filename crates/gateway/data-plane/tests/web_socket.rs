@@ -175,6 +175,53 @@ async fn a_silent_response_is_kept_alive_once_it_began() {
     assert_eq!(received, expected.map(|(at, kind)| (at, kind.to_owned())));
 }
 
+/// Has Tavily search with `key`.
+async fn configure_search(server: &Server, key: &str) {
+    let none = json!({ "apiKey": "" });
+    let config = json!({
+        "backend": "tavily",
+        "tavily": { "apiKey": key },
+        "microsoftWebIq": none,
+        "jina": none,
+        "passthroughOpenAiSearch": { "enabled": false, "upstreamId": "", "model": "" },
+    });
+    let saved = floway_gateway_web_search::config::save_web_search_config(&server.repo, &config).await;
+    saved.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_turn_searches_as_it_is_configured_by_then() {
+    let server = server(None).await;
+    let shimmed = server.repo.call(|repo| {
+        let sql = r#"UPDATE upstream_models SET model_json = replace(model_json, '"options":{}', '"options":{"openaiResponsesWebSearch":"shim"}')"#;
+        Ok(repo.conn.execute(sql, [])?)
+    });
+    assert_eq!(shimmed.await.unwrap(), 1);
+    let call = json!({ "type": "function_call", "id": "fc", "call_id": "call", "name": "web_search", "arguments": r#"{"search_query":[{"q":"news"}]}"#, "status": "completed" });
+    let calls = [
+        created(),
+        json!({ "type": "response.output_item.added", "output_index": 0, "item": call }),
+        json!({ "type": "response.output_item.done", "output_index": 0, "item": call }),
+        json!({ "type": "response.completed", "response": { "id": "up", "object": "response", "model": "m-up", "status": "completed", "output": [call] } }),
+    ];
+    let mut socket = connect(&server).await;
+    for key in ["one", "two"] {
+        configure_search(&server, key).await;
+        script(&server, 0, &calls);
+        script(&server, 0, &[created(), added(0, "a"), done(0, "a"), completed()]);
+        let search = json!({ "type": "response.create", "model": "m", "input": "hi", "store": false, "tools": [{ "type": "web_search" }] });
+        send(&mut socket, search).await;
+        while next(&mut socket).await["type"] != "response.completed" {}
+        let asked = std::mem::take(&mut *server.script.sent_outside.lock().unwrap());
+        let keys = asked.iter().flat_map(|sent| &sent.headers);
+        let keys: Vec<_> = keys
+            .filter(|(name, _)| name == "authorization")
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(keys, [&format!("Bearer {key}")]);
+    }
+}
+
 /// What a response with a finished and an open item comes to when it is
 /// interrupted: after how long each event comes, and the events.
 async fn interrupted(server: &Server, socket: &mut Connection) -> (Vec<(u64, String)>, Vec<Value>) {

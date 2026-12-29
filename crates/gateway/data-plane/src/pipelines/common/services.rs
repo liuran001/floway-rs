@@ -175,12 +175,12 @@ impl ResponsesSessionStore for KeySessions {
     }
 }
 
-/// What a client's own WebSocket keeps between its turns.
+/// What a client's own WebSocket keeps between its turns. Web search is not in
+/// it: a turn searches as it is configured by then.
 #[derive(Clone)]
 pub struct ConnectionServices {
     pub web_sockets: Arc<WebSocketSlot>,
     pub dial: Arc<RequestDial>,
-    pub web_search: Arc<WebSearchService>,
 }
 
 /// What a turn on a client's own WebSocket takes of it.
@@ -248,14 +248,12 @@ impl Services {
         connection: Option<Connection>,
         trial: Option<GatewayModelCandidate>,
     ) -> Result<Self> {
-        let (dial, web_search) = match &connection {
-            Some(connection) => (connection.shared.dial.clone(), connection.shared.web_search.clone()),
-            None => {
-                let web_search = WebSearchService::new(environment.repo.clone(), environment.external.clone());
-                let dial = RequestDial::new(environment.dial.clone());
-                (Arc::new(dial), Arc::new(web_search))
-            }
+        let dial = match &connection {
+            Some(connection) => connection.shared.dial.clone(),
+            None => Arc::new(RequestDial::new(environment.dial.clone())),
         };
+        let web_search = WebSearchService::new(environment.repo.clone(), environment.external.clone());
+        let web_search = Arc::new(web_search);
         let secret =
             floway_gateway_repo::server_secret::parse_server_secret(&caller.api_key.server_secret, "server secret")?
                 .to_owned();

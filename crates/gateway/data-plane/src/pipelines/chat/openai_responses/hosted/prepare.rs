@@ -6,8 +6,9 @@ use std::collections::HashSet;
 
 use anyhow::{Result, bail};
 use floway_json::{Json, JsonObject, ObjectExt, json};
+use floway_protocols::openai_responses::WEB_SEARCH_HOSTED_TYPE_NAMES;
 
-use super::super::{input, kind, text};
+use super::super::{input, input_mut, kind, text};
 use super::HostedTool;
 
 const MAX_NAMES: usize = 1000;
@@ -199,10 +200,7 @@ fn activate(payload: &mut JsonObject, tool: Box<dyn HostedTool>) -> Result<Activ
         canonical = replace_declarations(payload.get_mut("tools"), tool.as_ref(), &name);
         let input = payload.get("input").and_then(Json::as_array).unwrap_or_default();
         if input.iter().any(declares_tools) {
-            for item in super::super::input_mut(payload)
-                .iter_mut()
-                .filter(|item| declares_tools(item))
-            {
+            for item in input_mut(payload).iter_mut().filter(|item| declares_tools(item)) {
                 let tools = item.as_object_mut().and_then(|item| item.get_mut("tools"));
                 replace_declarations(tools, tool.as_ref(), &name);
             }
@@ -251,6 +249,80 @@ pub fn rewrite_declarations(payload: &mut JsonObject, tools: Vec<Box<dyn HostedT
     }
     rewrite_choice(payload, &active);
     Ok(active)
+}
+
+/// `isNativeHostedToolOrCall`: whether it is a tool that the provider runs, or
+/// a call of one. The client itself runs its tool search and local shell.
+/// <https://developers.openai.com/api/reference/python/resources/responses/methods/create>
+pub fn is_native(value: &Json) -> bool {
+    match kind(value) {
+        "file_search"
+        | "file_search_call"
+        | "web_search_call"
+        | "image_generation"
+        | "image_generation_call"
+        | "code_interpreter"
+        | "code_interpreter_call"
+        | "mcp"
+        | "mcp_call" => true,
+        "tool_search" | "tool_search_call" => text(value, "execution") != Some("client"),
+        "shell" | "shell_call" => value
+            .get("environment")
+            .is_some_and(|environment| environment.as_object().is_some() && kind(environment) != "local"),
+        kind => WEB_SEARCH_HOSTED_TYPE_NAMES.contains(&kind),
+    }
+}
+
+/// `allowsHostedCall`: whether the model may call Floway's function `name`.
+/// <https://developers.openai.com/api/docs/guides/function-calling>
+pub fn allows(choice: Option<&Json>, name: &str) -> bool {
+    let Some(choice) = choice.filter(|choice| !choice.is_null()) else {
+        return true;
+    };
+    if let Some(choice) = choice.as_str() {
+        return choice != "none";
+    }
+    let is_chosen = |selector: &Json| kind(selector) == "function" && text(selector, "name") == Some(name);
+    matches!(kind(choice), "function" | "allowed_tools") && selectors(choice).iter().any(is_chosen)
+}
+
+/// `afterHostedBudget`: once the calls of `max_tool_calls` are spent, only the
+/// client's own tools are left, and of these the ones that it allowed.
+/// <https://developers.openai.com/api/reference/python/resources/responses/methods/create>
+pub fn leave_client_tools(payload: &mut JsonObject, is_hosted: impl Fn(&str) -> bool) {
+    let is_left = |tool: &Json| {
+        if kind(tool) == "function" {
+            tool.get("namespace").is_some() || !text(tool, "name").is_some_and(&is_hosted)
+        } else {
+            !is_native(tool)
+        }
+    };
+    // Returns whether any is left.
+    let reduce = |tools: Option<&mut Json>| {
+        tools.and_then(Json::as_array_mut).is_some_and(|tools| {
+            tools.retain(is_left);
+            !tools.is_empty()
+        })
+    };
+    payload.shift_remove("max_tool_calls");
+    let choice = payload.shift_remove("tool_choice");
+    let mut has_tools = reduce(payload.get_mut("tools"));
+    for item in input_mut(payload).iter_mut().filter(|item| declares_tools(item)) {
+        has_tools |= reduce(item.as_object_mut().and_then(|item| item.get_mut("tools")));
+    }
+    let choice = match choice {
+        Some(mut choice) if kind(&choice) == "allowed_tools" => {
+            let fields = choice.as_object_mut().expect("it has a type");
+            if reduce(fields.get_mut("tools")) {
+                fields.set("mode", "auto");
+                choice
+            } else {
+                "none".into()
+            }
+        }
+        _ => if has_tools { "auto" } else { "none" }.into(),
+    };
+    payload.set("tool_choice", choice);
 }
 
 /// `isForcedServerToolChoice`: whether the model has to call a tool, which may

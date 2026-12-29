@@ -142,12 +142,15 @@ fn replayed(block: &Json) -> Option<Replayed> {
     Some((tool_result, results.len()))
 }
 
+fn is_search(block: &Json) -> bool {
+    kind(block) == "server_tool_use" && text(block, "name") == Some(TOOL_NAME)
+}
+
 /// `collectOwnedReplayResultsByServerToolUseId`.
 fn replayed_by_id(content: &[Json]) -> IndexMap<&str, Replayed> {
-    let is_search = |block: &&Json| kind(block) == "server_tool_use" && text(block, "name") == Some(TOOL_NAME);
     let asked: HashSet<_> = content
         .iter()
-        .filter(is_search)
+        .filter(|block| is_search(block))
         .filter_map(|block| text(block, "id"))
         .collect();
     let results = content.iter().filter(|block| kind(block) == "web_search_tool_result");
@@ -195,6 +198,7 @@ fn replayed_citation(citation: &Json) -> Json {
 struct Replay {
     messages: Vec<Json>,
     pending: Vec<Replayed>,
+    /// The calls since the user last said something.
     searches: usize,
     /// Whether each search result of the request is Floway's.
     is_owned: Vec<bool>,
@@ -219,6 +223,11 @@ impl Replay {
         let content = items(message.get("content"));
         let is_result = |block: &&Json| kind(block) == "tool_result";
         let has_results = content.iter().any(|block| is_result(&block));
+        // What the user says beside results starts a turn, too.
+        // https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+        if !has_results || !content.iter().all(|block| is_result(&block)) {
+            self.searches = 0;
+        }
         let results = content.iter().filter(is_result);
         let searched = results.flat_map(|block| items(block.get("content")));
         let foreign = searched.filter(|block| kind(block) == "search_result").count();
@@ -232,6 +241,14 @@ impl Replay {
     }
 
     fn add_assistant(&mut self, content: &[Json]) {
+        // Failed calls count, those of code that filters results do not.
+        // https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool#max-uses
+        let is_direct = |block: &&Json| {
+            let caller = block.get("caller").and_then(|caller| caller.get("type"));
+            let caller = caller.filter(|caller| !caller.is_null());
+            is_search(block) && caller.is_none_or(|caller| caller.as_str() == Some("direct"))
+        };
+        self.searches += content.iter().filter(is_direct).count();
         let mut results = replayed_by_id(content);
         let rewritten = content.iter().filter_map(|block| {
             let is_owned = |name| text(block, name).is_some_and(|id| results.contains_key(id));
@@ -253,7 +270,6 @@ impl Replay {
         });
         let message = json!({ "role": "assistant", "content": rewritten.collect::<Vec<_>>() });
         self.messages.push(message);
-        self.searches += results.len();
         self.pending.extend(results.drain(..).map(|(_, result)| result));
     }
 
@@ -276,8 +292,9 @@ impl Replay {
     }
 }
 
-/// `validateNativeWebSearchToolDefinitions`.
-fn native_tool(tools: &[Json]) -> Result<Option<&Json>, String> {
+/// `validateNativeWebSearchToolDefinitions`: the tool, and how often it may be
+/// used.
+fn native_tool(tools: &[Json]) -> Result<Option<(&Json, Option<f64>)>, String> {
     let mut native = tools.iter().enumerate().filter(|(_, tool)| is_native(tool));
     let Some((at, tool)) = native.next() else {
         return Ok(None);
@@ -297,7 +314,18 @@ fn native_tool(tools: &[Json]) -> Result<Option<&Json>, String> {
             "Native web search tool name collides with another client tool: {TOOL_NAME}."
         ));
     }
-    Ok(Some(tool))
+    let Some(max_uses) = tool.get("max_uses").filter(|max_uses| !max_uses.is_null()) else {
+        return Ok(Some((tool, None)));
+    };
+    match max_uses.as_safe_integer().filter(|max_uses| *max_uses >= 0.0) {
+        Some(max_uses) => Ok(Some((tool, Some(max_uses)))),
+        None => {
+            let version = kind(tool);
+            Err(format!(
+                "tools.{at}.{version}.max_uses: Expected a non-negative safe integer."
+            ))
+        }
+    }
 }
 
 /// `normalizeNonEmptyDomainList`.
@@ -313,7 +341,8 @@ fn domains(tool: &Json, name: &str) -> Option<Vec<String>> {
 
 struct Searches {
     backend: Arc<WebSearchBackend>,
-    max_uses: Option<f64>,
+    /// How many the turn of the user still allows. Below zero if it had more.
+    remaining_uses: Option<f64>,
     /// What each search shares; its query is still empty.
     request: SearchRequest,
 }
@@ -322,18 +351,19 @@ struct Searches {
 pub struct Shim {
     services: Services,
     is_owned: Vec<bool>,
-    /// Those the conversation has.
-    searches: usize,
-    /// Absent if the request only carries former results.
+    /// The client declares the tool, but does not let the model choose it.
+    is_excluded: bool,
+    /// Absent also if the request only carries former results.
     active: Option<Searches>,
 }
 
 /// `prepareAnthropicMessagesWebSearchShimRequest`: rewrites `payload` for the
 /// upstream. The client's tool is `Err` if it is invalid, and there is nothing
 /// to do without one or former results.
-fn prepare(payload: &mut JsonObject) -> Result<Option<(Option<Json>, Replay)>, String> {
+#[allow(clippy::type_complexity)]
+fn prepare(payload: &mut JsonObject) -> Result<Option<(Option<(Json, Option<f64>)>, Replay)>, String> {
     let tools = items(payload.get("tools"));
-    let tool = native_tool(tools)?.cloned();
+    let tool = native_tool(tools)?.map(|(tool, max_uses)| (tool.clone(), max_uses));
     let messages = items(payload.get("messages"));
     if tool.is_none() && !messages.iter().any(is_replay) {
         return Ok(None);
@@ -372,12 +402,21 @@ impl Shim {
         let mut shim = Self {
             services: services.clone(),
             is_owned: replay.is_owned,
-            searches: replay.searches,
+            is_excluded: false,
             active: None,
         };
-        let Some(tool) = tool else {
+        let Some((tool, max_uses)) = tool else {
             return Ok(Some(shim));
         };
+        // https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#tool-choice-options
+        shim.is_excluded = payload.get("tool_choice").is_some_and(|choice| match kind(choice) {
+            "none" => true,
+            "tool" => text(choice, "name") != Some(TOOL_NAME),
+            _ => false,
+        });
+        if shim.is_excluded {
+            return Ok(Some(shim));
+        }
         let unavailable = |message: String| protocol_error(500, internal_error(&anyhow!(message)));
         let backend = services.web_search.backend().await.map_err(OperationError::Internal)?;
         let backend = match backend {
@@ -396,7 +435,7 @@ impl Shim {
         let location = tool.get("user_location");
         shim.active = Some(Searches {
             backend,
-            max_uses: number(tool.get("max_uses")),
+            remaining_uses: max_uses.map(|max_uses| max_uses - replay.searches as f64),
             request: SearchRequest {
                 allowed_domains: domains(&tool, "allowed_domains"),
                 blocked_domains: domains(&tool, "blocked_domains"),
@@ -413,7 +452,6 @@ impl Shim {
     /// `rewriteAnthropicMessagesWebSearchStreamToNative`.
     pub fn restore(self, mut events: EventStream) -> EventStream {
         let mut rewrite = Rewrite {
-            uses: self.searches,
             shim: self,
             open: HashMap::new(),
             searching: None,
@@ -421,6 +459,8 @@ impl Shim {
             offset: 0,
             executed: 0,
             intercepted: 0,
+            has_excluded: false,
+            has_answer: false,
             has_client_tool: false,
             is_over: false,
         };
@@ -488,6 +528,8 @@ enum Open {
     Text(u64),
     Other(u64),
     Search(Search),
+    /// A call of the function that the model may not use.
+    Excluded,
 }
 
 struct Rewrite {
@@ -496,12 +538,14 @@ struct Rewrite {
     /// The block of a search, which everything else waits for.
     searching: Option<u64>,
     deferred: Vec<Json>,
-    offset: u64,
-    /// Searches of the conversation.
-    uses: usize,
-    /// Those of them that this response made.
+    offset: i64,
+    /// The searches that reached the backend.
     executed: u64,
+    /// All calls.
     intercepted: usize,
+    has_excluded: bool,
+    /// A block of any kind but thinking.
+    has_answer: bool,
     has_client_tool: bool,
     /// After an error there is nothing more.
     is_over: bool,
@@ -570,6 +614,7 @@ impl Rewrite {
                     out.push(at(self.text_delta(event)?, client));
                 }
                 Some(Open::Other(client)) => out.push(at(event, *client)),
+                Some(Open::Excluded) => {}
             },
             "content_block_stop" => match self.open.remove(&index) {
                 None => bail!("upstream Anthropic Messages SSE emitted content_block_stop for unopened block {index}."),
@@ -580,7 +625,14 @@ impl Rewrite {
                 Some(Open::Text(client) | Open::Other(client)) => {
                     out.push(json!({ "type": "content_block_stop", "index": client }));
                 }
+                Some(Open::Excluded) => {}
             },
+            "message_delta" if self.has_excluded && !self.has_answer => {
+                self.is_over = true;
+                let message = "Upstream model only invoked disallowed web_search tool calls and produced no answer.";
+                let error = json!({ "type": "api_error", "message": message });
+                out.push(json!({ "type": "error", "error": error }));
+            }
             "message_delta" => out.push(self.message_delta(&event)),
             "error" => {
                 self.deferred.clear();
@@ -596,10 +648,17 @@ impl Rewrite {
         if self.open.contains_key(&index) {
             bail!("upstream Anthropic Messages SSE opened content block {index} twice.");
         }
-        let client = index + self.offset;
+        let client = index.saturating_add_signed(self.offset);
         let block = event.get("content_block").cloned().unwrap_or_default();
+        let is_call = kind(&block) == "tool_use" && text(&block, "name") == Some(TOOL_NAME);
+        if is_call && self.shim.is_excluded {
+            self.has_excluded = true;
+            self.offset -= 1;
+            self.open.insert(index, Open::Excluded);
+            return Ok(());
+        }
         let open = match kind(&block) {
-            "tool_use" if self.shim.active.is_some() && text(&block, "name") == Some(TOOL_NAME) => {
+            "tool_use" if is_call && self.shim.active.is_some() => {
                 self.searching = Some(index);
                 Open::Search(Search {
                     id: text(&block, "id").unwrap_or_default().to_owned(),
@@ -626,6 +685,7 @@ impl Rewrite {
             }
         };
         if !matches!(open, Open::Search(_)) {
+            self.has_answer |= !matches!(kind(&block), "thinking" | "redacted_thinking");
             out.push(at(event, client));
         }
         self.open.insert(index, open);
@@ -665,6 +725,12 @@ impl Rewrite {
             let reason = if self.has_client_tool { "tool_use" } else { "pause_turn" };
             fields.set("stop_reason", reason);
             delta = Some(fields.into());
+        } else if self.shim.is_excluded
+            && !self.has_client_tool
+            && let Some(fields) = delta.as_mut().and_then(Json::as_object_mut)
+            && fields.get("stop_reason").and_then(Json::as_str) == Some("tool_use")
+        {
+            fields.set("stop_reason", "end_turn");
         }
         json!({ "type": "message_delta", "delta"?: delta, "usage": usage.clone() })
     }
@@ -709,7 +775,10 @@ impl Rewrite {
         let Some(active) = &self.shim.active else {
             unreachable!("a search without a backend")
         };
-        if active.max_uses.is_some_and(|max_uses| self.uses as f64 >= max_uses) {
+        if active
+            .remaining_uses
+            .is_some_and(|remaining| self.intercepted as f64 > remaining)
+        {
             return Err("max_uses_exceeded");
         }
         let query = query.filter(|query| !query.is_empty()).ok_or("invalid_tool_input")?;
@@ -717,7 +786,6 @@ impl Rewrite {
             return Err("query_too_long");
         }
         self.executed += 1;
-        self.uses += 1;
         let request = SearchRequest {
             query: query.to_owned(),
             ..active.request.clone()
@@ -734,5 +802,52 @@ impl Rewrite {
         self.offset += 1;
         self.searching = None;
         std::mem::take(&mut self.deferred)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uses_are_whole_and_not_negative() {
+        let max_uses = |max_uses: &str| {
+            let tool = format!(r#"[{{"type":"web_search_20250305","name":"web_search","max_uses":{max_uses}}}]"#);
+            let tools = floway_json::parse(&tool).unwrap();
+            native_tool(items(Some(&tools))).map(|tool| tool.unwrap().1)
+        };
+        assert_eq!(max_uses("null"), Ok(None));
+        assert_eq!(max_uses("0"), Ok(Some(0.0)));
+        assert_eq!(max_uses("2"), Ok(Some(2.0)));
+        let refusal = "tools.0.web_search_20250305.max_uses: Expected a non-negative safe integer.";
+        for invalid in ["-1", "1.5", "1e99", r#""2""#] {
+            assert_eq!(max_uses(invalid), Err(refusal.to_owned()), "{invalid}");
+        }
+    }
+
+    /// How many calls count towards `max_uses` of the next one.
+    fn counted(messages: &str) -> usize {
+        Replay::of(items(Some(&floway_json::parse(messages).unwrap()))).searches
+    }
+
+    #[test]
+    fn only_calls_of_the_same_turn_count() {
+        let call = |id: &str, caller: &str| {
+            format!(r#"{{"type":"server_tool_use","id":"{id}","name":"web_search","input":{{}}{caller}}}"#)
+        };
+        let calls = [
+            call("a", ""),
+            call("b", r#","caller":{"type":"direct"}"#),
+            call("c", r#","caller":{"type":"code_execution_20260120","tool_id":"t"}"#),
+        ];
+        let answer = format!(r#"{{"role":"assistant","content":[{}]}}"#, calls.join(","));
+        let result = r#"{"type":"tool_result","tool_use_id":"x","content":"ok"}"#;
+        let asks = r#"{"role":"user","content":"more"}"#;
+        let returns = format!(r#"{{"role":"user","content":[{result}]}}"#);
+        let both = format!(r#"{{"role":"user","content":[{result},{{"type":"text","text":"more"}}]}}"#);
+        assert_eq!(counted(&format!("[{asks},{answer}]")), 2);
+        assert_eq!(counted(&format!("[{asks},{answer},{returns},{answer}]")), 4);
+        assert_eq!(counted(&format!("[{asks},{answer},{asks}]")), 0);
+        assert_eq!(counted(&format!("[{asks},{answer},{both},{answer}]")), 2);
     }
 }

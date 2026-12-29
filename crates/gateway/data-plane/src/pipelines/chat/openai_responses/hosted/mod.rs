@@ -20,7 +20,7 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 
 use self::history::Expansion;
-use self::prepare::{is_forced, rewrite_declarations};
+use self::prepare::{is_forced, leave_client_tools, rewrite_declarations};
 use self::turns::{End, Turn, Turns};
 use super::persistent_effort::remap_persistent_effort;
 use super::{input, kind, route};
@@ -183,22 +183,28 @@ fn demote_choice(payload: &mut JsonObject) {
     }
 }
 
+fn server_error(message: String) -> JsonObject {
+    let mut event = JsonObject::new();
+    event.set("type", "error");
+    event.set("code", "server_error");
+    event.set("message", message);
+    event.set("param", Json::Null);
+    event
+}
+
 /// `errorEventFromOperationError`: an error of a later turn, when the client
 /// has read a part of the response already.
 fn error_event(error: OperationError) -> Result<JsonObject> {
     let event = |fields: &Json| fields.as_object().cloned().unwrap_or_default();
-    let of_server = |message: String| {
-        event(&json!({ "type": "error", "code": "server_error", "message": message, "param": Json::Null }))
-    };
     let mut event = match error {
         OperationError::Transport { error, .. } | OperationError::Internal(error) => return Err(error),
         OperationError::Protocol { error, .. } => event(&error),
         OperationError::Raw { head, body } => match &body {
             BufferedHttpBody::Json(value) if value.as_object().is_some() => event(value),
-            BufferedHttpBody::Json(value) => of_server(value.stringify()?),
-            BufferedHttpBody::Text(text) if !text.is_empty() => of_server(text.clone()),
-            BufferedHttpBody::Bytes(bytes) if !bytes.is_empty() => of_server(body_snippet(&body)),
-            _ => of_server(format!("Upstream returned HTTP {}", head.status)),
+            BufferedHttpBody::Json(value) => server_error(value.stringify()?),
+            BufferedHttpBody::Text(text) if !text.is_empty() => server_error(text.clone()),
+            BufferedHttpBody::Bytes(bytes) if !bytes.is_empty() => server_error(body_snippet(&body)),
+            _ => server_error(format!("Upstream returned HTTP {}", head.status)),
         },
     };
     event.set("type", "error");
@@ -221,14 +227,7 @@ fn response_error(event: &JsonObject) -> Json {
 /// `Upstream stream failed mid-response`.
 fn broken_off(error: &Error) -> JsonObject {
     let debug = DebugError::new(error);
-    let mut event = JsonObject::new();
-    event.set("type", "error");
-    event.set("code", "server_error");
-    event.set(
-        "message",
-        format!("Upstream stream failed mid-response: {}", debug.message),
-    );
-    event.set("param", Json::Null);
+    let mut event = server_error(format!("Upstream stream failed mid-response: {}", debug.message));
     event.set("provider_specific_fields", debug_fields(debug));
     event
 }
@@ -251,6 +250,7 @@ fn run(
         loop {
             let mut turn_events = events;
             let input = request.payload.get("input").cloned().unwrap_or_default();
+            let choice = request.payload.get("tool_choice").cloned();
             let mut turn = Turn::default();
             let (mut due, mut shown) = (Vec::new(), Vec::new());
             let failure = loop {
@@ -267,7 +267,7 @@ fn run(
                     turn.deferral.flush(&mut due);
                 }
                 for event in due.drain(..) {
-                    let accepted = turns.accept(&mut turn, event, &input, &mut shown);
+                    let accepted = turns.accept(&mut turn, event, &input, choice.as_ref(), &mut shown);
                     for event in shown.drain(..) {
                         yield Ok(event);
                     }
@@ -338,6 +338,13 @@ fn run(
                     "code": "server_error",
                 })))),
                 End::Completed if has_called && !turn.has_client_call => None,
+                End::Completed if turn.has_only_refused() => {
+                    let message = "Upstream model only invoked disallowed hosted tools and produced no answer.";
+                    let event = server_error(message.to_owned());
+                    let error = response_error(&event);
+                    yield Ok(turns.stamp(event.into()));
+                    Some(End::Failed(Some(error)))
+                }
                 end => Some(end),
             };
             if let Some(end) = end {
@@ -354,15 +361,11 @@ fn run(
                 }
             };
             if let Some(payload) = request.payload.as_object_mut() {
-                payload.shift_remove("max_tool_calls");
                 payload.set("input", expanded);
                 match turns.remaining_calls {
-                    // OpenResponses has `max_tool_calls` be at least one.
-                    // https://github.com/openresponses/openresponses/blob/92c12d96d7b61d6d15e2214daa5e9c6000ab6e1c/public/openapi/openapi.json#L1282-L1293
-                    Some(remaining) if remaining <= 0.0 => {
-                        payload.set("tool_choice", "none");
-                    }
+                    Some(remaining) if remaining <= 0.0 => leave_client_tools(payload, |name| turns.is_hosted(name)),
                     remaining => {
+                        payload.shift_remove("max_tool_calls");
                         if let Some(remaining) = remaining {
                             payload.set("max_tool_calls", remaining);
                         }

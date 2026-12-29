@@ -44,7 +44,7 @@ const BETAS = ['claude-code-20250219', 'context-1m-2025-08-07', 'extended-cache-
 const BILLING = ['x-anthropic-billing-header: cc_version=2; cch=00000;', 'x-anthropic-billing-header: a\nYou help. CCH=abcdef1; and cch=12', 'keep\nx-anthropic-billing-header\nthis'];
 const searchTool = () => ({
   type: oneOf(['web_search_20250305', 'web_search_20250305', 'web_search_20260209']), ...some({
-    name: [92, () => chance(96) ? 'web_search' : 'other'], max_uses: [30, () => pick(3)], allowed_domains: [20, () => oneOf([['a.example', ' a.example ', 'B.example'], [], [' ']])],
+    name: [92, () => chance(96) ? 'web_search' : 'other'], max_uses: [30, () => chance(90) ? pick(3) : oneOf([-1, 1.5, null])], allowed_domains: [20, () => oneOf([['a.example', ' a.example ', 'B.example'], [], [' ']])],
     blocked_domains: [20, () => ['c.example']], user_location: [30, () => ({ type: 'approximate', ...some({ country: [70, () => 'DE'], city: [30, () => 'Berlin'] }) })],
   }),
 });
