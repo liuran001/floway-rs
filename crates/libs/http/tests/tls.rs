@@ -581,7 +581,9 @@ async fn other_hosts_keep_the_rustls_hello() {
 async fn claude_code_sessions_resume_with_the_pre_shared_key_last() {
     let (port, hellos) = recording_tls_server().await;
     let options = TlsOptions {
-        host: "localhost".into(),
+        // Sessions are kept by host for the whole process: a name of its own
+        // keeps those of the other tests out.
+        host: "resumption.localhost".into(),
         insecure: true,
         profile: TlsClientProfile::ClaudeCodeMessages,
         ..TlsOptions::default()
