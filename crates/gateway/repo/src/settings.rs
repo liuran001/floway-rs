@@ -52,19 +52,39 @@ const SITE_SETTINGS_CACHE_TTL_MS: i64 = 5_000;
 
 /// The process-wide site settings cache (`SqlSiteSettingsRepo.cached`).
 #[derive(Debug, Default)]
-pub struct SiteSettingsCache(std::sync::Mutex<Option<(i64, SiteSettings)>>);
+pub struct SiteSettingsCache(std::sync::Mutex<KnownSettings>);
+
+#[derive(Debug, Default)]
+struct KnownSettings {
+    /// How often settings were saved. What was read before the last time is
+    /// not kept.
+    saves: u64,
+    value: Option<(i64, SiteSettings)>,
+}
 
 impl SiteSettingsCache {
     fn get(&self, now: i64) -> Option<SiteSettings> {
-        let cached = self.0.lock().expect("site settings cache poisoned");
-        cached
-            .as_ref()
-            .filter(|(expires_at, _)| *expires_at > now)
-            .map(|(_, value)| value.clone())
+        let cached = self.known();
+        let fresh = cached.value.as_ref().filter(|(expires_at, _)| *expires_at > now);
+        fresh.map(|(_, value)| value.clone())
+    }
+
+    fn known(&self) -> std::sync::MutexGuard<'_, KnownSettings> {
+        self.0.lock().expect("site settings cache poisoned")
+    }
+
+    /// Keeps what was read since there were `saves`.
+    fn keep(&self, saves: u64, expires_at: i64, value: SiteSettings) {
+        let mut known = self.known();
+        if known.saves == saves {
+            known.value = Some((expires_at, value));
+        }
     }
 
     fn set(&self, expires_at: i64, value: SiteSettings) {
-        *self.0.lock().expect("site settings cache poisoned") = Some((expires_at, value));
+        let mut known = self.known();
+        known.saves += 1;
+        known.value = Some((expires_at, value));
     }
 }
 
@@ -76,6 +96,7 @@ impl SiteSettingsRepo<'_> {
         if let Some(value) = self.0.state.site_settings.get(now) {
             return Ok(value);
         }
+        let saves = self.0.state.site_settings.known().saves;
         let value = self
             .0
             .first(
@@ -108,7 +129,7 @@ impl SiteSettingsRepo<'_> {
         self.0
             .state
             .site_settings
-            .set(now + SITE_SETTINGS_CACHE_TTL_MS, value.clone());
+            .keep(saves, now + SITE_SETTINGS_CACHE_TTL_MS, value.clone());
         Ok(value)
     }
 

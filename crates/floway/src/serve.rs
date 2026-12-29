@@ -73,8 +73,10 @@ pub async fn serve(config: Config) -> anyhow::Result<i32> {
 
     migrate(&config, &platform.db).await?;
 
+    let db = platform.db.with_journal(config.journal_mode)?;
+
     let gateway = Gateway::new(GatewayOptions {
-        repo: Repo::new(platform.db, platform.files, Arc::new(SystemRepoEnv)),
+        repo: Repo::new(db.clone(), platform.files, Arc::new(SystemRepoEnv)),
         admin_key: config.admin_key,
         production: config.production,
         runtime_location: config.runtime_location,
@@ -101,10 +103,16 @@ pub async fn serve(config: Config) -> anyhow::Result<i32> {
 
     // The Node target exits as soon as a signal arrives, without draining
     // in-flight requests: a drain would wait on hour-long streams. SQLite's
-    // rollback journal keeps an interrupted write consistent.
+    // journal keeps an interrupted write consistent. A write-ahead log goes into
+    // the file first, or a copy of the file alone would lack the last writes.
     tokio::select! {
         never = accept(listener, app) => match never {},
-        code = shutdown_signal() => Ok(code),
+        code = shutdown_signal() => {
+            if let Err(error) = tokio::task::spawn_blocking(move || db.settle()).await? {
+                tracing::warn!("the write-ahead log stays beside the database: {error:#}");
+            }
+            Ok(code)
+        }
     }
 }
 

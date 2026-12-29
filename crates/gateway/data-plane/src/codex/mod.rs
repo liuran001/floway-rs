@@ -132,7 +132,7 @@ pub async fn load_codex_catalog(
     let settings = caller.client_settings.clone();
     let (client, models) = tokio::join!(
         environment.codex_catalogs.resolve(&*environment.external, version),
-        environment.repo.call(move |repo| listed_models(repo, &caller)),
+        environment.repo.read(move |repo| listed_models(repo, &caller)),
     );
     let (client, models) = (client?, models?);
     assemble(&client, &models, &settings.codex_auto_approval_models.value)

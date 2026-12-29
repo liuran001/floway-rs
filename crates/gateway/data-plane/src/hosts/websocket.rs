@@ -90,7 +90,7 @@ impl Client {
             let caller = resolve_api_key(repo, &raw_key)?;
             Ok(caller.map(|caller| Identity { caller, request_logs }))
         };
-        self.environment.repo.call(resolve).await
+        self.environment.repo.read(resolve).await
     }
 
     /// `createTurnServices`: what one turn takes. `message` is what asked for

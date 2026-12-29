@@ -123,6 +123,10 @@ impl Repo {
             .with_connection(|conn| f(Ctx::new(conn, self.env.as_ref(), self.state.as_ref())))
     }
 
+    pub(crate) fn with_reader<T>(&self, conn: &Connection, f: impl FnOnce(Ctx<'_>) -> T) -> T {
+        f(Ctx::new(conn, self.env.as_ref(), self.state.as_ref()))
+    }
+
     pub(crate) fn queue(&self) -> &Queue {
         &self.queue
     }

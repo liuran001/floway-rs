@@ -53,8 +53,6 @@ const config = {
   rustBin: resolve(a['rust-bin']),
   rustArgs: a['rust-args'].split(' ').filter(Boolean),
   production: true,
-  // Bench-only: SQL run right after the targets open SQLite (journal mode, synchronous level).
-  extraEnv: process.env.BENCH_SQLITE_PRAGMAS ? { BENCH_SQLITE_PRAGMAS: process.env.BENCH_SQLITE_PRAGMAS } : {},
 };
 
 const settle = ms => new Promise(r => setTimeout(r, ms));

@@ -299,7 +299,7 @@ impl Auth {
         }
         let user = self
             .repo
-            .call(|repo| repo.users().get_by_id(SEED_ADMIN_USER_ID))
+            .read(|repo| repo.users().get_by_id(SEED_ADMIN_USER_ID))
             .await?;
         user.context("ADMIN_KEY auth: seed admin (user 1) is missing").map(Some)
     }
@@ -324,7 +324,7 @@ impl Auth {
 
     /// `resolveAuthenticatedApiKey`.
     pub async fn resolve(&self, raw_key: String) -> anyhow::Result<Result<ApiKeyCaller, AuthFailure>> {
-        self.repo.call(move |repo| resolve_api_key(repo, &raw_key)).await
+        self.repo.read(move |repo| resolve_api_key(repo, &raw_key)).await
     }
 
     /// `authenticateDataPlaneRequest`: only an API key will do.

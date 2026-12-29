@@ -347,7 +347,7 @@ impl Route {
         };
         let is_cut_off = upload_error.is_some();
 
-        let settings = environment.repo.call(|repo| repo.site_settings().get()).await?;
+        let settings = environment.repo.read(|repo| repo.site_settings().get()).await?;
         let headers = HttpHeaders::from_response(&parts.headers);
         let captures = caller.api_key.dump_retention_seconds.is_some();
         let dump = (captures || settings.request_logs.enabled).then(|| {

@@ -30,7 +30,7 @@ pub mod usage;
 pub mod users;
 
 pub use ctx::{Ctx, Repo, RepoEnv, RepoState, SystemRepoEnv};
-pub use database::SqlDatabase;
+pub use database::{JournalMode, SqlDatabase};
 pub use migrations::{MigrationSource, apply_migrations, embedded_migration_names};
 
 /// Version of the SQLite library compiled into the binary.

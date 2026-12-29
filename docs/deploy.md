@@ -36,6 +36,18 @@ To build here and run elsewhere, without a registry:
 docker save floway | gzip | ssh host 'gunzip | docker load'
 ```
 
+## A faster database
+
+With `FLOWAY_SQLITE_JOURNAL_MODE=wal` the server gives the database a
+[write-ahead log](https://www.sqlite.org/wal.html): requests are read while
+others are written, and each write waits for the disk once instead of several
+times. It needs a local disk, not a network share.
+
+The file keeps this mode, also for the original Floway, which can read it.
+`delete` goes back to the usual one. While the server runs, the last writes are
+in `floway.db-wal`, so **copy that file along with `floway.db`**, or stop the
+server first: then everything is in `floway.db`.
+
 ## Without a container
 
 `docker/systemd/floway.service` runs the binary as a systemd service: copy the

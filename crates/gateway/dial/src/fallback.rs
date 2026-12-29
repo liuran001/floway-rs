@@ -105,7 +105,7 @@ impl FallbackDial {
             return Ok(HashSet::new());
         }
         let upstream = upstream.clone();
-        let read = self.repo.call(move |repo| {
+        let read = self.repo.read(move |repo| {
             let now = repo.now_ms().div_euclid(1000);
             let rows = repo.proxy_backoffs().list_for_upstream(&upstream)?;
             let active = rows.into_iter().filter(|row| row.expires_at > now);

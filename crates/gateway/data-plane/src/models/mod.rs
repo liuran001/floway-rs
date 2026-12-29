@@ -205,7 +205,7 @@ pub async fn serve_models(environment: Arc<Environment>, caller: ApiKeyCaller, p
         let load = move |repo: floway_gateway_repo::Ctx<'_>| {
             load_models(repo, &caller.user, caller.api_key.upstream_ids.as_deref())
         };
-        let catalog = environment.repo.call(load).await?;
+        let catalog = environment.repo.read(load).await?;
         if is_agent {
             let base = endpoint.map_or_else(|| called_base(&parts), Ok)?;
             let catalog = if is_pi {

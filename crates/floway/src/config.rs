@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use anyhow::bail;
+use floway_gateway_repo::JournalMode;
 use floway_platform::Env;
 
 #[derive(Clone)]
@@ -12,6 +13,9 @@ pub struct Config {
     pub files_dir: PathBuf,
     /// `FLOWAY_DB_PATH`, default `./data/floway.db`.
     pub db_path: PathBuf,
+    /// `FLOWAY_SQLITE_JOURNAL_MODE`, `wal` or `delete`; unset means that of the
+    /// file. Of this server only.
+    pub journal_mode: Option<JournalMode>,
     /// `FLOWAY_MIGRATIONS_DIR`; unset means the corpus compiled in.
     pub migrations_dir: Option<PathBuf>,
     /// `FLOWAY_WEB_DIST_DIR`; unset means the dashboard compiled in.
@@ -35,6 +39,7 @@ impl Config {
         Ok(Self {
             files_dir: env.optional("FLOWAY_FILES_DIR", "./data/files")?.into(),
             db_path: env.optional("FLOWAY_DB_PATH", "./data/floway.db")?.into(),
+            journal_mode: parse_journal_mode(env.get("FLOWAY_SQLITE_JOURNAL_MODE")?.as_deref())?,
             migrations_dir: env.get("FLOWAY_MIGRATIONS_DIR")?.map(PathBuf::from),
             web_dist_dir: env.get("FLOWAY_WEB_DIST_DIR")?.map(PathBuf::from),
             host: env.optional("HOST", "127.0.0.1")?,
@@ -47,6 +52,16 @@ impl Config {
                 location
             },
         })
+    }
+}
+
+fn parse_journal_mode(raw: Option<&str>) -> anyhow::Result<Option<JournalMode>> {
+    let Some(name) = raw.map(str::trim).filter(|name| !name.is_empty()) else {
+        return Ok(None);
+    };
+    match JournalMode::from_name(name) {
+        Some(mode) => Ok(Some(mode)),
+        None => bail!("FLOWAY_SQLITE_JOURNAL_MODE must be wal or delete, got {name:?}"),
     }
 }
 
@@ -79,6 +94,7 @@ mod tests {
         assert!(config.admin_key.is_none());
         assert_eq!(config.runtime_location, "LOCAL");
         assert!(config.migrations_dir.is_none());
+        assert!(config.journal_mode.is_none());
     }
 
     #[test]
@@ -94,6 +110,15 @@ mod tests {
         assert!(config.production);
         assert!(config.admin_key.is_none(), "an empty ADMIN_KEY counts as missing");
         assert_eq!(config.runtime_location, "HKG");
+    }
+
+    #[test]
+    fn reads_the_journal_mode() {
+        let of = |mode| Config::from_env(&Env::from_map([("FLOWAY_SQLITE_JOURNAL_MODE", mode)]));
+        assert_eq!(of("WAL").unwrap().journal_mode, Some(JournalMode::Wal));
+        assert_eq!(of("delete").unwrap().journal_mode, Some(JournalMode::Delete));
+        assert_eq!(of("").unwrap().journal_mode, None);
+        assert!(of("off").is_err());
     }
 
     #[test]

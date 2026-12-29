@@ -19,7 +19,7 @@ impl UpstreamRuntimeRepo for UpstreamState {
     fn get_by_id(&self, id: &str) -> BoxFuture<'static, anyhow::Result<Option<(UpstreamRecord, i64)>>> {
         let (repo, id) = (self.0.clone(), id.to_owned());
         Box::pin(async move {
-            let stored = repo.call(move |repo| repo.upstreams().get_by_id(&id)).await?;
+            let stored = repo.read(move |repo| repo.upstreams().get_by_id(&id)).await?;
             Ok(stored.map(|stored| (stored.record, stored.version)))
         })
     }

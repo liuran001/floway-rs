@@ -170,7 +170,7 @@ async fn passthrough_candidates(services: &Services) -> anyhow::Result<Vec<Gatew
         found.retain(|candidate| candidate.upstream.id == config.upstream_id);
         Ok(found)
     };
-    services.repo().call(query).await
+    services.repo().read(query).await
 }
 
 /// `alphaSearchPassthroughBranch`: has the chosen upstream search. Codex'

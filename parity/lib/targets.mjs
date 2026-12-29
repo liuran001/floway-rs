@@ -61,6 +61,8 @@ export const startTarget = async ({ kind, dataDir, port, config }) => {
     env.FLOWAY_MIGRATIONS_DIR = config.migrationsDir;
     if (config.production) env.NODE_ENV = 'production';
   } else {
+    // For a check or a benchmark of the binary's own journal mode.
+    env.FLOWAY_SQLITE_JOURNAL_MODE = process.env.FLOWAY_SQLITE_JOURNAL_MODE ?? '';
     if (config.production) env.NODE_ENV = 'production';
     if (!existsSync(config.rustBin)) throw new Error(`Rust binary not found at ${config.rustBin}; build it or pass --rust-bin`);
     cwd = dataDir;

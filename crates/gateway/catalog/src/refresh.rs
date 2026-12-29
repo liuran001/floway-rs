@@ -188,7 +188,7 @@ impl ModelsRefresher {
 
     async fn run(&self, id: &str, version: i64, explicit: bool) -> Result<ModelsRefreshOutcome, ModelsRefreshError> {
         let id = id.to_owned();
-        let stored = self.repo().call(move |repo| repo.upstreams().get_by_id(&id)).await?;
+        let stored = self.repo().read(move |repo| repo.upstreams().get_by_id(&id)).await?;
         let Some(stored) = stored.filter(|stored| stored.version == version) else {
             return Ok(ModelsRefreshOutcome::Superseded);
         };
@@ -214,7 +214,7 @@ impl ModelsRefresher {
             _ => {
                 let id = stored.id.clone();
                 let list = move |repo: floway_gateway_repo::Ctx<'_>| repo.upstream_models().list_manual_models(&id);
-                self.repo().call(list).await?
+                self.repo().read(list).await?
             }
         };
 
@@ -305,7 +305,7 @@ impl ModelsRefresher {
     /// `refreshAllUpstreamModels`: every listing that is due, at once.
     pub async fn refresh_all(&self) -> anyhow::Result<()> {
         let list = |repo: floway_gateway_repo::Ctx<'_>| repo.upstreams().list_enabled_models_cache_rows();
-        let rows = self.repo().call(list).await?;
+        let rows = self.repo().read(list).await?;
         let now = self.repo().now_ms();
         let mut due = Vec::new();
         for row in &rows {

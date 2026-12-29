@@ -64,7 +64,7 @@ pub async fn resolve_candidates(
         );
         Ok((found?, model))
     };
-    let (mut found, model) = services.repo().call(query).await.map_err(OperationError::Internal)?;
+    let (mut found, model) = services.repo().read(query).await.map_err(OperationError::Internal)?;
     found.candidates.retain(supports);
     if !found.candidates.is_empty() {
         return Ok(found.candidates);

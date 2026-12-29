@@ -133,7 +133,7 @@ impl ResponsesSessionStore for KeySessions {
         let (repo, key, upstream) = (self.repo.clone(), self.api_key_id.clone(), upstream_id.to_owned());
         Box::pin(async move {
             let found = repo
-                .call(move |repo| {
+                .read(move |repo| {
                     let state = repo.upstream_responses_state();
                     state.lookup_longest_prefix(&upstream, &key, &candidates, now_ms)
                 })

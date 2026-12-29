@@ -70,7 +70,7 @@ async fn load_models(environment: &Environment, caller: ApiKeyCaller) -> Result<
             },
         )
     };
-    environment.repo.call(load).await
+    environment.repo.read(load).await
 }
 
 fn refused(status: u16, message: &str) -> Result<Response> {

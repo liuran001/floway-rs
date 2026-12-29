@@ -36,7 +36,7 @@ impl ProxyCatalog {
     }
 
     pub(crate) async fn load_all(repo: &Repo) -> anyhow::Result<Self> {
-        let records = repo.call(|repo| repo.proxies().list()).await?;
+        let records = repo.read(|repo| repo.proxies().list()).await?;
         let parsed = records.into_iter().map(|record| {
             let seconds = record
                 .dial_timeout_seconds

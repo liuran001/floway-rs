@@ -1333,6 +1333,7 @@ dependencies = [
  "floway-pricing",
  "floway-protocols",
  "floway-upstream-shared",
+ "futures-util",
  "hkdf",
  "parking_lot",
  "rand 0.10.5",

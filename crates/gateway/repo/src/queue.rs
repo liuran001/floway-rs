@@ -103,6 +103,22 @@ impl Repo {
         answer.await.context("Repository task panicked or was cancelled")?
     }
 
+    /// [`Repo::call`] for an `f` that only reads. It does not wait for what is
+    /// being written if the database has a write-ahead log, but finds all that
+    /// was answered to be written.
+    pub async fn read<T, F>(&self, f: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(Ctx<'_>) -> anyhow::Result<T> + Send + 'static,
+    {
+        if !self.database().has_readers() {
+            return self.call(move |repo| without_writing(repo, f)).await;
+        }
+        let repo = self.clone();
+        let read = move |conn: &Connection| repo.with_reader(conn, |repo| without_writing(repo, f));
+        self.database().read(read).await
+    }
+
     /// Runs `write` as [`Repo::call`] does, but in one transaction with what
     /// other requests record at the same time. The answer comes when all of it
     /// is committed. What `write` did before it failed is kept.
@@ -157,6 +173,17 @@ impl Repo {
             }
         }
     }
+}
+
+/// Has tests find an `f` that writes although it was to read.
+fn without_writing<T>(repo: Ctx<'_>, f: impl FnOnce(Ctx<'_>) -> anyhow::Result<T>) -> anyhow::Result<T> {
+    if !cfg!(debug_assertions) {
+        return f(repo);
+    }
+    repo.conn.pragma_update(None, "query_only", true)?;
+    let result = catch_unwind(AssertUnwindSafe(|| f(repo)));
+    repo.conn.pragma_update(None, "query_only", false)?;
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 fn commit_together(repo: Ctx<'_>, records: Vec<Record>) {
