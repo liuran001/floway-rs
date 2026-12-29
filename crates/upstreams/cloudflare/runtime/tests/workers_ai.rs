@@ -296,7 +296,11 @@ async fn lists_the_hosted_models_that_floway_can_serve() {
     ] });
     let cloudflare = Cloudflare::answering([first, second.clone(), second]);
     let record = record(serde!({ "modelsFetch": { "enabled": true } }));
-    let manual = serde!([{ "upstreamModelId": "@cf/meta/stated", "endpoints": { "openaiChatCompletions": {} } }]);
+    let manual = serde!([{
+        "upstreamModelId": "@cf/meta/stated",
+        "publicModelId": "clef-flash",
+        "endpoints": { "openaiChatCompletions": {} },
+    }]);
     let models = models(&record, manual, &cloudflare).await;
 
     let shown: Vec<_> = models
@@ -313,20 +317,15 @@ async fn lists_the_hosted_models_that_floway_can_serve() {
     assert_eq!(
         shown,
         [
-            ("@cf/meta/stated", chat.clone()),
-            ("@cf/zai-org/glm-5.3", chat),
-            ("@cf/baai/bge-m3", "openaiEmbeddings".to_owned()),
-            ("@cf/baai/bge-reranker-base", "rerank".to_owned()),
+            ("clef-flash", chat.clone()),
+            ("glm-5.3", chat),
+            ("bge-m3", "openaiEmbeddings".to_owned()),
+            ("bge-reranker-base", "rerank".to_owned()),
+            // The operator calls another model `clef-flash`.
             ("@cf/cloudflare/clef-flash", "decision".to_owned()),
-            ("@cf/openai/whisper", "openaiAudioTranscriptions".to_owned()),
-            (
-                "@cf/black-forest-labs/flux-1-schnell",
-                "openaiImagesGenerations".to_owned()
-            ),
-            (
-                "@cf/black-forest-labs/flux-2-dev",
-                "openaiImagesGenerations openaiImagesEdits".to_owned()
-            ),
+            ("whisper", "openaiAudioTranscriptions".to_owned()),
+            ("flux-1-schnell", "openaiImagesGenerations".to_owned()),
+            ("flux-2-dev", "openaiImagesGenerations openaiImagesEdits".to_owned()),
         ]
     );
     let glm = &models[1];

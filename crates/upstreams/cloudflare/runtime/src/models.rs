@@ -58,15 +58,26 @@ pub async fn get_models(
     }
     let options = default_options().resolve([Some(&record.option_overrides)])?;
     let is_stated = |id: &str| manual_models.iter().any(|manual| manual.upstream_model_id == id);
+    let mut taken: HashSet<String> = models.iter().map(|model| model.id.clone()).collect();
     for listed in fetch_listing(&config, fetcher).await? {
-        if let Some(model) = project(&listed).filter(|model| !is_stated(&model.id)) {
+        if let Some(model) = project(&listed).filter(|model| !is_stated(&model.upstream_model_id)) {
+            let id = public_id(&model.upstream_model_id, &taken).to_owned();
+            taken.insert(id.clone());
             models.push(UpstreamModel {
+                id,
                 options: options.clone(),
                 ..model
             });
         }
     }
     Ok(models)
+}
+
+/// What clients call a listed model: `glm-5.3` for `@cf/zai-org/glm-5.3`, as
+/// other upstreams of the same model do, unless another one is called so.
+fn public_id<'i>(id: &'i str, taken: &HashSet<String>) -> &'i str {
+    let name = id.rsplit('/').next().unwrap_or(id);
+    if taken.contains(name) { id } else { name }
 }
 
 const PAGE_SIZE: usize = 100;
