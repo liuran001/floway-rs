@@ -1,6 +1,6 @@
 {
  "scenario": "cross-protocol/openai-responses",
- "flowayCommit": "1a1b7d51c936ec3d1c60188e8b9262a2e36d7cf4",
+ "flowayCommit": "0df5e96f399d1b7fe1a4f99d9be8df08537fd10b",
  "mockPort": 18799,
  "seed": {
   "rows": {
@@ -13,23 +13,23 @@
      "scope_key": "upstreams",
      "sort_order": 0,
      "values_json": "{\"Model.Use\":true}",
-     "created_at": "2026-12-29T05:37:24.037Z",
-     "updated_at": "2026-12-29T05:37:24.037Z"
+     "created_at": "2026-12-29T07:48:29.117Z",
+     "updated_at": "2026-12-29T07:48:29.117Z"
     }
    ],
    "api_keys": [
     {
-     "id": "b11b43e2-38bb-49a5-896a-dd7f9bd6cca5",
+     "id": "d903dd3a-a9e1-481b-8373-6ee493c0d177",
      "user_id": 1,
      "name": "parity",
      "key": "sk-parity-key",
      "enabled": 1,
-     "created_at": "2026-12-29T05:37:26.199Z",
+     "created_at": "2026-12-29T07:48:31.500Z",
      "last_used_at": null,
      "upstream_ids": null,
      "deleted_at": null,
      "dump_retention_seconds": null,
-     "server_secret": "59f70d3cf839204abfdf51d52509c06efce77e0d98f79f237e349d570fde1566"
+     "server_secret": "4e5f6e302641298cd9258efde789aff12b9c08f25f8dbb77ef3c66b17de3d324"
     }
    ],
    "cleanup_backfills": [
@@ -62,7 +62,7 @@
      "backend": "disabled",
      "tavily_api_key": "",
      "microsoft_web_iq_api_key": "",
-     "updated_at": "2026-12-29T05:37:24.054Z",
+     "updated_at": "2026-12-29T07:48:29.135Z",
      "jina_api_key": "",
      "passthrough_openai_search": 0,
      "alpha_search_upstream_id": "",
@@ -73,7 +73,7 @@
     {
      "id": 1,
      "site_name": null,
-     "updated_at": "2026-12-29T05:37:24.410Z",
+     "updated_at": "2026-12-29T07:48:29.707Z",
      "request_log_enabled": 1,
      "request_log_retention_days": null,
      "request_log_record_ip": 1,
@@ -90,7 +90,7 @@
    ],
    "upstream_models": [
     {
-     "upstream_id": "up_7778f4e5c055413e900308b0",
+     "upstream_id": "up_d86e2ab2318340fc9bf39dc4",
      "model_id": "mock-model",
      "upstream_model_id": "mock-model",
      "kind": "generation",
@@ -101,13 +101,13 @@
    ],
    "upstreams": [
     {
-     "id": "up_7778f4e5c055413e900308b0",
+     "id": "up_d86e2ab2318340fc9bf39dc4",
      "kind": "custom",
      "name": "Parity mock",
      "enabled": 1,
      "sort_order": 0,
-     "created_at": "2026-12-29T05:37:26.145Z",
-     "updated_at": "2026-12-29T05:37:26.145Z",
+     "created_at": "2026-12-29T07:48:31.469Z",
+     "updated_at": "2026-12-29T07:48:31.469Z",
      "config_json": "{\"apiKey\":\"sk-upstream-secret\",\"baseUrl\":\"http://127.0.0.1:18799\",\"endpoints\":{\"openaiChatCompletions\":{}},\"ingressHeadersRules\":[],\"modelsFetch\":{\"authStyle\":\"bearer\",\"enabled\":true,\"endpoint\":\"/v1/models\"},\"openaiResponsesRetentionSeconds\":0,\"openaiResponsesWebSocket\":false}",
      "state_json": null,
      "option_overrides": "{}",
@@ -117,12 +117,12 @@
      "model_prefix_addressable": null,
      "model_prefix_listed": null,
      "models_cache_revision": 46,
-     "models_cache_fetched_at": 1798522646189,
+     "models_cache_fetched_at": 1798530511493,
      "models_cache_error_message": null,
      "models_cache_error_at": null,
      "models_cache_failure_count": 0,
      "hue": 210,
-     "version": 22658407339783,
+     "version": 42823656243657,
      "usage_refresh_interval_minutes": 0
     }
    ],
@@ -132,7 +132,7 @@
      "username": "admin",
      "password_hash": null,
      "is_admin": 1,
-     "created_at": "2026-12-29T05:37:24.037Z",
+     "created_at": "2026-12-29T07:48:29.117Z",
      "deleted_at": null,
      "password_change_required": 0,
      "enabled": 1
@@ -961,7 +961,7 @@
      "upstream_ids": null,
      "deleted_at": null,
      "dump_retention_seconds": null,
-     "server_secret": "59f70d3cf839204abfdf51d52509c06efce77e0d98f79f237e349d570fde1566"
+     "server_secret": "4e5f6e302641298cd9258efde789aff12b9c08f25f8dbb77ef3c66b17de3d324"
     }
    ],
    "cleanup_backfills": [
@@ -1217,7 +1217,7 @@
      "models_cache_error_at": null,
      "models_cache_failure_count": 0,
      "hue": 210,
-     "version": 22658407339783,
+     "version": 42823656243657,
      "usage_refresh_interval_minutes": 0
     }
    ],

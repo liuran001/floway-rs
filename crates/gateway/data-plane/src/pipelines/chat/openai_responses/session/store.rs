@@ -57,6 +57,15 @@ fn key_of(item: &StoredOpenAIResponsesItem) -> (String, String) {
 
 impl Memory {
     fn lookup_items(&self, api_key_id: &str, ids: &[String], hashes: &[String]) -> Vec<StoredOpenAIResponsesItem> {
+        // What a response goes on from is all asked for by ID.
+        if hashes.is_empty() {
+            let mut seen = HashSet::new();
+            let ids = ids.iter().filter(|id| seen.insert(*id));
+            let keys = ids.map(|id| (api_key_id.to_owned(), id.clone()));
+            return keys.filter_map(|key| self.items.get(&key).cloned()).collect();
+        }
+        let ids: HashSet<&String> = ids.iter().collect();
+        let hashes: HashSet<&String> = hashes.iter().collect();
         let is_asked_for =
             |item: &&StoredOpenAIResponsesItem| ids.contains(&item.id) || hashes.contains(&item.item_hash);
         let own = self.items.values().filter(|item| item.api_key_id == api_key_id);
@@ -158,6 +167,27 @@ impl ConnectionMemory {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum BackingKind {
+    Memory,
+    Durable,
+}
+
+/// An item as a backing holds it.
+struct Committed {
+    item_hash: String,
+    refreshed_at: i64,
+}
+
+impl Committed {
+    fn of(item: &StoredOpenAIResponsesItem) -> Self {
+        Self {
+            item_hash: item.item_hash.clone(),
+            refreshed_at: item.refreshed_at,
+        }
+    }
+}
+
 #[derive(Clone)]
 enum Backing {
     Memory(ConnectionMemory),
@@ -168,6 +198,14 @@ enum Backing {
 }
 
 impl Backing {
+    /// A turn has at most one of each.
+    fn kind(&self) -> BackingKind {
+        match self {
+            Self::Memory(_) => BackingKind::Memory,
+            Self::Durable { .. } => BackingKind::Durable,
+        }
+    }
+
     fn lookup_items(
         &self,
         repo: &Repo,
@@ -254,7 +292,8 @@ pub struct SessionStore {
     by_hash: HashMap<String, String>,
     staged: Vec<String>,
     previous: Vec<String>,
-    committed: HashSet<String>,
+    /// What each backing is known to hold, read or written in this turn, by ID.
+    committed: HashMap<BackingKind, HashMap<String, Committed>>,
 }
 
 impl SessionStore {
@@ -279,7 +318,7 @@ impl SessionStore {
             by_hash: HashMap::new(),
             staged: Vec::new(),
             previous: Vec::new(),
-            committed: HashSet::new(),
+            committed: HashMap::new(),
         })
     }
 
@@ -310,16 +349,18 @@ impl SessionStore {
         quantize_openai_responses_refreshed_at(self.repo().now_ms())
     }
 
-    fn remember(&mut self, item: StoredOpenAIResponsesItem) {
+    /// Whether the item was news.
+    fn remember(&mut self, item: StoredOpenAIResponsesItem) -> bool {
         let known = self.loaded.get(&item.id);
         if known.is_some_and(|known| known.refreshed_at >= item.refreshed_at) {
-            return;
+            return false;
         }
         let same = self.by_hash.get(&item.item_hash).and_then(|id| self.loaded.get(id));
         if same.is_none_or(|same| is_fresher(&item, same)) {
             self.by_hash.insert(item.item_hash.clone(), item.id.clone());
         }
         self.loaded.insert(item.id.clone(), item);
+        true
     }
 
     fn load(&mut self, ids: Vec<String>, hashes: &[String]) -> Result<()> {
@@ -330,7 +371,11 @@ impl SessionStore {
                 return Ok(());
             }
             for item in backing.lookup_items(self.repo(), self.api_key_id(), &ids, hashes)? {
-                self.remember(item);
+                let (id, held) = (item.id.clone(), Committed::of(&item));
+                if self.remember(item) {
+                    let committed = self.committed.entry(backing.kind()).or_default();
+                    committed.insert(id, held);
+                }
             }
         }
         Ok(())
@@ -348,13 +393,19 @@ impl SessionStore {
             }
             if self.writes_state() {
                 let refreshed_at = self.now()?;
-                self.commit_and_refresh(&snapshot.item_ids, refreshed_at)?;
+                let mut seen = HashSet::new();
+                let unique = snapshot.item_ids.iter().filter(|id| seen.insert(*id));
+                let unique: Vec<String> = unique.cloned().collect();
+                self.commit_and_refresh(&unique, refreshed_at)?;
+                let is_stale = snapshot.refreshed_at < refreshed_at;
                 let refreshed = StoredOpenAIResponsesSnapshot {
                     refreshed_at,
                     ..snapshot.clone()
                 };
-                for backing in &self.writes {
-                    backing.insert_snapshot(self.repo(), &refreshed)?;
+                for write in &self.writes {
+                    if write.kind() != backing.kind() || is_stale {
+                        write.insert_snapshot(self.repo(), &refreshed)?;
+                    }
                 }
             }
             self.previous.clone_from(&snapshot.item_ids);
@@ -363,58 +414,64 @@ impl SessionStore {
         Ok(None)
     }
 
-    /// `commitItems`.
-    fn commit(&mut self, items: &[StoredOpenAIResponsesItem]) -> Result<()> {
-        let mut pending = Vec::new();
+    /// Stores items a backing does not hold yet.
+    fn insert_into(&mut self, at: usize, items: &[StoredOpenAIResponsesItem]) -> Result<()> {
+        let backing = &self.writes[at];
+        backing.insert_items(self.repo(), items)?;
+        let committed = self.committed.entry(backing.kind()).or_default();
         for item in items {
-            if !self.committed.contains(&item.id) {
-                pending.push(item.clone());
-                continue;
-            }
-            let committed = self.loaded.get(&item.id).with_context(|| {
-                format!(
-                    "Committed OpenAI Responses item disappeared from request state: {}",
-                    item.id
-                )
-            })?;
-            assert_same(item, committed)?;
+            committed.insert(item.id.clone(), Committed::of(item));
         }
-        if pending.is_empty() {
-            return Ok(());
-        }
-        for backing in &self.writes {
-            backing.insert_items(self.repo(), &pending)?;
-        }
-        self.committed.extend(pending.into_iter().map(|item| item.id));
         Ok(())
     }
 
-    /// `commitAndRefreshItems`, of items that are loaded.
+    /// `commitAndRefreshItems`, of distinct items that are loaded: each backing
+    /// is only told of what it does not hold yet or holds as of an earlier day.
     fn commit_and_refresh(&mut self, ids: &[String], refreshed_at: i64) -> Result<()> {
-        let items = ids.iter().filter_map(|id| self.loaded.get(id));
-        let is_stale = |item: &&StoredOpenAIResponsesItem| item.refreshed_at < refreshed_at;
-        let stale = items.clone().filter(is_stale);
-        let stale: Vec<_> = stale
-            .filter(|item| self.committed.contains(&item.id))
-            .cloned()
-            .collect();
-        let refreshed = items.map(|item| StoredOpenAIResponsesItem {
-            refreshed_at: item.refreshed_at.max(refreshed_at),
-            ..item.clone()
-        });
-        let refreshed: Vec<_> = refreshed.collect();
-        if refreshed.is_empty() {
-            return Ok(());
+        let mut plans = Vec::with_capacity(self.writes.len());
+        for backing in &self.writes {
+            let committed = self.committed.get(&backing.kind());
+            let (mut missing, mut stale) = (Vec::new(), Vec::new());
+            for item in ids.iter().filter_map(|id| self.loaded.get(id)) {
+                let Some(known) = committed.and_then(|committed| committed.get(&item.id)) else {
+                    missing.push(StoredOpenAIResponsesItem {
+                        refreshed_at: item.refreshed_at.max(refreshed_at),
+                        ..item.clone()
+                    });
+                    continue;
+                };
+                ensure!(
+                    item.item_hash == known.item_hash,
+                    "OpenAI Responses item id collision: {}",
+                    item.id
+                );
+                if known.refreshed_at < refreshed_at {
+                    stale.push(item.clone());
+                }
+            }
+            plans.push((missing, stale));
         }
-        self.commit(&refreshed)?;
-        if !stale.is_empty() {
-            for backing in &self.writes {
-                backing.refresh_items(self.repo(), &stale, refreshed_at)?;
+        for (at, (missing, _)) in plans.iter().enumerate() {
+            if !missing.is_empty() {
+                self.insert_into(at, missing)?;
             }
         }
-        for item in refreshed {
-            if let Some(loaded) = self.loaded.get_mut(&item.id) {
-                loaded.refreshed_at = item.refreshed_at;
+        for (at, (_, stale)) in plans.iter().enumerate() {
+            if stale.is_empty() {
+                continue;
+            }
+            let backing = &self.writes[at];
+            backing.refresh_items(self.repo(), stale, refreshed_at)?;
+            let committed = self.committed.entry(backing.kind()).or_default();
+            for item in stale {
+                if let Some(known) = committed.get_mut(&item.id) {
+                    known.refreshed_at = known.refreshed_at.max(refreshed_at);
+                }
+            }
+        }
+        for id in ids {
+            if let Some(item) = self.loaded.get_mut(id) {
+                item.refreshed_at = item.refreshed_at.max(refreshed_at);
             }
         }
         Ok(())
@@ -519,7 +576,14 @@ impl SessionStore {
             refreshed_at: self.now()?,
         };
         let id = row.id.clone();
-        self.commit(std::slice::from_ref(&row))?;
+        if let Some(loaded) = self.loaded.get(&id) {
+            assert_same(&row, loaded)?;
+            self.commit_and_refresh(std::slice::from_ref(&id), row.refreshed_at)?;
+            return Ok(id);
+        }
+        for at in 0..self.writes.len() {
+            self.insert_into(at, std::slice::from_ref(&row))?;
+        }
         self.remember(row);
         Ok(id)
     }

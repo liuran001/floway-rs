@@ -3,12 +3,12 @@
 //! `gateway/repo/src/openai-responses/state-sql.ts`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use floway_json::Json;
 use rusqlite::params;
 
-use super::hash::openai_responses_hasher;
 use super::payload::{self, PreparedPayload};
 use super::retention::{StateTable, quantize_openai_responses_refreshed_at};
 use crate::ctx::{Ctx, Repo};
@@ -314,7 +314,7 @@ impl OpenAIResponsesItemStore<'_> {
     fn load_hashers(
         &self,
         items: &[StoredOpenAIResponsesItem],
-    ) -> anyhow::Result<HashMap<String, OpenAIResponsesHasher>> {
+    ) -> anyhow::Result<HashMap<String, Arc<OpenAIResponsesHasher>>> {
         let api_key_ids = unique(items.iter().map(|item| item.api_key_id.as_str()));
         let secrets = self.0.call_blocking(|ctx| {
             ctx.all(
@@ -327,7 +327,7 @@ impl OpenAIResponsesItemStore<'_> {
             .into_iter()
             .map(|(id, secret)| {
                 parse_server_secret(&secret, &format!("api_keys.server_secret for id={id}"))?;
-                Ok((id, openai_responses_hasher(&secret)?))
+                Ok((id, self.0.state().responses_hashers.get(&secret)?))
             })
             .collect()
     }
@@ -335,7 +335,7 @@ impl OpenAIResponsesItemStore<'_> {
     /// Each distinct item with its hash. `lost` names what went wrong when an
     /// item's API key is gone.
     fn hash_items<'i>(
-        hashers: &HashMap<String, OpenAIResponsesHasher>,
+        hashers: &HashMap<String, Arc<OpenAIResponsesHasher>>,
         items: &'i [StoredOpenAIResponsesItem],
         lost: &str,
     ) -> anyhow::Result<Vec<HashedItem<'i>>> {
@@ -352,7 +352,9 @@ impl OpenAIResponsesItemStore<'_> {
             };
             match seen.entry((&item.api_key_id, &item.id)) {
                 std::collections::hash_map::Entry::Occupied(first) => {
-                    hashed.assert_same(&unique[*first.get()].item.item_hash, &unique[*first.get()].payload_hash)?;
+                    let first = &mut unique[*first.get()];
+                    hashed.assert_same(&first.item.item_hash, &first.payload_hash)?;
+                    first.refreshed_at = first.refreshed_at.max(hashed.refreshed_at);
                 }
                 std::collections::hash_map::Entry::Vacant(first) => {
                     first.insert(unique.len());
@@ -379,7 +381,7 @@ impl OpenAIResponsesItemStore<'_> {
         })?;
 
         let mut pending = Vec::new();
-        for (item, stored) in items.iter().zip(stored) {
+        for (item, stored) in items.iter().zip(&stored) {
             if stored.is_none() {
                 let StoredOpenAIResponsesItem {
                     id,
@@ -422,10 +424,14 @@ impl OpenAIResponsesItemStore<'_> {
                     .iter()
                     .try_for_each(|(item, payload)| item.insert(ctx, payload, earliest_visible_cutoff))
             })?;
-            for item in &items {
-                let refreshed_at = item
-                    .stored(ctx, earliest_visible_cutoff)?
-                    .with_context(|| format!("OpenAI Responses item disappeared after insert: {}", item.item.id))?;
+            for (item, stored) in items.iter().zip(stored) {
+                // Another writer may have stored a pending one first.
+                let refreshed_at = match stored {
+                    Some(refreshed_at) => refreshed_at,
+                    None => item
+                        .stored(ctx, earliest_visible_cutoff)?
+                        .with_context(|| format!("OpenAI Responses item disappeared after insert: {}", item.item.id))?,
+                };
                 if refreshed_at < item.refreshed_at {
                     item.refresh(ctx, item.refreshed_at, earliest_visible_cutoff)?;
                 }
@@ -466,14 +472,13 @@ impl OpenAIResponsesItemStore<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
     use crate::migrations::{MigrationSource, apply_migrations};
     use crate::{SqlDatabase, SystemRepoEnv};
 
     /// The TypeScript store reads its skeletons with a plain `JSON.parse`,
-    /// which loses such a token, and then rejects the item it just wrote.
+    /// which loses such a token, and then rejects the item it read when that is
+    /// to be refreshed.
     #[test]
     fn keeps_number_tokens() {
         let db = SqlDatabase::open_in_memory().unwrap();

@@ -38,22 +38,7 @@ pub fn shape_request(payload: &mut JsonObject, candidate: &GatewayModelCandidate
         null_unresolved_namespaces(payload);
     }
     fit_roles(payload, options);
-    let effort = payload.get("reasoning").and_then(|reasoning| reasoning.get("effort"));
-    if effort.and_then(Json::as_str) == Some("none") {
-        match options.vendor_dialect {
-            // https://api-docs.deepseek.com/zh-cn/guides/thinking_mode
-            VendorDialect::Deepseek => {
-                payload.shift_remove("reasoning");
-                payload.set("thinking", json!({ "type": "disabled" }));
-            }
-            // https://www.alibabacloud.com/help/en/model-studio/deep-thinking
-            VendorDialect::Qwen => {
-                payload.shift_remove("reasoning");
-                payload.set("enable_thinking", false);
-            }
-            VendorDialect::Standard | VendorDialect::Mistral => {}
-        }
-    }
+    fit_dialect(payload, options.vendor_dialect);
     match action {
         ResponsesAction::Compact => {
             payload.shift_remove("store");
@@ -64,6 +49,18 @@ pub fn shape_request(payload: &mut JsonObject, candidate: &GatewayModelCandidate
                 payload.set("store", false);
             }
         }
+    }
+}
+
+/// `normalizeOpenAIResponsesVendorQwen`. DeepSeek reads `reasoning` on this
+/// protocol, unlike on Chat Completions.
+/// <https://api-docs.deepseek.com/zh-cn/guides/thinking_mode>
+fn fit_dialect(payload: &mut JsonObject, dialect: VendorDialect) {
+    let effort = payload.get("reasoning").and_then(|reasoning| reasoning.get("effort"));
+    // https://www.alibabacloud.com/help/en/model-studio/deep-thinking
+    if dialect == VendorDialect::Qwen && effort.and_then(Json::as_str) == Some("none") {
+        payload.shift_remove("reasoning");
+        payload.set("enable_thinking", false);
     }
 }
 
@@ -194,6 +191,25 @@ fn fit_roles(payload: &mut JsonObject, options: &UpstreamOptionValues) {
     for (index, role) in changes {
         if let Some(item) = items[index].as_object_mut() {
             item.set("role", role);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_qwen_has_a_switch_of_its_own() {
+        let stated = json!({ "reasoning": json!({ "effort": "none", "summary": "auto" }) });
+        for (dialect, expected) in [
+            (VendorDialect::Standard, stated.clone()),
+            (VendorDialect::Deepseek, stated.clone()),
+            (VendorDialect::Qwen, json!({ "enable_thinking": false })),
+        ] {
+            let mut payload = stated.as_object().unwrap().clone();
+            fit_dialect(&mut payload, dialect);
+            assert_eq!(Json::from(payload), expected);
         }
     }
 }

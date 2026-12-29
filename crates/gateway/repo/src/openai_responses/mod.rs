@@ -11,6 +11,7 @@ mod retention;
 mod snapshots;
 mod upstream_state;
 
+pub(crate) use hash::HasherCache;
 pub use hash::openai_responses_hasher;
 pub use items::{OpenAIResponsesItemStore, OpenAIResponsesItems, StoredOpenAIResponsesItem};
 pub use retention::{

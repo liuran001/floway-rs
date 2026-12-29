@@ -26,7 +26,7 @@ use crate::image_cache::ImageCache;
 use crate::invitation_codes::InvitationCodes;
 use crate::model_aliases::ModelAliases;
 use crate::openai_responses::{
-    OpenAIResponsesItemStore, OpenAIResponsesItems, OpenAIResponsesSnapshots, UpstreamResponsesState,
+    HasherCache, OpenAIResponsesItemStore, OpenAIResponsesItems, OpenAIResponsesSnapshots, UpstreamResponsesState,
 };
 use crate::performance::Performance;
 use crate::proxies::{Proxies, ProxyBackoffs};
@@ -72,6 +72,7 @@ impl RepoEnv for SystemRepoEnv {
 pub struct RepoState {
     pub(crate) site_settings: SiteSettingsCache,
     pub(crate) request_log_stats: RequestLogStatsCache,
+    pub(crate) responses_hashers: HasherCache,
 }
 
 /// `SqlRepo`: the database plus the environment its domains read.
@@ -124,6 +125,10 @@ impl Repo {
 
     pub(crate) fn queue(&self) -> &Queue {
         &self.queue
+    }
+
+    pub(crate) fn state(&self) -> &RepoState {
+        &self.state
     }
 
     pub(crate) fn env(&self) -> &dyn RepoEnv {

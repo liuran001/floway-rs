@@ -5310,7 +5310,7 @@ index 0000000..442520e
 +  </ScrollArea>;
 +}
 diff --git a/web/app/src/components/upstream-editor/data.ts b/web/app/src/components/upstream-editor/data.ts
-index cc81b76..e580359 100644
+index 7f6c26e..e62fcea 100644
 --- a/web/app/src/components/upstream-editor/data.ts
 +++ b/web/app/src/components/upstream-editor/data.ts
 @@ -5,6 +5,7 @@ import type {
@@ -5355,7 +5355,7 @@ index cc81b76..e580359 100644
    if (result.error) throw new Error(result.error.message);
    const proxies = result.data.map(proxy => ({ id: proxy.id, name: proxy.name }));
 diff --git a/web/app/src/components/upstream-editor/page.tsx b/web/app/src/components/upstream-editor/page.tsx
-index 5c87e66..24bdd0c 100644
+index 0068b16..9b127fd 100644
 --- a/web/app/src/components/upstream-editor/page.tsx
 +++ b/web/app/src/components/upstream-editor/page.tsx
 @@ -7,6 +7,7 @@ import { z } from 'zod';
@@ -5374,7 +5374,7 @@ index 5c87e66..24bdd0c 100644
    hasUnsavedDiscoveryInputs,
    isPersisted,
    isOAuthUpstream,
-@@ -30,7 +32,7 @@ import { modelsAreValid } from './model-validation';
+@@ -31,7 +33,7 @@ import { modelsAreValid } from './model-validation';
  import { configSectionSearch, isConfigSectionError, UpstreamWorkspace, type ModelsYamlDraft } from './workspace';
  import { canonicalJson, useEntryRewrite, useMediaQuery } from '@floway-dev/web-lib';
  import { ConfirmDialog, PANE_GAP_CLASS, PINNED_CARD_FILL_CLASS, OutcomeMessageBar, PageHeader, useOutcomeToasts, Panel, useDialogInvocation, useRefresh } from '@floway-dev/web-ui';
@@ -5383,7 +5383,7 @@ index 5c87e66..24bdd0c 100644
  
  // Where the editor's two panes stop sitting side by side, which every
  // max-[1050px] class below restates: UnoCSS reads class names from the source
-@@ -70,9 +72,11 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+@@ -71,9 +73,11 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
    const [modelsYamlDraft, setModelsYamlDraft] = useState<ModelsYamlDraft | null>(null);
    // A create hands off to the created record's own route. The blocker reads the
    // form's saved state, so the hand-off is state rather than a call: naming the
@@ -5391,26 +5391,28 @@ index 5c87e66..24bdd0c 100644
 +  // path lets the navigation wait for the render that the save made clean instead
    // of racing it and having to be excused from the prompt.
 -  const [createdUpstreamId, setCreatedUpstreamId] = useState<string | null>(null);
-+  const [createdPath, setCreatedPath] = useState<string | null>(null);
++  const [created, setCreated] = useState<{ id: string; path: string } | null>(null);
 +  const [joins, setJoins] = useState(data.mode === 'create' ? data.joins : undefined);
 +  const joinChoices = data.mode === 'create' ? data.joinChoices ?? [] : [];
    const [initialValues] = useState(() => valuesFromRecord(data.record));
    const schema = useMemo(() => z.object({
      name: z.string().trim().min(1, 'upstreams.editor.validation.name'),
-@@ -113,9 +117,9 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+@@ -114,11 +118,9 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
    // Declared after the blocker so that within the commit the save produces, the
    // blocker is re-registered against the now-clean form before this runs.
    useEffect(() => {
 -    if (createdUpstreamId === null) return;
--    void navigate(`/dashboard/providers/upstreams/${encodeURIComponent(createdUpstreamId)}`, rewrite);
+-    void navigate(`/dashboard/providers/upstreams/${encodeURIComponent(createdUpstreamId)}`, {
+-      ...rewrite, state: { ...rewrite.state, createdUpstreamId },
+-    });
 -  }, [createdUpstreamId, navigate, rewrite]);
-+    if (createdPath === null) return;
-+    void navigate(createdPath, rewrite);
-+  }, [createdPath, navigate, rewrite]);
++    if (created === null) return;
++    void navigate(created.path, { ...rewrite, state: { ...rewrite.state, createdUpstreamId: created.id } });
++  }, [created, navigate, rewrite]);
  
    // Releasing the blocker commits the route change, which would unmount this
    // body-portaled dialog mid-exit. So confirm only closes it and the blocker is
-@@ -231,9 +235,10 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+@@ -239,9 +241,10 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
        // The dashboard's toaster sits above the outlet, so
        // the create branch's toast outlives the navigation that follows it.
        const handle = toasts.start(t('upstreams.editor.toast.saving', { name: values.name }));
@@ -5423,18 +5425,18 @@ index 5c87e66..24bdd0c 100644
        if (result.error) { handle.settle(); setSaving(false); setSaveError(result.error.message); return; }
        const saved: UpstreamRecord = result.data;
        if (invalidatesPendingFetch) cancelModelsRefresh();
-@@ -244,7 +249,9 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+@@ -252,7 +255,9 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
        // `saving` stays set during the route handoff; the old form is still
        // mounted until navigation commits, and another Save would create twice.
        if (data.mode === 'create') {
 -        setCreatedUpstreamId(saved.id);
 +        // To add an upstream to a group is not to see it there.
 +        const hidden = inGroup?.data != null && !inGroup.data.view && inGroup.data.editLevel === 'off';
-+        setCreatedPath(hidden ? '/dashboard/providers/upstreams' : `/dashboard/providers/upstreams/${encodeURIComponent(saved.id)}`);
++        setCreated({ id: saved.id, path: hidden ? '/dashboard/providers/upstreams' : `/dashboard/providers/upstreams/${encodeURIComponent(saved.id)}` });
        } else {
          setSaving(false);
          if ((invalidatesDiscovered || options?.fetchAfterSave) && canFetchModelCatalog(saved, saved.config)) {
-@@ -278,6 +285,15 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+@@ -287,6 +292,15 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
          {saveButton}
        </>
      : undefined;
@@ -5450,7 +5452,7 @@ index 5c87e66..24bdd0c 100644
    const configSidebar = <UpstreamConfigSidebar
      catalogAvailable={catalogAvailable}
      discovered={discovered ?? []}
-@@ -305,6 +321,17 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
+@@ -314,6 +328,17 @@ export function UpstreamEditorPage({ data }: { data: UpstreamEditorLoaderData })
          ]}
        />
        {saveError && <OutcomeMessageBar onDismiss={() => setSaveError(null)}>{saveError}</OutcomeMessageBar>}
@@ -6362,7 +6364,7 @@ index 349e062..5556d4c 100644
                        disabled={disabled}
                        icon={<KeyRegular />}
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index 29c30f7..a074572 100644
+index 0c2529e..a66192b 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,39 @@ const en = {
@@ -6573,7 +6575,7 @@ index 29c30f7..a074572 100644
        aliases: {
          title: 'Model aliases',
          listTitle: 'Aliases',
-@@ -1142,6 +1329,11 @@ const en = {
+@@ -1143,6 +1330,11 @@ const en = {
          modelCount_one: '{{count, number}} model',
          modelCount_other: '{{count, number}} models',
          modelCountUnknown: 'Count unavailable',
@@ -6585,7 +6587,7 @@ index 29c30f7..a074572 100644
          emptyWarning: 'No upstreams are selected.',
        },
        empty: 'No API keys yet. Create one to call Floway.',
-@@ -1886,6 +2078,277 @@ const en = {
+@@ -1887,6 +2079,277 @@ const en = {
            },
          },
        },
@@ -6863,7 +6865,7 @@ index 29c30f7..a074572 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -1901,6 +2364,7 @@ const en = {
+@@ -1902,6 +2365,7 @@ const en = {
          'Model.Use': 'Use models',
          'Upstream.View': 'View upstream',
          'Upstream.Edit': 'Edit upstream',
@@ -6871,7 +6873,7 @@ index 29c30f7..a074572 100644
          'User.ViewStats': 'View user stats',
          'Permission.View': 'View permissions',
        },
-@@ -1948,12 +2412,14 @@ const en = {
+@@ -1949,12 +2413,14 @@ const en = {
          unknown: 'Unknown {{id}}',
          unknownLabel: 'Unknown',
          unknownUpstreamId: 'Unknown upstream ID “{{id}}”',
@@ -6886,7 +6888,7 @@ index 29c30f7..a074572 100644
            user: 'User',
            group: 'Group',
          },
-@@ -1966,6 +2432,7 @@ const en = {
+@@ -1967,6 +2433,7 @@ const en = {
          'Model.Use': 'Use models',
          'Upstream.View': 'View upstream and stats',
          'Upstream.Edit': 'Edit upstream',
@@ -6894,7 +6896,7 @@ index 29c30f7..a074572 100644
          'User.ViewStats': 'View user usage and performance',
          'Permission.View': 'View permissions',
        },
-@@ -2005,6 +2472,7 @@ const en = {
+@@ -2006,6 +2473,7 @@ const en = {
          emptyRecord: 'Set at least one permission explicitly (including Off).',
          invalidJson: 'Enter valid JSON for the scope.',
          invalidScope: 'Enter a valid scope object.',
@@ -6902,7 +6904,7 @@ index 29c30f7..a074572 100644
          invalidModelRegex: 'Invalid model regular expression: {{error}}',
        },
        delete: {
-@@ -2014,6 +2482,40 @@ const en = {
+@@ -2015,6 +2483,40 @@ const en = {
          groupMessage: 'Delete this rule for {{name}}? It applies to the whole group.',
        },
        empty: 'No rules',
@@ -6943,7 +6945,7 @@ index 29c30f7..a074572 100644
        administratorBypass: 'Administrators have full access and are not limited by access rules.',
      },
      backupRestore: {
-@@ -2193,12 +2695,12 @@ const en = {
+@@ -2194,12 +2696,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -6961,7 +6963,7 @@ index 29c30f7..a074572 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index ae38af3..839e995 100644
+index 6fba4b0..f225235 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,39 @@ const zhHansCN = {
@@ -7172,7 +7174,7 @@ index ae38af3..839e995 100644
        aliases: {
          title: '模型别名',
          listTitle: '别名',
-@@ -1133,6 +1320,9 @@ const zhHansCN = {
+@@ -1134,6 +1321,9 @@ const zhHansCN = {
          models: '模型',
          modelCount_other: '{{count, number}} 个模型',
          modelCountUnknown: '数量不可用',
@@ -7182,7 +7184,7 @@ index ae38af3..839e995 100644
          emptyWarning: '未选择任何上游。',
        },
        empty: '还没有 API 密钥。创建一个后即可调用 Floway。',
-@@ -1873,6 +2063,265 @@ const zhHansCN = {
+@@ -1874,6 +2064,265 @@ const zhHansCN = {
            },
          },
        },
@@ -7448,7 +7450,7 @@ index ae38af3..839e995 100644
      },
      permissions: {
        title: '权限',
-@@ -1888,6 +2337,7 @@ const zhHansCN = {
+@@ -1889,6 +2338,7 @@ const zhHansCN = {
          'Model.Use': '使用模型',
          'Upstream.View': '查看上游',
          'Upstream.Edit': '编辑上游',
@@ -7456,7 +7458,7 @@ index ae38af3..839e995 100644
          'User.ViewStats': '查看用户统计',
          'Permission.View': '查看权限',
        },
-@@ -1935,12 +2385,14 @@ const zhHansCN = {
+@@ -1936,12 +2386,14 @@ const zhHansCN = {
          unknown: '未知 {{id}}',
          unknownLabel: '未知',
          unknownUpstreamId: '未知上游 ID “{{id}}”',
@@ -7471,7 +7473,7 @@ index ae38af3..839e995 100644
            user: '用户',
            group: '用户组',
          },
-@@ -1953,6 +2405,7 @@ const zhHansCN = {
+@@ -1954,6 +2406,7 @@ const zhHansCN = {
          'Model.Use': '使用模型',
          'Upstream.View': '查看上游与统计',
          'Upstream.Edit': '编辑上游',
@@ -7479,7 +7481,7 @@ index ae38af3..839e995 100644
          'User.ViewStats': '查看用户用量与性能',
          'Permission.View': '查看权限',
        },
-@@ -1992,6 +2445,7 @@ const zhHansCN = {
+@@ -1993,6 +2446,7 @@ const zhHansCN = {
          emptyRecord: '至少显式设置一项权限（包括“关”）。',
          invalidJson: '请输入有效的范围 JSON。',
          invalidScope: '请输入有效的范围对象。',
@@ -7487,7 +7489,7 @@ index ae38af3..839e995 100644
          invalidModelRegex: '模型正则表达式无效：{{error}}',
        },
        delete: {
-@@ -2001,6 +2455,35 @@ const zhHansCN = {
+@@ -2002,6 +2456,35 @@ const zhHansCN = {
          groupMessage: '删除 {{name}} 的这条规则？它适用于整个用户组。',
        },
        empty: '没有规则',
@@ -7523,7 +7525,7 @@ index ae38af3..839e995 100644
        administratorBypass: '管理员拥有完整权限，不受权限规则限制。',
      },
      backupRestore: {
-@@ -2166,12 +2649,12 @@ const zhHansCN = {
+@@ -2167,12 +2650,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
