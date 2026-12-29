@@ -6,6 +6,7 @@ pub mod continuity;
 pub mod detection;
 pub mod headers;
 pub mod mimicry;
+pub mod payload;
 pub mod system_blocks;
 pub mod tool_cloak;
 
@@ -35,6 +36,7 @@ pub use mimicry::{
     inject_billing_block_with_version, inject_default_template, inject_default_template_with_carried,
     inject_identity_block, relocate_user_system, synthesize_metadata_user_id,
 };
+pub use payload::{order_top_level_keys, strip_tool_use_signatures};
 pub use system_blocks::{
     ANTHROPIC_CACHE_BREAKPOINT_CAP, BILLING_CCH_XXH64_SEED, billing_cch_digits, billing_text_cch_range,
     build_billing_block, compute_billing_cch_hex, compute_billing_cch_hex_from_zeroed_json,

@@ -13,7 +13,8 @@ use floway_protocols::common::HttpRequestBody;
 use floway_protocols::decision::DecisionProtocol;
 use floway_upstream_runtime::OutboundHttpRequest;
 use floway_upstream_runtime::client_profiles::claude_code::{
-    ClaudeCodeProfileInput, is_allowed_claude_code_inbound_header, shape_claude_code_request,
+    ClaudeCodeProfileInput, is_allowed_claude_code_inbound_header, order_top_level_keys, shape_claude_code_request,
+    strip_tool_use_signatures,
 };
 use floway_upstream_runtime::compose::{
     ResponsesHome, ResponsesRoute, over_http, responses_body, responses_message, streamed_with_model, with_model,
@@ -166,30 +167,35 @@ fn anthropic<Op: ProtocolOp>(
     let config = config_of(&call.upstream)?;
     let mut base_headers = ruled_headers(&config, &call.headers, true);
     set_anthropic_beta(&mut base_headers, beta);
-    let (shaped_payload, shaped_headers) = if config.client_profile == Some(ClientProfile::ClaudeCode) {
-        let shaped = shape_claude_code_request(ClaudeCodeProfileInput {
-            upstream_id: &call.upstream.id,
-            model: &call.model,
-            payload: payload.clone(),
-            headers: base_headers,
-            anthropic_beta: beta,
-            files: Some(&call.services.files),
-            count_tokens,
-            account_uuid: None,
-            device_profile: None,
-            session_mask_id: None,
-            first_party_oauth: false,
-            cloak_tools: false,
-        })?;
-        (shaped.payload, shaped.headers)
-    } else {
-        (payload.clone(), base_headers)
-    };
-    let body = if count_tokens {
+    let (shaped_payload, shaped_headers, reorder_top_level) =
+        if config.client_profile == Some(ClientProfile::ClaudeCode) {
+            let mut shaped = shape_claude_code_request(ClaudeCodeProfileInput {
+                upstream_id: &call.upstream.id,
+                model: &call.model,
+                payload: payload.clone(),
+                headers: base_headers,
+                anthropic_beta: beta,
+                files: Some(&call.services.files),
+                count_tokens,
+                account_uuid: None,
+                device_profile: None,
+                session_mask_id: None,
+                first_party_oauth: false,
+                cloak_tools: false,
+            })?;
+            strip_tool_use_signatures(&mut shaped.payload);
+            (shaped.payload, shaped.headers, !count_tokens && !shaped.shaped)
+        } else {
+            (payload.clone(), base_headers, false)
+        };
+    let mut body = if count_tokens {
         with_model(&shaped_payload, &call.model.upstream_model_id)?
     } else {
         streamed_with_model(&shaped_payload, &call.model.upstream_model_id)?
     };
+    if reorder_top_level && let HttpRequestBody::Json(payload) = &mut body {
+        order_top_level_keys(payload);
+    }
     Ok(OutboundHttpRequest {
         url: join_base_and_path(&config.base_url, path),
         method: "POST",

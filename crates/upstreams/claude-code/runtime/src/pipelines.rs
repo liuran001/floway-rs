@@ -16,7 +16,8 @@ use floway_upstream_runtime::body::body_snippet;
 use floway_upstream_runtime::client_profiles::claude_code::{
     ClaudeCodeDeviceProfile, ClaudeCodeProfileInput, ContinuityStore, ContinuityTicket, ToolCloakMap, TurnInput,
     apply_turn_continuity, billing_text_cch_range, compute_billing_cch_hex_from_zeroed_json,
-    is_allowed_claude_code_inbound_header, restore_tool_names_in_event,
+    is_allowed_claude_code_inbound_header, order_top_level_keys, restore_tool_names_in_event,
+    strip_tool_use_signatures,
 };
 use floway_upstream_runtime::compose::{streamed_with_model, with_model};
 use floway_upstream_runtime::http::set_anthropic_beta;
@@ -872,6 +873,9 @@ fn build_messages_request(
     if shaped.shaped {
         shaped.headers = reserve_authorization_slot(shaped.headers);
     }
+    // Strip cross-provider `tool_use.signature` fields (e.g. Gemini/Antigravity
+    // history) before signing CCH so Anthropic never rejects them with 400.
+    strip_tool_use_signatures(&mut shaped.payload);
     // Continuity edits the billing tags, so it runs before the CCH signature
     // that covers them.
     let ticket = apply_turn_continuity(
@@ -885,6 +889,11 @@ fn build_messages_request(
         },
     );
     let mut body = streamed_with_model(&shaped.payload, &call.model.upstream_model_id)?;
+    if !shaped.shaped
+        && let HttpRequestBody::Json(payload) = &mut body
+    {
+        order_top_level_keys(payload);
+    }
     let files = &call.services.files;
     sign_cch_in_body(&mut body, |payload| Ok(Unspiller::new(files).all(payload)?))?;
     Ok(PreparedMessages {
@@ -928,6 +937,7 @@ fn build_count_tokens_request(
     if shaped.shaped {
         shaped.headers = reserve_authorization_slot(shaped.headers);
     }
+    strip_tool_use_signatures(&mut shaped.payload);
     if let Some(obj) = shaped.payload.as_object_mut() {
         for field in COUNT_TOKENS_DISALLOWED_FIELDS {
             obj.shift_remove(*field);

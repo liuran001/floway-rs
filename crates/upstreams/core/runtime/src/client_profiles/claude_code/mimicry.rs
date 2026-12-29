@@ -15,7 +15,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::uuid;
 
-use super::capabilities::ModelClass;
+use super::capabilities::{ModelClass, RequestSummary};
 use super::detection::parse_metadata_user_id;
 use super::headers::CLAUDE_CLI_VERSION;
 use super::system_blocks::{
@@ -80,6 +80,20 @@ fn backfill_modern_defaults(next: &mut JsonObject, model: ModelClass) {
     }
     if next.get("diagnostics").is_none_or(Json::is_null) {
         next.set("diagnostics", json!({ "previous_message_id": Json::Null }));
+    }
+}
+
+/// Drops the API-default `tool_choice: {"type": "auto"}` on cloaked main turns,
+/// matching native Claude Code which omits it. Every other shape — including
+/// `auto` with `disable_parallel_tool_use`, `any`, `tool`, `none`, or any extra
+/// key — is preserved so request semantics never change.
+fn drop_default_auto_tool_choice(obj: &mut JsonObject) {
+    let is_default_auto = obj
+        .get("tool_choice")
+        .and_then(Json::as_object)
+        .is_some_and(|choice| choice.len() == 1 && choice.get("type").and_then(Json::as_str) == Some("auto"));
+    if is_default_auto {
+        obj.shift_remove("tool_choice");
     }
 }
 
@@ -719,7 +733,11 @@ pub fn apply_claude_code_mimicry_with_context(
         }
     }
 
-    let step1 = backfill_required_fields_with_mode(payload, model, ctx.first_party_oauth)?;
+    let is_probe_or_helper = RequestSummary::scan(Some(&payload)).is_probe_or_helper();
+    let mut step1 = backfill_required_fields_with_mode(payload, model, ctx.first_party_oauth)?;
+    if !is_probe_or_helper && let Some(obj) = step1.as_object_mut() {
+        drop_default_auto_tool_choice(obj);
+    }
     let step2 = if ctx.first_party_oauth {
         let (bound, _) = bind_account_metadata_user_id(
             step1,
@@ -942,5 +960,101 @@ mod tests {
         let out = apply_claude_code_mimicry(payload, &model, "up-1", None).unwrap();
         assert_eq!(out.get("system").and_then(Json::as_array).unwrap().len(), 3);
         assert_eq!(out.get("messages").and_then(Json::as_array).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn mimicry_drops_exact_default_auto_tool_choice_and_keeps_all_other_shapes() {
+        let model = UpstreamModel::listed("claude-opus-5-5");
+        let cases = [
+            ("exact auto dropped", json!({ "type": "auto" }), false),
+            (
+                "auto with disable_parallel_tool_use true kept",
+                json!({ "type": "auto", "disable_parallel_tool_use": true }),
+                true,
+            ),
+            (
+                "auto with disable_parallel_tool_use false kept",
+                json!({ "type": "auto", "disable_parallel_tool_use": false }),
+                true,
+            ),
+            ("any kept", json!({ "type": "any" }), true),
+            ("tool kept", json!({ "type": "tool", "name": "lookup" }), true),
+            ("none kept", json!({ "type": "none" }), true),
+            (
+                "auto with extra key kept",
+                json!({ "type": "auto", "name": "lookup" }),
+                true,
+            ),
+        ];
+
+        for (label, choice, want_exists) in cases {
+            let payload = json!({
+                "max_tokens": 1024.0,
+                "tools": json!([json!({ "name": "lookup", "input_schema": json!({ "type": "object" }) })]),
+                "tool_choice": choice.clone(),
+                "messages": json!([json!({ "role": "user", "content": "hello" })]),
+            });
+            let out = apply_claude_code_mimicry_with_context(
+                payload,
+                &model,
+                "up-1",
+                None,
+                MimicryAccountContext {
+                    first_party_oauth: true,
+                    ..MimicryAccountContext::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(out.get("tool_choice").is_some(), want_exists, "case `{label}` mismatch");
+            if want_exists {
+                assert_eq!(out.get("tool_choice"), Some(&choice), "case `{label}` mutated");
+            }
+        }
+    }
+
+    #[test]
+    fn mimicry_keeps_default_auto_tool_choice_on_probe_and_title_helper() {
+        let model = UpstreamModel::listed("claude-opus-5-5");
+        let probe = json!({
+            "max_tokens": 1.0,
+            "tool_choice": json!({ "type": "auto" }),
+            "messages": json!([json!({ "role": "user", "content": "quota" })]),
+        });
+        let probe_out = apply_claude_code_mimicry_with_context(
+            probe,
+            &model,
+            "up-1",
+            None,
+            MimicryAccountContext {
+                first_party_oauth: true,
+                ..MimicryAccountContext::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(probe_out.get("tool_choice"), Some(&json!({ "type": "auto" })));
+
+        let helper = json!({
+            "max_tokens": 64.0,
+            "tool_choice": json!({ "type": "auto" }),
+            "output_config": json!({
+                "format": json!({
+                    "type": "json_schema",
+                    "schema": json!({ "properties": json!({ "title": json!({ "type": "string" }) }) }),
+                })
+            }),
+            "messages": json!([json!({ "role": "user", "content": "summarize" })]),
+        });
+        let helper_out = apply_claude_code_mimicry_with_context(
+            helper,
+            &model,
+            "up-1",
+            None,
+            MimicryAccountContext {
+                first_party_oauth: true,
+                ..MimicryAccountContext::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(helper_out.get("tool_choice"), Some(&json!({ "type": "auto" })));
     }
 }

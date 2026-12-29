@@ -24,6 +24,7 @@ use floway_upstream_claude_code::{
     read_claude_code_upstream_state,
 };
 use floway_upstream_runtime::OperationError;
+use floway_upstream_runtime::client_profiles::claude_code::compute_billing_cch_hex_from_zeroed_json;
 use floway_upstream_runtime::ops::{AnthropicMessages, AnthropicMessagesCountTokens, MessagesRequest, UpstreamCall};
 use floway_upstream_runtime::registry::{Upstream, UpstreamAccess};
 use floway_upstream_runtime::services::{MutateState, UpstreamHttp, UpstreamRuntimeRepo, UpstreamServices};
@@ -1545,4 +1546,194 @@ async fn real_claude_code_keeps_entrypoint_unknown_members_and_gateway_headers()
     assert_ne!(billing_tag(&body, "cch").as_deref(), Some("00000"));
     // Genuine requests are not given fields the client did not choose.
     assert!(body.get("diagnostics").is_none());
+}
+
+#[tokio::test]
+async fn cloaked_requests_reorder_top_level_keys_drop_default_auto_tool_choice_and_sign_final_bytes() {
+    let rig = Rig::new(vec![
+        completed("msg_ord_1", "req_011CORD01"),
+        completed("msg_ord_2", "req_011CORD02"),
+    ]);
+
+    // 1. Cloaked non-CC request with out-of-order keys and default auto tool_choice.
+    let cloaked_payload = floway_json::parse(
+        r#"{"stop_sequences":["END"],"max_tokens":1024,"tool_choice":{"type":"auto"},"tools":[{"name":"echo","description":"echo","input_schema":{"type":"object"}}],"system":"be concise","messages":[{"role":"user","content":"hello 9360"}]}"#,
+    )
+    .unwrap();
+    rig.messages("claude-opus-5-6", HttpHeaders::new(), cloaked_payload, vec![])
+        .await
+        .unwrap();
+
+    // 2. Genuine Claude Code passthrough keeps its own key order and explicit default auto tool_choice.
+    let session = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
+    let (genuine_headers, _) = genuine_request(session, "hi".into());
+    let user_id = sjson!({ "device_id": "0".repeat(64), "account_uuid": "x", "session_id": session }).to_string();
+    let genuine_payload = json!({
+        "max_tokens": 128.0,
+        "tool_choice": json!({ "type": "auto" }),
+        "system": json!([
+            json!({ "type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.358.5fd; cc_entrypoint=cli; cch=00000;" }),
+            json!({ "type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude." }),
+        ]),
+        "metadata": json!({ "user_id": user_id }),
+        "messages": json!([json!({ "role": "user", "content": "hi" })]),
+        "model": "claude-opus-5-6",
+        "stream": true,
+    });
+    rig.messages(
+        "claude-opus-5-6",
+        genuine_headers,
+        genuine_payload,
+        vec!["claude-code-20250219".to_owned(), "oauth-2025-04-20".to_owned()],
+    )
+    .await
+    .unwrap();
+
+    let sent = rig.fetcher.sent.lock();
+
+    // Verify cloaked top-level key order matches native Claude Code wire order.
+    let raw_cloaked = &sent[0].body;
+    let parsed_cloaked = floway_json::parse(raw_cloaked).unwrap();
+    let cloaked_keys: Vec<&str> = parsed_cloaked.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(
+        cloaked_keys,
+        vec![
+            "model",
+            "messages",
+            "system",
+            "tools",
+            "metadata",
+            "max_tokens",
+            "thinking",
+            "context_management",
+            "output_config",
+            "stop_sequences",
+            "temperature",
+            "diagnostics",
+            "stream",
+        ],
+        "body: {raw_cloaked}"
+    );
+    assert!(parsed_cloaked.get("tool_choice").is_none());
+
+    // Verify CCH was computed AFTER reordering (over the exact wire bytes).
+    let cloaked_val: Value = serde_json::from_str(raw_cloaked).unwrap();
+    let actual_cch = billing_tag(&cloaked_val, "cch").unwrap();
+    let zeroed_wire = raw_cloaked.replacen(&format!("cch={actual_cch};"), "cch=00000;", 1);
+    let expected_cch = compute_billing_cch_hex_from_zeroed_json(&zeroed_wire).unwrap();
+    assert_eq!(actual_cch, expected_cch);
+
+    // Verify genuine passthrough preserved key order and kept explicit tool_choice.
+    let parsed_genuine = floway_json::parse(&sent[1].body).unwrap();
+    let genuine_keys: Vec<&str> = parsed_genuine.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(
+        genuine_keys,
+        vec![
+            "max_tokens",
+            "tool_choice",
+            "system",
+            "metadata",
+            "messages",
+            "model",
+            "stream"
+        ]
+    );
+    assert_eq!(parsed_genuine.get("tool_choice"), Some(&json!({ "type": "auto" })));
+}
+
+#[tokio::test]
+async fn strips_cross_provider_tool_use_signatures_on_messages_and_count_tokens() {
+    let rig = Rig::new(vec![
+        completed("msg_sig_1", "req_011CSIG01"),
+        http_response(200, &[("content-type", "application/json")], r#"{"input_tokens":77}"#),
+    ]);
+
+    let messages_with_sigs = || {
+        floway_json::parse(concat!(
+            r#"{"messages":["#,
+            r#"{"role":"user","content":"list files"},"#,
+            r#"{"role":"assistant","content":["#,
+            r#"{"type":"thinking","thinking":"plan","signature":"keep-thinking-sig"},"#,
+            r#"{"type":"tool_use","id":"toolu_1","name":"Read","input":{"signature":"keep-input-sig"},"signature":"CiQBtoolsig"},"#,
+            r#"{"type":"tool_use","id":"toolu_2","name":"Read","input":{},"signature":""},"#,
+            r#"{"type":"tool_use","id":"toolu_3","name":"Read","input":{},"signature":null}"#,
+            r#"]},"#,
+            r#"{"role":"user","content":["#,
+            r#"{"type":"tool_result","tool_use_id":"toolu_1","content":"a"},"#,
+            r#"{"type":"tool_result","tool_use_id":"toolu_2","content":"b"},"#,
+            r#"{"type":"tool_result","tool_use_id":"toolu_3","content":"c"}"#,
+            r#"]}]}"#,
+        ))
+        .unwrap()
+    };
+
+    rig.messages("claude-sonnet-4-6", HttpHeaders::new(), messages_with_sigs(), vec![])
+        .await
+        .unwrap();
+
+    // Also test count_tokens through the same upstream.
+    let services = UpstreamServices {
+        http: Arc::new(ScriptedHttp(rig.fetcher.clone())),
+        capture: None,
+        repo: rig.repo.clone(),
+        files: Arc::new(FileStore::open(rig.files.path()).unwrap()),
+        images: Arc::new(NoImages),
+        web_sockets: None,
+        graceful_interrupt: None,
+        responses_session: None,
+        background: TaskTracker::new(),
+    };
+    let ct_handler = rig
+        .upstream
+        .pipelines()
+        .anthropic_messages_count_tokens
+        .as_ref()
+        .unwrap()
+        .clone();
+    let ct_ans = ct_handler(UpstreamCall::<AnthropicMessagesCountTokens> {
+        upstream: Arc::new(UpstreamSnapshot::new(&rig.record, 1)),
+        model: Arc::new(UpstreamModel {
+            options: rig.upstream.default_options(),
+            ..UpstreamModel::listed("claude-sonnet-4-6")
+        }),
+        headers: Arc::new(HttpHeaders::new()),
+        request: MessagesRequest {
+            payload: messages_with_sigs(),
+            anthropic_beta: vec![],
+        },
+        services,
+    })
+    .await;
+    assert_eq!(
+        ct_ans.outcome.unwrap().body.get("input_tokens").and_then(Json::as_f64),
+        Some(77.0)
+    );
+
+    let sent = rig.fetcher.sent.lock();
+    for (idx, label) in [(0, "/v1/messages"), (1, "/v1/messages/count_tokens")] {
+        let body: Value = serde_json::from_str(&sent[idx].body).unwrap();
+        let blocks = body["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(blocks[0]["signature"], "keep-thinking-sig", "{label} thinking sig");
+        assert_eq!(
+            blocks[1]["input"]["signature"], "keep-input-sig",
+            "{label} tool_use.input.signature"
+        );
+        for (block_idx, block) in blocks.iter().enumerate().skip(1) {
+            assert!(
+                block.get("signature").is_none(),
+                "{label} tool_use[{block_idx}] still has signature: {}",
+                sent[idx].body
+            );
+        }
+    }
+
+    // Verify CCH on /v1/messages was computed AFTER signature stripping.
+    let raw_msg = &sent[0].body;
+    let msg_val: Value = serde_json::from_str(raw_msg).unwrap();
+    let actual_cch = billing_tag(&msg_val, "cch").unwrap();
+    let zeroed_wire = raw_msg.replacen(&format!("cch={actual_cch};"), "cch=00000;", 1);
+    assert_eq!(
+        actual_cch,
+        compute_billing_cch_hex_from_zeroed_json(&zeroed_wire).unwrap()
+    );
 }
