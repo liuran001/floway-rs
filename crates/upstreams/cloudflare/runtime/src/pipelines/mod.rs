@@ -25,7 +25,7 @@ use floway_json::Json;
 use floway_json::string::{encode_uri_component, trim};
 use floway_protocols::common::HttpRequestBody;
 use floway_upstream_runtime::OutboundHttpRequest;
-use floway_upstream_runtime::compose::{over_http, streamed_with_model, with_model};
+use floway_upstream_runtime::compose::{over_http, send_built, streamed_with_model, with_model};
 use floway_upstream_runtime::http::set_anthropic_beta;
 use floway_upstream_runtime::ops::{self, UpstreamCall, UpstreamPipelines};
 use floway_upstream_shared::ValidationError;
@@ -128,10 +128,19 @@ pub fn cloudflare_pipelines() -> UpstreamPipelines {
         openai_chat_completions: Some(Arc::new(|call: UpstreamCall<ops::OpenAIChatCompletions>| {
             Box::pin(async move { chat_completions::serve(&call).await })
         })),
-        openai_embeddings: over_http::<ops::OpenAIEmbeddings>(|call, payload| {
-            let body = with_model(payload, &call.model.upstream_model_id)?;
-            Ok(json_request(&call.upstream, "/v1/embeddings", body)?)
-        }),
+        openai_embeddings: Some(Arc::new(|call: UpstreamCall<ops::OpenAIEmbeddings>| {
+            Box::pin(async move {
+                let model = &call.model.upstream_model_id;
+                if run::embeds_here(model) {
+                    return run::embed(&call).await;
+                }
+                let build = || {
+                    let body = with_model(&call.request, model)?;
+                    Ok(json_request(&call.upstream, "/v1/embeddings", body)?)
+                };
+                send_built(&call, &call.request, build()).await
+            })
+        })),
         openai_responses: Some(Arc::new(|call: UpstreamCall<ops::OpenAIResponses>| {
             Box::pin(async move { responses::serve(&call).await })
         })),

@@ -1,14 +1,27 @@
-//! Port of `pipelines/lib/chat-completions.ts`.
+//! Port of `pipelines/lib/chat-completions.ts`, but for models that do not
+//! stream.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use async_stream::stream;
-use floway_json::{Json, ObjectExt as _, json};
+use floway_json::{Json, ObjectExt as _, json, json_object};
+use floway_protocols::common::HttpRequestBody;
 use floway_protocols::openai_chat_completions::is_error_event;
 use floway_upstream_runtime::OutboundHttpRequest;
 use floway_upstream_runtime::compose::{send_built, streamed_with_model};
-use floway_upstream_runtime::ops::{EventStream, OpenAIChatCompletions, OperationOk, UpstreamCall};
-use floway_upstream_runtime::send::Exchange;
+use floway_upstream_runtime::error::OperationError;
+use floway_upstream_runtime::ops::{
+    EventStream, OpenAIChatCompletions, OperationOk, OperationResult, UpstreamCall, decode_response,
+};
+use floway_upstream_runtime::send::{Exchange, FramedBody, FramedResponse, exchange};
 use futures_util::StreamExt as _;
+
+use super::run::parsed;
+
+/// Llama Guard answers a request for a stream with an empty one, and one with
+/// `stream_options` with HTTP 400, as of 2026-12-30. Of this server only.
+fn streams(model: &str) -> bool {
+    !model.contains("/llama-guard-")
+}
 
 /// `normalizeCloudflareChatMessages`. Models served through the legacy input
 /// schema of Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` or
@@ -43,7 +56,15 @@ fn state_assistant_content(payload: &Json) -> Json {
 fn build(call: &UpstreamCall<OpenAIChatCompletions>) -> Result<OutboundHttpRequest> {
     let payload = state_assistant_content(&call.request);
     let model = &call.model.upstream_model_id;
-    let body = streamed_with_model(&payload, model)?;
+    let body = if streams(model) {
+        streamed_with_model(&payload, model)?
+    } else {
+        let mut body = payload.as_object().context("Expected a JSON object")?.clone();
+        body.shift_remove("stream");
+        body.shift_remove("stream_options");
+        body.set("model", model.as_str());
+        HttpRequestBody::Json(body.into())
+    };
     let mut request = super::json_request(&call.upstream, "/v1/chat/completions", body)?;
     super::keep_session(&mut request, &call.upstream, model, &call.headers, &payload);
     Ok(request)
@@ -120,8 +141,54 @@ fn normalized(mut events: EventStream) -> EventStream {
     })
 }
 
+/// A complete answer as the one chunk of a stream.
+fn as_chunk(answer: &Json) -> Option<Json> {
+    let choices = answer.get("choices")?.as_array()?.iter().map(|choice| {
+        Some(Json::from(json_object! {
+            "index": choice.get("index")?,
+            "delta": choice.get("message")?,
+            "finish_reason"?: choice.get("finish_reason"),
+        }))
+    });
+    let mut chunk = answer.as_object()?.clone();
+    chunk.set("object", "chat.completion.chunk");
+    chunk.set("choices", choices.collect::<Option<Vec<_>>>()?);
+    Some(chunk.into())
+}
+
+/// Reads a complete answer as the stream it stands for. Anything else goes the
+/// way of every upstream's answers.
+fn decode(call: &UpstreamCall<OpenAIChatCompletions>, response: FramedResponse) -> OperationResult<EventStream> {
+    let FramedResponse { mut head, body } = response;
+    if head.is_success()
+        && let FramedBody::Buffered(body) = &body
+        && let Some(chunk) = parsed(body).as_ref().and_then(as_chunk)
+    {
+        head.headers.set("content-type", "text/event-stream");
+        let body: EventStream = Box::pin(futures_util::stream::iter([Ok(chunk)]));
+        return Ok(OperationOk { head, body });
+    }
+    decode_response::<OpenAIChatCompletions>(&call.request, &call.model, FramedResponse { head, body })
+}
+
+async fn send_unstreamed(call: &UpstreamCall<OpenAIChatCompletions>) -> Exchange<OperationOk<EventStream>> {
+    let outbound = match build(call) {
+        Ok(outbound) => outbound,
+        Err(error) => return Exchange::undialed(OperationError::Internal(error)),
+    };
+    let sent = exchange(&call.services, &call.upstream, outbound).await;
+    Exchange {
+        outcome: sent.outcome.and_then(|response| decode(call, response)),
+        dial_started_at: sent.dial_started_at,
+    }
+}
+
 pub async fn serve(call: &UpstreamCall<OpenAIChatCompletions>) -> Exchange<OperationOk<EventStream>> {
-    let answer = send_built(call, &call.request, build(call)).await;
+    let answer = if streams(&call.model.upstream_model_id) {
+        send_built(call, &call.request, build(call)).await
+    } else {
+        send_unstreamed(call).await
+    };
     Exchange {
         outcome: answer.outcome.map(|OperationOk { head, body }| OperationOk {
             head,

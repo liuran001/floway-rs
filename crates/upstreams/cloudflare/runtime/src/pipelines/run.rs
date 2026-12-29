@@ -2,19 +2,21 @@
 //! its own. The answer is the `result` of an envelope.
 //! <https://developers.cloudflare.com/workers-ai/get-started/rest-api/>
 //!
-//! Rerankers and Clef are of this server only. The shapes come from the
+//! Rerankers, Clef and EmbeddingGemma are of this server only. The shapes come from the
 //! schemas of the models:
 //! <https://developers.cloudflare.com/workers-ai/models/bge-reranker-base/>
 //! <https://developers.cloudflare.com/workers-ai/models/clef/>
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use floway_json::string::encode_uri_component;
 use floway_json::{Json, ObjectExt as _, json, json_object};
 use floway_protocols::common::{BufferedHttpBody, HttpRequestBody};
 use floway_protocols::decision::DecisionProtocol;
 use floway_upstream_runtime::OutboundHttpRequest;
 use floway_upstream_runtime::error::OperationError;
-use floway_upstream_runtime::ops::{Decision, OperationOk, ProtocolOp, Rerank, UpstreamCall, decode_response};
+use floway_upstream_runtime::ops::{
+    Decision, OpenAIEmbeddings, OperationOk, ProtocolOp, Rerank, UpstreamCall, decode_response,
+};
 use floway_upstream_runtime::send::{Exchange, FramedBody, exchange};
 
 use crate::models::RERANK_PROTOCOL;
@@ -69,6 +71,30 @@ pub async fn ask<Op: ProtocolOp>(
     }
 }
 
+/// EmbeddingGemma 2 takes OpenAI's request and answers as OpenAI does, but only
+/// here: `/v1/embeddings` hands it another shape and gets HTTP 400, as of
+/// 2026-12-30.
+/// <https://developers.cloudflare.com/workers-ai/models/embeddinggemma-2/>
+pub fn embeds_here(model: &str) -> bool {
+    model.contains("/embeddinggemma-")
+}
+
+pub async fn embed(call: &UpstreamCall<OpenAIEmbeddings>) -> Exchange<OperationOk<Json>> {
+    let build = || {
+        let model = &call.model.upstream_model_id;
+        let mut body = call.request.as_object().context("Expected a JSON object")?.clone();
+        body.shift_remove("model");
+        let body = HttpRequestBody::Json(body.into());
+        Ok(super::json_request(&call.upstream, &run_model_path(model)?, body)?)
+    };
+    ask(call, build(), result).await
+}
+
+/// What the envelope holds.
+fn result(body: &BufferedHttpBody) -> Option<Json> {
+    parsed(body)?.get("result").cloned()
+}
+
 fn rerank_request(call: &UpstreamCall<Rerank>) -> Result<OutboundHttpRequest> {
     let model = &call.model.upstream_model_id;
     let request = call.request.serialize(RERANK_PROTOCOL, model)?;
@@ -108,6 +134,5 @@ fn decision_request(call: &UpstreamCall<Decision>) -> Result<OutboundHttpRequest
 }
 
 pub async fn decide(call: &UpstreamCall<Decision>) -> Exchange<OperationOk<<Decision as ProtocolOp>::Response>> {
-    let result = |body: &BufferedHttpBody| parsed(body)?.get("result").cloned();
     ask(call, decision_request(call), result).await
 }

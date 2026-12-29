@@ -626,6 +626,56 @@ async fn listed_model(name: &str, task: &str) -> UpstreamModel {
 }
 
 #[tokio::test]
+async fn asks_models_as_they_want_to_be_asked() {
+    let client = Client::new();
+    let answer = serde!({
+        "id": "1", "object": "chat.completion", "created": 1, "model": "m",
+        "choices": [{ "index": 0, "message": { "role": "assistant", "content": "safe" }, "finish_reason": "stop" }],
+        "usage": { "prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3 },
+    });
+    let cloudflare = Cloudflare::answering([answer]);
+    let request = json!({
+        "messages": json!([json!({ "role": "user", "content": "Hi" })]),
+        "stream": true,
+        "stream_options": json!({ "include_usage": true }),
+    });
+    let guard = UpstreamModel::listed("@cf/meta/llama-guard-3-8b");
+    let answer = client
+        .ask::<ops::OpenAIChatCompletions>(&cloudflare, guard, request)
+        .await;
+    let chunks: Vec<_> = answer
+        .unwrap()
+        .body
+        .map(|chunk| chunk.unwrap().stringify().unwrap())
+        .collect()
+        .await;
+    let chunks: Vec<Value> = chunks
+        .iter()
+        .map(|chunk| serde_json::from_str(chunk).unwrap())
+        .collect();
+    assert_eq!(chunks.len(), 2);
+    assert_eq!(chunks[0]["object"], "chat.completion.chunk");
+    assert_eq!(chunks[0]["choices"][0]["delta"]["content"], "safe");
+    assert_eq!(chunks[1]["usage"]["total_tokens"], 3);
+    let sent = cloudflare.only().json();
+    assert!(sent.get("stream").is_none() && sent.get("stream_options").is_none());
+
+    let list = serde!({ "object": "list", "data": [{ "index": 0, "object": "embedding", "embedding": [0.5] }] });
+    let cloudflare = Cloudflare::answering([serde!({ "result": list, "success": true }), list.clone()]);
+    for (model, path) in [
+        ("@cf/google/embeddinggemma-2", "/run/@cf/google/embeddinggemma-2"),
+        ("@cf/baai/bge-m3", "/v1/embeddings"),
+    ] {
+        let request = json!({ "model": "m", "input": "Hi" });
+        let model = UpstreamModel::listed(model);
+        let answer = client.ask::<ops::OpenAIEmbeddings>(&cloudflare, model, request).await;
+        let answer: Value = serde_json::from_str(&answer.unwrap().body.stringify().unwrap()).unwrap();
+        assert_eq!(answer, list);
+        assert_eq!(cloudflare.only().path(), path);
+    }
+}
+
+#[tokio::test]
 async fn ranks_documents() {
     let cloudflare = Cloudflare::answering([serde!({
         "result": { "response": [{ "id": 1, "score": 0.9 }, { "id": 0, "score": 0.1 }] },
