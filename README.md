@@ -10,6 +10,11 @@ and the CA list inside. It takes the place of the Node server on the same
 database, files and environment variables, and the Node server can take over
 again. Plugins and the Cloudflare target are left out.
 
+## Installing
+
+The [releases](https://github.com/liuran001/floway-rs/releases) have the binaries
+for Linux x64 and arm64; the image is `ghcr.io/liuran001/floway-rs`.
+
 ## Building
 
 On Linux or WSL, with Rust, Node.js and pnpm:

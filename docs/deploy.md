@@ -49,6 +49,14 @@ stays.
 
 ## Docker
 
+Every release has an image for x64 and arm64:
+
+```bash
+docker run -d --name floway -p 8788:8788 -v floway-data:/data -e ADMIN_KEY=… ghcr.io/liuran001/floway-rs:latest
+```
+
+To build it from the binaries in `dist/` instead:
+
 ```bash
 docker build -f docker/Dockerfile -t floway .
 ADMIN_KEY=… docker compose -f docker/docker-compose.yml up -d

@@ -34,4 +34,5 @@ reference; `node scripts/floway.mjs` checks it out into `.tools/floway`.
 | Scripts | `scripts/floway.mjs`, `scripts/build-web.mjs` | The Floway checkout and the files copied from it; the dashboard, built from that source with `web/dashboard.patch`. |
 | Scripts | `scripts/golden/*.mts` | Regenerate `*.generated.json` golden vectors from the TypeScript implementation at `FLOWAY_COMMIT` (`FLOWAY_TS_DIR`). |
 | CI | `.github/workflows/ci.yaml` | Format, lint, test, release builds, and the gated parity check. |
+| CI | `.github/workflows/release.yaml` | On a tag `v<version of crates/floway>`: runs CI, then publishes the image to ghcr.io and the GitHub release. |
 | Parity | `parity/` | Records goldens from the Node target and checks a target against them; `expected-pass.txt` lists the gated scenarios. |

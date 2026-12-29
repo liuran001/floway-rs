@@ -1,0 +1,127 @@
+name: Release
+
+# A tag `v<version>` publishes the binaries as a GitHub release and the image to
+# ghcr.io, both from the binaries CI built and checked for that commit.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Compare the tag with the version of the crate
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/floway/Cargo.toml)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but crates/floway is at $version"
+            exit 1
+          fi
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yaml
+
+  image:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Download x86_64 binary
+        uses: actions/download-artifact@v8
+        with:
+          name: floway-x86_64-unknown-linux-musl
+          path: dist/linux-amd64
+      - name: Download aarch64 binary
+        uses: actions/download-artifact@v8
+        with:
+          name: floway-aarch64-unknown-linux-musl
+          path: dist/linux-arm64
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+      # Artifacts lose the executable bit.
+      - name: Run both binaries
+        run: |
+          chmod +x dist/linux-*/floway
+          dist/linux-amd64/floway version
+          dist/linux-arm64/floway version
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  release:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Download binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: floway-*-unknown-linux-musl
+          path: artifacts
+      - name: Pack
+        run: |
+          mkdir release
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            name="floway-$GITHUB_REF_NAME-$target"
+            mkdir "$name"
+            install -m 755 "artifacts/floway-$target/floway" "$name/floway"
+            cp LICENSE README.md "$name/"
+            tar -czf "release/$name.tar.gz" --owner=0 --group=0 "$name"
+          done
+          cd release
+          sha256sum -- *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          Experimental; not meant for production.
+
+          Static binaries for Linux x86_64 and aarch64, synced to Floway \`$(cut -c1-7 FLOWAY_COMMIT)\`.
+
+          \`\`\`bash
+          docker pull ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}
+          \`\`\`
+
+          [Deploying, and moving from the Node server](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/deploy.md)
+          NOTES
+          flags=()
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
+            --title "Floway $GITHUB_REF_NAME" --notes-file notes.md "${flags[@]}"
