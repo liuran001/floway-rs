@@ -49,7 +49,8 @@ impl Range {
     }
 
     /// For how many milliseconds what was read is told again. Everyone may ask,
-    /// and reading keeps the database from others, the longer the more it is.
+    /// and reading takes the longer the more it is, in which the database has
+    /// no one else served unless it has a write-ahead log.
     fn keeps_for(self) -> i64 {
         match self {
             Self::Day | Self::Week => 60_000,
@@ -201,7 +202,7 @@ impl LeaderboardUsage {
         now_hour.truncate(13);
         let end = shift_hour(&now_hour, 1).map_err(anyhow::Error::from)?;
         let start = range.start(&end)?;
-        let read = control_plane.call(move |repo| Ok(read_usage(repo, start, end)?));
+        let read = control_plane.repo.read(move |repo| read_usage(repo, start, end));
         let usage = Arc::new(read.await?);
         known.insert(range, (now, Arc::clone(&usage)));
         Ok(usage)
@@ -242,9 +243,9 @@ pub async fn get(
     check_session(&caller)?;
     let id = caller.user.id;
     let usage = control_plane.leaderboard.of(&control_plane, range).await?;
-    let board = control_plane.call(move |repo| {
+    let board = control_plane.repo.read(move |repo| {
         let membership = repo.user_preferences().get(id)?.leaderboard;
-        let entries = entries(id, members(repo)?, &usage).map_err(anyhow::Error::from)?;
+        let entries = entries(id, members(repo)?, &usage)?;
         Ok(json!({ "membership": membership, "entries": entries }))
     });
     ok(&board.await?)
