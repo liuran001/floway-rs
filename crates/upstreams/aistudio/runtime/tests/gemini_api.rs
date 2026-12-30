@@ -44,6 +44,10 @@ impl UpstreamRuntimeRepo for Idle {
         unreachable!()
     }
 
+    fn disable(&self, _: &str, _: i64) -> BoxFuture<'static, Result<bool>> {
+        unreachable!()
+    }
+
     fn save_state(&self, _: &str, _: MutateState) -> BoxFuture<'static, Result<()>> {
         unreachable!()
     }

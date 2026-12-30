@@ -133,6 +133,10 @@ impl UpstreamRuntimeRepo for World {
         Box::pin(async move { Ok(found) })
     }
 
+    fn disable(&self, _: &str, _: i64) -> BoxFuture<'static, Result<bool>> {
+        unreachable!()
+    }
+
     fn save_state(&self, _: &str, mut mutate: MutateState) -> BoxFuture<'static, Result<()>> {
         let mut record = self.record.lock().unwrap();
         let made = mutate(record.state.clone(), 1);

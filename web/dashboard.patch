@@ -291,20 +291,21 @@ index 71b5168..276cae5 100644
    totalOutputTokens: number;
    totalCacheReadTokens: number;
 diff --git a/upstreams/cloudflare/control-plane/src/index.ts b/upstreams/cloudflare/control-plane/src/index.ts
-index a4c1b4a..bdd5127 100644
+index a4c1b4a..e0e9c97 100644
 --- a/upstreams/cloudflare/control-plane/src/index.ts
 +++ b/upstreams/cloudflare/control-plane/src/index.ts
-@@ -19,6 +19,8 @@ import {
+@@ -19,6 +19,9 @@ import {
  type CloudflareUpstreamConfig = Omit<StoredCloudflareUpstreamConfig, 'apiKey'> & {
    apiKey?: string;
    apiKeySet?: boolean;
 +  gatewayId?: string | null;
 +  modelsFetch?: { enabled: boolean };
++  disableAtCapacity?: boolean;
  };
  
  export type CloudflareDashboardUpstreamRecord = DashboardUpstreamRecordBase & {
 diff --git a/upstreams/cloudflare/web/src/config-section.tsx b/upstreams/cloudflare/web/src/config-section.tsx
-index 22e79fb..2e58ba7 100644
+index 22e79fb..644c45f 100644
 --- a/upstreams/cloudflare/web/src/config-section.tsx
 +++ b/upstreams/cloudflare/web/src/config-section.tsx
 @@ -3,7 +3,7 @@ import { Controller, useFormContext } from 'react-hook-form';
@@ -312,11 +313,11 @@ index 22e79fb..2e58ba7 100644
  import type { CloudflareDashboardUpstreamRecord } from '@floway-dev/upstream-cloudflare-control-plane';
  import { ApiKeySecretField, type UpstreamConfigSectionProps, type UpstreamEditorValues } from '@floway-dev/upstream-web';
 -import { Input } from '@floway-dev/web-ui';
-+import { Input, Switch } from '@floway-dev/web-ui';
++import { Input, Switch, SwitchSetting } from '@floway-dev/web-ui';
  import { Field } from '@floway-dev/web-winui';
  
  type CloudflareFormValues = UpstreamEditorValues<
-@@ -32,5 +32,29 @@ export function CloudflareConfig({ readOnly }: UpstreamConfigSectionProps<Cloudf
+@@ -32,5 +32,38 @@ export function CloudflareConfig({ readOnly }: UpstreamConfigSectionProps<Cloudf
        />
      </Field>
      <ApiKeySecretField readOnly={readOnly} />
@@ -344,36 +345,49 @@ index 22e79fb..2e58ba7 100644
 +        />}
 +      />
 +    </Field>
++    <Controller control={control} name="config.disableAtCapacity" render={({ field }) => (
++      <SwitchSetting
++        checked={field.value === true}
++        description={t('upstreamVendors.cloudflare.editor.disableAtCapacityHint')}
++        disabled={readOnly}
++        label={t('upstreamVendors.cloudflare.editor.disableAtCapacity')}
++        onChange={field.onChange}
++      />
++    )} />
    </div>;
  }
 diff --git a/upstreams/cloudflare/web/src/locales/en.ts b/upstreams/cloudflare/web/src/locales/en.ts
-index aad07d8..91addd8 100644
+index aad07d8..540b5e5 100644
 --- a/upstreams/cloudflare/web/src/locales/en.ts
 +++ b/upstreams/cloudflare/web/src/locales/en.ts
-@@ -6,5 +6,8 @@ export const cloudflareWebEn = {
+@@ -6,5 +6,10 @@ export const cloudflareWebEn = {
    editor: {
      accountId: 'Account ID',
      accountIdPlaceholder: 'Cloudflare account ID',
 +    fetchModels: 'List the models hosted by Cloudflare',
++    disableAtCapacity: 'Disable this upstream after 3 capacity errors in a row',
++    disableAtCapacityHint: 'Counts HTTP 429 answers such as “Service temporarily at capacity”; a successful answer starts the count anew. You have to enable the upstream again yourself.',
 +    gatewayId: 'AI Gateway ID (optional)',
 +    gatewayIdHint: 'Sends requests through this AI Gateway. Models of other providers, such as openai/… and anthropic/…, are added by hand and billed to the account through it.',
    },
  } as const;
 diff --git a/upstreams/cloudflare/web/src/locales/zh-Hans.ts b/upstreams/cloudflare/web/src/locales/zh-Hans.ts
-index 77d247e..33e5b12 100644
+index 77d247e..8708784 100644
 --- a/upstreams/cloudflare/web/src/locales/zh-Hans.ts
 +++ b/upstreams/cloudflare/web/src/locales/zh-Hans.ts
-@@ -6,5 +6,8 @@ export const cloudflareWebZhHans = {
+@@ -6,5 +6,10 @@ export const cloudflareWebZhHans = {
    editor: {
      accountId: '账户 ID',
      accountIdPlaceholder: 'Cloudflare 账户 ID',
 +    fetchModels: '获取 Cloudflare 托管的模型列表',
++    disableAtCapacity: '连续 3 次容量不足后自动禁用此上游',
++    disableAtCapacityHint: '统计 “Service temporarily at capacity” 这类 HTTP 429 响应，期间有一次成功就重新计数。禁用后需要手动重新启用。',
 +    gatewayId: 'AI Gateway ID（可选）',
 +    gatewayIdHint: '请求会经过这个 AI Gateway。其他提供商的模型（如 openai/…、anthropic/…）需手动添加，并通过它计费到该账户。',
    },
  } as const;
 diff --git a/upstreams/cloudflare/web/src/meta.ts b/upstreams/cloudflare/web/src/meta.ts
-index 1c469ac..5366471 100644
+index 1c469ac..e063fb2 100644
 --- a/upstreams/cloudflare/web/src/meta.ts
 +++ b/upstreams/cloudflare/web/src/meta.ts
 @@ -8,11 +8,14 @@ import {
@@ -392,7 +406,7 @@ index 1c469ac..5366471 100644
    cloneForCopy: (source, base) => ({
      ...base,
      kind: 'cloudflare',
-@@ -20,10 +23,15 @@ export const cloudflareWebMeta = {
+@@ -20,10 +23,16 @@ export const cloudflareWebMeta = {
      manual_models: structuredClone(source.manual_models),
      state: null,
    }),
@@ -401,6 +415,7 @@ index 1c469ac..5366471 100644
 +    ...withApiKeyField(record.config),
 +    gatewayId: record.config.gatewayId ?? '',
 +    modelsFetch: record.config.modelsFetch ?? { enabled: false },
++    disableAtCapacity: record.config.disableAtCapacity ?? false,
 +  }),
    normalizeSubmitConfig: config => {
      const next = trimApiKeyConfig(config);
@@ -747,7 +762,7 @@ index 56cd7d6..e54cd89 100644
  
  beforeEach(() => {
 diff --git a/web/app/__tests__/routes/dashboard-index_test.tsx b/web/app/__tests__/routes/dashboard-index_test.tsx
-index 333a422..96b64e9 100644
+index 333a422..6f0f681 100644
 --- a/web/app/__tests__/routes/dashboard-index_test.tsx
 +++ b/web/app/__tests__/routes/dashboard-index_test.tsx
 @@ -15,7 +15,8 @@ import { renderInApp } from '@floway-dev/web-winui/testing';
@@ -760,7 +775,7 @@ index 333a422..96b64e9 100644
    totalInputTokens: 120_000,
    totalOutputTokens: 30_000,
    totalCacheReadTokens: 45_000,
-@@ -165,6 +166,8 @@ describe('dashboard overview page', () => {
+@@ -165,10 +166,12 @@ describe('dashboard overview page', () => {
  
      expect(screen.getByText('Welcome back, admin')).toBeTruthy();
      expect(screen.getByText('Site announcement')).toBeTruthy();
@@ -769,6 +784,11 @@ index 333a422..96b64e9 100644
      expect(screen.getByText('Maintenance')).toBeTruthy();
      expect(screen.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('https://example.com');
      expect(screen.getByText('System status')).toBeTruthy();
+-    expect(screen.getByText('Node.js v26.15.1')).toBeTruthy();
++    expect(screen.getByText('Rust')).toBeTruthy();
+     expect(screen.getByText('4 / 5 enabled')).toBeTruthy();
+     expect(screen.getByText('Top models')).toBeTruthy();
+     expect(screen.getByText('Quick connect')).toBeTruthy();
 diff --git a/web/app/__tests__/routes/dashboard-monitor-leaderboard_test.tsx b/web/app/__tests__/routes/dashboard-monitor-leaderboard_test.tsx
 new file mode 100644
 index 0000000..dbcfa03

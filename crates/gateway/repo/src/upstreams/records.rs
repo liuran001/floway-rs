@@ -646,6 +646,18 @@ impl Upstreams<'_> {
         }
     }
 
+    /// Switches an upstream off that is on and still at `version`. Whether it
+    /// did. Of this server only.
+    pub fn disable(&self, id: &str, version: i64) -> anyhow::Result<bool> {
+        let next = next_row_version(&self.0, Some(version));
+        let changes = self.0.run(
+            "UPDATE upstreams SET enabled = 0, updated_at = ?, version = ?
+             WHERE id = ? AND version = ? AND enabled <> 0",
+            params![self.0.now_iso(), next, id, version],
+        )?;
+        Ok(changes > 0)
+    }
+
     pub fn delete(&self, id: &str) -> anyhow::Result<bool> {
         Ok(self.0.run("DELETE FROM upstreams WHERE id = ?", [id])? > 0)
     }

@@ -2,9 +2,11 @@
 //! AI. The operator states the models.
 //!
 //! Of this server only: the upstream may list the models of Workers AI
-//! ([`models`]), name an AI Gateway, and serve what the TypeScript integration
-//! does not (see [`pipelines`]).
+//! ([`models`]), name an AI Gateway, be switched off when Workers AI has no
+//! capacity left ([`capacity`]), and serve what the TypeScript integration does
+//! not (see [`pipelines`]).
 
+mod capacity;
 mod models;
 mod pipelines;
 
@@ -52,6 +54,9 @@ pub struct CloudflareUpstreamConfig {
     pub gateway_id: Option<String>,
     /// Whether the models Workers AI lists are offered beside the operator's.
     pub lists_models: bool,
+    /// Whether the upstream is switched off when it says often enough in a row
+    /// that it is at capacity.
+    pub disables_at_capacity: bool,
 }
 
 impl CloudflareUpstreamConfig {
@@ -69,7 +74,8 @@ impl CloudflareUpstreamConfig {
     pub fn optional_fields(&self) -> impl Iterator<Item = (&'static str, Value)> {
         let gateway_id = self.gateway_id.as_deref().map(|id| ("gatewayId", id.into()));
         let models_fetch = self.lists_models.then(|| ("modelsFetch", json!({ "enabled": true })));
-        gateway_id.into_iter().chain(models_fetch)
+        let at_capacity = self.disables_at_capacity.then(|| ("disableAtCapacity", true.into()));
+        gateway_id.into_iter().chain(models_fetch).chain(at_capacity)
     }
 }
 
@@ -131,6 +137,14 @@ fn lists_models(value: Option<&Value>) -> Result<bool, ValidationError> {
     }
 }
 
+fn disables_at_capacity(value: Option<&Value>) -> Result<bool, ValidationError> {
+    match value {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(disables)) => Ok(*disables),
+        Some(_) => malformed("disableAtCapacity must be a boolean"),
+    }
+}
+
 /// Whether a configuration, maybe not a valid one, has the listing on.
 fn asks_for_listing(config: &Value) -> bool {
     config["modelsFetch"]["enabled"] == Value::Bool(true)
@@ -151,6 +165,7 @@ pub fn parse_cloudflare_upstream_config(config: &Value) -> Result<CloudflareUpst
         api_key: non_empty_string_field(config.get("apiKey"), "cloudflare upstream config: apiKey")?,
         gateway_id: gateway_id(config.get("gatewayId"))?,
         lists_models: lists_models(config.get("modelsFetch"))?,
+        disables_at_capacity: disables_at_capacity(config.get("disableAtCapacity"))?,
     })
 }
 
@@ -174,7 +189,7 @@ pub struct CloudflareUpstream {
 impl Default for CloudflareUpstream {
     fn default() -> Self {
         Self {
-            pipelines: pipelines::cloudflare_pipelines(),
+            pipelines: capacity::watched_pipelines(pipelines::cloudflare_pipelines()),
         }
     }
 }

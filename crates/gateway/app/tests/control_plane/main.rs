@@ -3,6 +3,7 @@
 //! TypeScript implementation.
 
 mod aistudio;
+mod cloudflare;
 mod delegation;
 mod hidden_upstreams;
 mod invitation_codes;

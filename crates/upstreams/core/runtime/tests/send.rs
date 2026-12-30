@@ -38,6 +38,10 @@ impl UpstreamRuntimeRepo for NoRepo {
     fn get_by_id(&self, _: &str) -> BoxFuture<'static, anyhow::Result<Option<(UpstreamRecord, i64)>>> {
         unreachable!()
     }
+    fn disable(&self, _: &str, _: i64) -> BoxFuture<'static, anyhow::Result<bool>> {
+        unreachable!()
+    }
+
     fn save_state(&self, _: &str, _: MutateState) -> BoxFuture<'static, anyhow::Result<()>> {
         unreachable!()
     }

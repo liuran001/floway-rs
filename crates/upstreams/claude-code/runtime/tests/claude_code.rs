@@ -129,6 +129,10 @@ impl UpstreamRuntimeRepo for MemRepo {
         Box::pin(async move { Ok(matched) })
     }
 
+    fn disable(&self, _: &str, _: i64) -> BoxFuture<'static, anyhow::Result<bool>> {
+        unreachable!()
+    }
+
     fn save_state(&self, id: &str, mut mutate: MutateState) -> BoxFuture<'static, anyhow::Result<()>> {
         let mut guard = self.record.lock();
         let res = if guard.id == id {

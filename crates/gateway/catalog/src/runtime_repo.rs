@@ -32,6 +32,11 @@ impl UpstreamRuntimeRepo for UpstreamState {
         })
     }
 
+    fn disable(&self, id: &str, version: i64) -> BoxFuture<'static, anyhow::Result<bool>> {
+        let (repo, id) = (self.0.clone(), id.to_owned());
+        Box::pin(async move { repo.call(move |repo| repo.upstreams().disable(&id, version)).await })
+    }
+
     fn record_metric(
         &self,
         upstream_id: &str,

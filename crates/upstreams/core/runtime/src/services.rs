@@ -39,6 +39,10 @@ pub trait UpstreamRuntimeRepo: Send + Sync {
     /// if another writer won. Returning the state unchanged writes nothing.
     fn save_state(&self, id: &str, mutate: MutateState) -> BoxFuture<'static, Result<()>>;
 
+    /// Switches the upstream off, if it is on and still at `version`. Whether
+    /// it did. Of this server only.
+    fn disable(&self, id: &str, version: i64) -> BoxFuture<'static, Result<bool>>;
+
     fn record_metric(
         &self,
         upstream_id: &str,

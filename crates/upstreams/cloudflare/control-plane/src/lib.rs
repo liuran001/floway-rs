@@ -24,6 +24,7 @@ impl UpstreamControlPlane for CloudflareControlPlane {
             ("apiKey", string().optional()),
             ("gatewayId", string().nullable().optional()),
             ("modelsFetch", object(vec![("enabled", boolean())]).optional()),
+            ("disableAtCapacity", boolean().optional()),
         ]);
         // Whether there has to be one is up to `check_manual_models`.
         let manual_models = array(upstream_model()).refine(

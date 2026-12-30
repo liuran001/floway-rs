@@ -37,6 +37,10 @@ use tokio_util::task::TaskTracker;
 
 struct Idle;
 
+/// Notes which upstreams are switched off, with their versions.
+#[derive(Default)]
+struct Switches(Mutex<Vec<(String, i64)>>);
+
 impl floway_images::ImageProcessor for Idle {
     fn compress_to_webp(&self, _: Bytes, _: Option<floway_images::ImageDimensions>) -> BoxFuture<'_, Result<Bytes>> {
         unreachable!()
@@ -54,6 +58,33 @@ impl UpstreamRuntimeRepo for Idle {
 
     fn save_state(&self, _: &str, _: MutateState) -> BoxFuture<'static, Result<()>> {
         unreachable!()
+    }
+
+    fn disable(&self, _: &str, _: i64) -> BoxFuture<'static, Result<bool>> {
+        unreachable!()
+    }
+
+    fn record_metric(&self, _: &str, _: UpstreamMetricIdentity, _: f64, _: i64) -> BoxFuture<'static, Result<()>> {
+        unreachable!()
+    }
+}
+
+impl UpstreamRuntimeRepo for Switches {
+    fn now_ms(&self) -> i64 {
+        Idle.now_ms()
+    }
+
+    fn get_by_id(&self, id: &str) -> BoxFuture<'static, Result<Option<(UpstreamRecord, i64)>>> {
+        Idle.get_by_id(id)
+    }
+
+    fn save_state(&self, id: &str, mutate: MutateState) -> BoxFuture<'static, Result<()>> {
+        Idle.save_state(id, mutate)
+    }
+
+    fn disable(&self, id: &str, version: i64) -> BoxFuture<'static, Result<bool>> {
+        self.0.lock().push((id.to_owned(), version));
+        Box::pin(async { Ok(true) })
     }
 
     fn record_metric(&self, _: &str, _: UpstreamMetricIdentity, _: f64, _: i64) -> BoxFuture<'static, Result<()>> {
@@ -181,14 +212,20 @@ fn record(more: Value) -> UpstreamRecord {
 
 struct Client {
     record: UpstreamRecord,
+    version: i64,
     headers: HttpHeaders,
+    upstream: CloudflareUpstream,
+    repo: Arc<dyn UpstreamRuntimeRepo>,
 }
 
 impl Client {
     fn new() -> Self {
         Self {
             record: record(serde!({})),
+            version: 1,
             headers: HttpHeaders::new(),
+            upstream: CloudflareUpstream::default(),
+            repo: Arc::new(Idle),
         }
     }
 
@@ -199,26 +236,29 @@ impl Client {
         request: Op::Request,
     ) -> OperationResult<Op::Response> {
         let files = tempfile::tempdir().unwrap();
-        let upstream = CloudflareUpstream::default();
-        let handler = Op::handler(upstream.pipelines()).expect("an operation of Cloudflare");
+        let background = TaskTracker::new();
+        let handler = Op::handler(self.upstream.pipelines()).expect("an operation of Cloudflare");
         let call = UpstreamCall::<Op> {
-            upstream: Arc::new(UpstreamSnapshot::new(&self.record, 1)),
+            upstream: Arc::new(UpstreamSnapshot::new(&self.record, self.version)),
             model: Arc::new(model),
             headers: Arc::new(self.headers.clone()),
             request,
             services: UpstreamServices {
                 http: Arc::new(Http(cloudflare.clone())),
                 capture: None,
-                repo: Arc::new(Idle),
+                repo: self.repo.clone(),
                 files: Arc::new(FileStore::open(files.path()).unwrap()),
                 images: Arc::new(Idle),
                 web_sockets: None,
                 graceful_interrupt: None,
                 responses_session: None,
-                background: TaskTracker::new(),
+                background: background.clone(),
             },
         };
-        handler(call).await.outcome
+        let outcome = handler(call).await.outcome;
+        background.close();
+        background.wait().await;
+        outcome
     }
 }
 
@@ -718,4 +758,69 @@ async fn decides() {
     assert_eq!(sent.path(), "/run/@cf/cloudflare/clef");
     assert_eq!(sent.json()["model"], "clef");
     assert_eq!(sent.json()["state"], "Buy now");
+}
+
+fn refusal(status: u16, code: u32, message: &str) -> (u16, &'static str, Bytes) {
+    let body = serde!({ "success": false, "errors": [{ "code": code, "message": message }] });
+    (status, "application/json", body.to_string().into())
+}
+
+#[tokio::test]
+async fn is_switched_off_after_three_refusals_for_want_of_capacity() {
+    let full = || refusal(429, 3040, "AiError: AiError: Service temporarily at capacity");
+    let spent = || {
+        refusal(
+            429,
+            3036,
+            "AiError: you have used up your daily free allocation of 10,000 neurons.",
+        )
+    };
+    let failed = || refusal(500, 3040, "AiError: Service temporarily at capacity");
+    // With which versions, and what is answered to them.
+    let switched_off = async |setting: Value, answers: Vec<(i64, (u16, &'static str, Bytes))>| {
+        let switches = Arc::new(Switches::default());
+        let mut client = Client::new();
+        client.record = record(setting);
+        client.repo = switches.clone();
+        for (at, (version, answer)) in answers.into_iter().enumerate() {
+            client.version = version;
+            let cloudflare = Cloudflare::sending([answer]);
+            // Whichever operation and model it is.
+            if at % 2 == 0 {
+                let request = json!({ "messages": json!([json!({ "role": "user", "content": "Hi" })]) });
+                let model = UpstreamModel::listed("@cf/zai-org/glm-5.3");
+                let _ = client
+                    .ask::<ops::OpenAIChatCompletions>(&cloudflare, model, request)
+                    .await;
+            } else {
+                let request = json!({ "input": "Hi" });
+                let model = UpstreamModel::listed("@cf/baai/bge-m3");
+                let _ = client.ask::<ops::OpenAIEmbeddings>(&cloudflare, model, request).await;
+            }
+        }
+        std::mem::take(&mut *switches.0.lock())
+    };
+    let on = || serde!({ "disableAtCapacity": true });
+    let once = vec![("up".to_owned(), 1)];
+
+    assert_eq!(
+        switched_off(on(), vec![(1, full()), (1, full()), (1, full())]).await,
+        once
+    );
+    // What others say does not count, and does not answer anything either.
+    let between = vec![(1, full()), (1, spent()), (1, full()), (1, failed()), (1, full())];
+    assert_eq!(switched_off(on(), between).await, once);
+    assert_eq!(
+        switched_off(on(), vec![(1, spent()), (1, spent()), (1, spent())]).await,
+        []
+    );
+    // An answer, or an edit, starts anew.
+    let answered = vec![(1, full()), (1, full()), (1, chat()), (1, full()), (1, full())];
+    assert_eq!(switched_off(on(), answered).await, []);
+    let edited = vec![(1, full()), (1, full()), (2, full()), (2, full())];
+    assert_eq!(switched_off(on(), edited).await, []);
+    // Unless told to, never.
+    for setting in [serde!({}), serde!({ "disableAtCapacity": false })] {
+        assert_eq!(switched_off(setting, vec![(1, full()); 4]).await, []);
+    }
 }
