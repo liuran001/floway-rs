@@ -74,6 +74,10 @@ const NODE_TABLE_TRANSFORMS = {
   performance_summary: rows => rows.filter(row => row.model !== 'err-400-json'),
 };
 
+// What only the Rust server tells: the kinds of upstreams, where a request
+// names none of them, are one more there.
+const RUST_KINDS = ['cloudflare, aistudio, vertex', 'cloudflare, vertex'];
+
 // Identifiers the gateway generates per request (`chatcmpl-<hex>`,
 // `up_<hex>`, ...): numbered by first appearance, so reuse stays checked.
 const GLOBAL_ID_PATTERNS = [
@@ -295,7 +299,8 @@ const check = async scenarios => {
     }
     let differences;
     try {
-      const actual = await runScenario(scenario, args.target, golden.seed);
+      let actual = await runScenario(scenario, args.target, golden.seed);
+      if (args.target === 'rust') actual = JSON.parse(JSON.stringify(actual).replaceAll(...RUST_KINDS));
       differences = diff(golden.result, actual);
     } catch (error) {
       differences = [{ path: '/', expected: 'scenario to run', actual: String(error.stack ?? error) }];

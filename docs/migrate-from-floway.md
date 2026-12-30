@@ -107,6 +107,8 @@ does not know what only the Rust server has:
   of everyone they are for. Remove them first.
 - **Cloudflare upstreams** that list the hosted models have only the models you
   added yourself there. Add those you need by hand first.
+- **Google AI Studio upstreams** are not served. Add a custom upstream with the
+  same key and `https://generativelanguage.googleapis.com/v1beta/openai/` first.
 - Requests that 0.1.0 recorded in detail do not open. Those of later versions do,
   in an original of 2026-12-29 or newer.
 

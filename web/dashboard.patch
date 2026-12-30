@@ -1820,6 +1820,19 @@ index 0000000..e58da81
 +/** Makes an upstream in the group. Tells what the account may do with it, which can be nothing. */
 +export const createUpstreamInGroup = (id: string, body: unknown): Promise<ApiResult<UpstreamRecord & Pick<ListedUpstreamRecord, 'editLevel' | 'view'>>> =>
 +  request(`/api/upstreams?group=${encodeURIComponent(id)}`, 'POST', body);
+diff --git a/web/app/src/assets/NOTICE b/web/app/src/assets/NOTICE
+index aa22fd8..94a4ac8 100644
+--- a/web/app/src/assets/NOTICE
++++ b/web/app/src/assets/NOTICE
+@@ -11,6 +11,8 @@ for Agent Setup):
+ 
+ - azure-color.svg
+   https://github.com/lobehub/lobe-icons/blob/a88f09a2892016a74f4c20f096c167c88f6c19c1/packages/static-svg/icons/azure-color.svg
++- aistudio.svg (as `src/upstreams/aistudio/icon.svg`)
++  https://github.com/lobehub/lobe-icons/blob/a88f09a2892016a74f4c20f096c167c88f6c19c1/packages/static-svg/icons/aistudio.svg
+ - claude-color.svg
+   https://github.com/lobehub/lobe-icons/blob/a88f09a2892016a74f4c20f096c167c88f6c19c1/packages/static-svg/icons/claude-color.svg
+ - githubcopilot.svg
 diff --git a/web/app/src/components/access-control/caps.tsx b/web/app/src/components/access-control/caps.tsx
 new file mode 100644
 index 0000000..4e9d21f
@@ -10085,3 +10098,225 @@ index 0000000..14dfa52
 +    </ScrollArea>
 +  );
 +}
+diff --git a/web/app/src/upstreams/aistudio/config-section.tsx b/web/app/src/upstreams/aistudio/config-section.tsx
+new file mode 100644
+index 0000000..20b75b1
+--- /dev/null
++++ b/web/app/src/upstreams/aistudio/config-section.tsx
+@@ -0,0 +1,29 @@
++import { Controller, useFormContext } from 'react-hook-form';
++
++import type { AiStudioDashboardUpstreamRecord } from './record';
++import { useTranslation } from './translation';
++import { ApiKeySecretField, type UpstreamConfigSectionProps, type UpstreamEditorValues } from '@floway-dev/upstream-web';
++import { Switch } from '@floway-dev/web-ui';
++
++type AiStudioFormValues = UpstreamEditorValues<
++  AiStudioDashboardUpstreamRecord['config'],
++  AiStudioDashboardUpstreamRecord['state']
++>;
++
++export function AiStudioConfig({ readOnly }: UpstreamConfigSectionProps<AiStudioDashboardUpstreamRecord>) {
++  const { t } = useTranslation();
++  const { control } = useFormContext<AiStudioFormValues>();
++  return <div className="grid gap-4">
++    <ApiKeySecretField readOnly={readOnly} />
++    <Controller
++      control={control}
++      name="config.modelsFetch.enabled"
++      render={({ field }) => <Switch
++        checked={field.value}
++        label={t('upstreamVendors.aistudio.editor.fetchModels')}
++        onChange={(_, data) => field.onChange(data.checked)}
++        readOnly={readOnly}
++      />}
++    />
++  </div>;
++}
+diff --git a/web/app/src/upstreams/aistudio/icon.svg b/web/app/src/upstreams/aistudio/icon.svg
+new file mode 100644
+index 0000000..9c4bde4
+--- /dev/null
++++ b/web/app/src/upstreams/aistudio/icon.svg
+@@ -0,0 +1 @@
++<svg fill="currentColor" fill-rule="evenodd" height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Google AI Studio</title><path d="M9.921 4.196H6.328A2.705 2.705 0 003.623 6.9v11.362a2.705 2.705 0 002.705 2.705h11.363a2.705 2.705 0 002.705-2.705v-4.756l1.623-1.113v5.87a4.329 4.329 0 01-4.328 4.328H6.328A4.329 4.329 0 012 18.263V6.901a4.328 4.328 0 014.328-4.329h4.545l-.952 1.624z"></path><path d="M17.82 0c.145 0 .268.104.299.246a7 7 0 001.9 3.484 7 7 0 003.485 1.901c.142.031.246.154.246.3a.308.308 0 01-.246.298A7 7 0 0020.02 8.13a7 7 0 00-1.912 3.535.297.297 0 01-.288.238.297.297 0 01-.288-.238A7 7 0 0015.62 8.13a7 7 0 00-3.535-1.912.297.297 0 01-.238-.288c0-.14.1-.26.238-.288A7 7 0 0015.62 3.73 7.001 7.001 0 0017.521.246.308.308 0 0117.82 0z"></path></svg>
+\ No newline at end of file
+diff --git a/web/app/src/upstreams/aistudio/locales/en.ts b/web/app/src/upstreams/aistudio/locales/en.ts
+new file mode 100644
+index 0000000..9fe2429
+--- /dev/null
++++ b/web/app/src/upstreams/aistudio/locales/en.ts
+@@ -0,0 +1,9 @@
++export const aiStudioWebEn = {
++  kind: {
++    label: 'Google AI Studio',
++    description: 'Gemini API with an AI Studio key',
++  },
++  editor: {
++    fetchModels: 'Fetch upstream models',
++  },
++} as const;
+diff --git a/web/app/src/upstreams/aistudio/locales/zh-Hans.ts b/web/app/src/upstreams/aistudio/locales/zh-Hans.ts
+new file mode 100644
+index 0000000..c2f992c
+--- /dev/null
++++ b/web/app/src/upstreams/aistudio/locales/zh-Hans.ts
+@@ -0,0 +1,9 @@
++export const aiStudioWebZhHans = {
++  kind: {
++    label: 'Google AI Studio',
++    description: '使用 AI Studio 密钥的 Gemini API',
++  },
++  editor: {
++    fetchModels: '从上游获取模型列表',
++  },
++} as const;
+diff --git a/web/app/src/upstreams/aistudio/meta.ts b/web/app/src/upstreams/aistudio/meta.ts
+new file mode 100644
+index 0000000..9a66f39
+--- /dev/null
++++ b/web/app/src/upstreams/aistudio/meta.ts
+@@ -0,0 +1,34 @@
++import aiStudioIconUrl from './icon.svg?no-inline';
++import type { AiStudioDashboardUpstreamRecord } from './record';
++import {
++  trimApiKeyConfig,
++  withApiKeyField,
++  type UpstreamWebRegistration,
++} from '@floway-dev/upstream-web';
++
++export const aiStudioWebMeta = {
++  kind: 'aistudio',
++  catalogMode: 'hybrid',
++  defaultName: 'Google AI Studio',
++  displayName: 'Google AI Studio',
++  icon: { kind: 'svg', url: aiStudioIconUrl, maskSize: '80% 80%' },
++  generationEndpointKeys: ['geminiGenerateContent', 'openaiChatCompletions'],
++  supportedModelKinds: ['generation', 'embedding', 'decision'],
++  decisionTarget: { mode: 'fixed', target: { protocol: 'gemini-decisions' }, showPath: false },
++  formatSummary: () => 'generativelanguage.googleapis.com',
++  canFetchModelCatalog: config => config.modelsFetch.enabled,
++  autoFetchEnabled: config => config.modelsFetch.enabled,
++  manualOverridesShadowAuto: config => config.modelsFetch.enabled,
++  cloneForCopy: (source, base) => ({
++    ...base,
++    kind: 'aistudio',
++    config: structuredClone(source.config),
++    manual_models: structuredClone(source.manual_models),
++    state: null,
++  }),
++  prepareFormConfig: record => withApiKeyField(record.config),
++  normalizeSubmitConfig: config => trimApiKeyConfig(config),
++} as const satisfies Omit<
++  UpstreamWebRegistration<'aistudio', AiStudioDashboardUpstreamRecord>,
++  'ConfigSection' | 'ApiPathsSection'
++>;
+diff --git a/web/app/src/upstreams/aistudio/record.ts b/web/app/src/upstreams/aistudio/record.ts
+new file mode 100644
+index 0000000..8036431
+--- /dev/null
++++ b/web/app/src/upstreams/aistudio/record.ts
+@@ -0,0 +1,15 @@
++import type { UpstreamModelConfig } from '@floway-dev/upstream-shared';
++import type { UpstreamConfigSectionProps } from '@floway-dev/upstream-web';
++
++// This kind is served by this server only, so the shape of its record is
++// written down here rather than taken from a control-plane package.
++export type AiStudioDashboardUpstreamRecord = UpstreamConfigSectionProps['record'] & {
++  kind: 'aistudio';
++  config: {
++    apiKey?: string;
++    apiKeySet?: boolean;
++    modelsFetch: { enabled: boolean };
++  };
++  manual_models: UpstreamModelConfig[];
++  state: null;
++};
+diff --git a/web/app/src/upstreams/aistudio/translation.ts b/web/app/src/upstreams/aistudio/translation.ts
+new file mode 100644
+index 0000000..1f628ce
+--- /dev/null
++++ b/web/app/src/upstreams/aistudio/translation.ts
+@@ -0,0 +1,8 @@
++import type { aiStudioWebEn } from './locales/en';
++import { createTypedTranslation, type FlattenCatalog } from '@floway-dev/web-i18n';
++
++type Texts = FlattenCatalog<{
++  upstreamVendors: { aistudio: typeof aiStudioWebEn };
++}>;
++
++export const { useTranslation } = createTypedTranslation<Texts>();
+diff --git a/web/app/src/upstreams/index.ts b/web/app/src/upstreams/index.ts
+index 7051e74..ee96478 100644
+--- a/web/app/src/upstreams/index.ts
++++ b/web/app/src/upstreams/index.ts
+@@ -18,6 +18,7 @@ import {
+ } from '../plugins/loader';
+ import { createUpstreamContributionDriver } from '../plugins/upstream-driver';
+ import { useUserPreferences } from '../stores/use-preferences';
++import { aiStudioWebMeta } from './aistudio/meta';
+ import { azureWebMeta } from '@floway-dev/upstream-azure-web/meta';
+ import { chatgptWebMeta } from '@floway-dev/upstream-chatgpt-web/meta';
+ import { claudeCodeWebMeta } from '@floway-dev/upstream-claude-code-web/meta';
+@@ -124,6 +125,11 @@ const cloudflareEditor = createPreloadableBuiltinEditor(
+     ConfigSection: module.CloudflareConfig as ConfigSectionComponent,
+   })),
+ );
++const aiStudioEditor = createPreloadableBuiltinEditor(
++  () => import('./aistudio/config-section').then(module => ({
++    ConfigSection: module.AiStudioConfig as ConfigSectionComponent,
++  })),
++);
+ const vertexEditor = createPreloadableBuiltinEditor(
+   () => import('@floway-dev/upstream-vertex-web/config-section').then(module => ({
+     ConfigSection: module.VertexConfig as ConfigSectionComponent,
+@@ -159,6 +165,7 @@ const BUILTIN_EDITOR_PRELOADERS: Readonly<Record<string, () => Promise<void>>> =
+   [customWebMeta.kind]: customEditor.preload,
+   [azureWebMeta.kind]: azureEditor.preload,
+   [cloudflareWebMeta.kind]: cloudflareEditor.preload,
++  [aiStudioWebMeta.kind]: aiStudioEditor.preload,
+   [vertexWebMeta.kind]: vertexEditor.preload,
+   [copilotWebMeta.kind]: copilotEditor.preload,
+   [chatgptWebMeta.kind]: chatgptEditor.preload,
+@@ -173,6 +180,7 @@ const BUILTIN_UPSTREAM_WEB_REGISTRATIONS: readonly AnyUpstreamWebRegistration[]
+   { ...customWebMeta, ...customEditor.sections },
+   { ...azureWebMeta, ...azureEditor.sections },
+   { ...cloudflareWebMeta, ...cloudflareEditor.sections },
++  { ...aiStudioWebMeta, ...aiStudioEditor.sections },
+   { ...vertexWebMeta, ...vertexEditor.sections },
+   { ...copilotWebMeta, ...copilotEditor.sections },
+   { ...chatgptWebMeta, ...chatgptEditor.sections },
+diff --git a/web/app/src/upstreams/locales/en.ts b/web/app/src/upstreams/locales/en.ts
+index 206936c..be860b3 100644
+--- a/web/app/src/upstreams/locales/en.ts
++++ b/web/app/src/upstreams/locales/en.ts
+@@ -1,3 +1,4 @@
++import { aiStudioWebEn } from '../aistudio/locales/en';
+ import { azureWebEn } from '@floway-dev/upstream-azure-web/locales/en';
+ import { chatgptWebEn } from '@floway-dev/upstream-chatgpt-web/locales/en';
+ import { claudeCodeWebEn } from '@floway-dev/upstream-claude-code-web/locales/en';
+@@ -12,6 +13,7 @@ export const upstreamVendorsEn = {
+   custom: customWebEn,
+   azure: azureWebEn,
+   cloudflare: cloudflareWebEn,
++  aistudio: aiStudioWebEn,
+   vertex: vertexWebEn,
+   copilot: copilotWebEn,
+   chatgpt: chatgptWebEn,
+diff --git a/web/app/src/upstreams/locales/zh-Hans.ts b/web/app/src/upstreams/locales/zh-Hans.ts
+index f070306..4fdbc27 100644
+--- a/web/app/src/upstreams/locales/zh-Hans.ts
++++ b/web/app/src/upstreams/locales/zh-Hans.ts
+@@ -1,3 +1,4 @@
++import { aiStudioWebZhHans } from '../aistudio/locales/zh-Hans';
+ import { azureWebZhHans } from '@floway-dev/upstream-azure-web/locales/zh-Hans';
+ import { chatgptWebZhHans } from '@floway-dev/upstream-chatgpt-web/locales/zh-Hans';
+ import { claudeCodeWebZhHans } from '@floway-dev/upstream-claude-code-web/locales/zh-Hans';
+@@ -12,6 +13,7 @@ export const upstreamVendorsZhHans = {
+   custom: customWebZhHans,
+   azure: azureWebZhHans,
+   cloudflare: cloudflareWebZhHans,
++  aistudio: aiStudioWebZhHans,
+   vertex: vertexWebZhHans,
+   copilot: copilotWebZhHans,
+   chatgpt: chatgptWebZhHans,

@@ -2,6 +2,7 @@
 //! what the dashboard gets, what others are sent and which rows change with the
 //! TypeScript implementation.
 
+mod aistudio;
 mod delegation;
 mod hidden_upstreams;
 mod invitation_codes;
@@ -735,7 +736,8 @@ suites! {
     // `hidden_upstreams`.
     monitoring: "monitoring.generated.json" except [16, 19, 26, 27, 31, 34, 35],
     tools: "tools.generated.json",
-    upstreams: "upstreams.generated.json",
+    // The kinds of upstreams are told here, and Node has no `aistudio`.
+    upstreams: "upstreams.generated.json" except [31, 35],
     upstream_actions: "upstream-actions.generated.json",
     transfer: "transfer.generated.json",
 }

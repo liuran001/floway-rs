@@ -1097,6 +1097,8 @@ dependencies = [
  "floway-json",
  "floway-platform",
  "floway-proxy",
+ "floway-upstream-aistudio",
+ "floway-upstream-aistudio-control-plane",
  "floway-upstream-azure",
  "floway-upstream-azure-control-plane",
  "floway-upstream-chatgpt",
@@ -1586,6 +1588,42 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+]
+
+[[package]]
+name = "floway-upstream-aistudio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "floway-http",
+ "floway-images",
+ "floway-json",
+ "floway-platform",
+ "floway-pricing",
+ "floway-protocols",
+ "floway-translate",
+ "floway-upstream-runtime",
+ "floway-upstream-shared",
+ "futures-util",
+ "http",
+ "parking_lot",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "floway-upstream-aistudio-control-plane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "floway-schema",
+ "floway-upstream-aistudio",
+ "floway-upstream-control-plane",
+ "floway-upstream-shared",
+ "serde_json",
 ]
 
 [[package]]

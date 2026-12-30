@@ -32,6 +32,8 @@ floway-protocols = { path = "crates/libs/protocols" }
 floway-proxy = { path = "crates/libs/proxy" }
 floway-schema = { path = "crates/libs/schema" }
 floway-translate = { path = "crates/libs/translate" }
+floway-upstream-aistudio = { path = "crates/upstreams/aistudio/runtime" }
+floway-upstream-aistudio-control-plane = { path = "crates/upstreams/aistudio/control-plane" }
 floway-upstream-azure = { path = "crates/upstreams/azure/runtime" }
 floway-upstream-azure-control-plane = { path = "crates/upstreams/azure/control-plane" }
 floway-upstream-cloudflare = { path = "crates/upstreams/cloudflare/runtime" }
@@ -175,6 +177,8 @@ opt-level = "s"
 [profile.release.package.floway-gateway-control-plane]
 opt-level = "s"
 [profile.release.package.floway-gateway-scheduled]
+opt-level = "s"
+[profile.release.package.floway-upstream-aistudio-control-plane]
 opt-level = "s"
 [profile.release.package.floway-upstream-azure-control-plane]
 opt-level = "s"

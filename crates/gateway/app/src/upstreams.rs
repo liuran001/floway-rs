@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use floway_upstream_aistudio::AiStudioUpstream;
+use floway_upstream_aistudio_control_plane::AiStudioControlPlane;
 use floway_upstream_azure::AzureUpstream;
 use floway_upstream_azure_control_plane::AzureControlPlane;
 use floway_upstream_chatgpt::ChatGPTUpstream;
@@ -41,6 +43,7 @@ pub fn vendors() -> Vendors {
             Arc::new(CustomUpstream::default()),
             Arc::new(AzureUpstream::default()),
             Arc::new(CloudflareUpstream::default()),
+            Arc::new(AiStudioUpstream::default()),
             Arc::new(VertexUpstream::default()),
             chatgpt.clone(),
             claude_code.clone(),
@@ -52,6 +55,7 @@ pub fn vendors() -> Vendors {
             Arc::new(CustomControlPlane),
             Arc::new(AzureControlPlane),
             Arc::new(CloudflareControlPlane),
+            Arc::new(AiStudioControlPlane),
             Arc::new(VertexControlPlane),
             Arc::new(ChatGPTControlPlane { upstream: chatgpt }),
             Arc::new(ClaudeCodeControlPlane { upstream: claude_code }),
