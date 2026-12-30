@@ -1,7 +1,8 @@
 //! Control-plane HTTP API. Mirrors `gateway/control-plane` in the Floway
 //! TypeScript tree; the routes are those of `gateway/control-plane/src/routes.ts`
 //! and, of this server only, those of registration, invitation codes, accounts
-//! under others, groups of upstreams, trials of models and their availability.
+//! under others, groups of upstreams, trials of models, their availability and
+//! the public leaderboard.
 
 mod access_control;
 mod agent_setup;
@@ -15,6 +16,7 @@ mod groups;
 mod http;
 mod impact;
 mod invitation_codes;
+mod leaderboard;
 mod model_aliases;
 mod model_availability;
 mod models;
@@ -41,6 +43,7 @@ use serde_json::{Value, json};
 
 pub use agent_setup::agent_setup_scripts;
 pub use http::{ControlPlane, Services, TryModel, admin_only};
+pub use leaderboard::LeaderboardUsage;
 
 /// Routes that need no authentication.
 fn public_routes() -> Router<ControlPlane> {
@@ -111,6 +114,11 @@ fn account_routes() -> Router<ControlPlane> {
         .route("/api/token-usage/overview", get(usage::overview))
         .route("/api/search-usage", get(usage::web_search))
         .route("/api/performance/overview", get(performance::overview))
+        .route("/api/leaderboard", get(leaderboard::get))
+        .route(
+            "/api/leaderboard/membership",
+            put(leaderboard::join).delete(leaderboard::leave),
+        )
         .route("/api/upstreams", get(upstreams::list).post(upstreams::create))
         .route("/api/upstreams/blueprint", get(upstreams::blueprint))
         .route("/api/upstream-group-options", get(upstream_groups::options))

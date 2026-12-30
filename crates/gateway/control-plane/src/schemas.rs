@@ -17,7 +17,7 @@ use floway_gateway_contracts::client_settings::{
     STREAMING_HTTP_PROTOCOLS, is_valid_codex_auto_approval_pattern, normalize_client_settings_overrides,
 };
 use floway_gateway_contracts::metrics::is_metrics_bucket_granularity;
-use floway_gateway_contracts::preferences::{QUOTA_DISPLAYS, SUPPORTED_LANGUAGES};
+use floway_gateway_contracts::preferences::{LEADERBOARD_NAME_MAX_LENGTH, QUOTA_DISPLAYS, SUPPORTED_LANGUAGES};
 use floway_gateway_contracts::request_log::{
     REQUEST_LOG_OPERATIONS, REQUEST_LOG_OUTCOMES, REQUEST_LOG_RETENTION_MAX_DAYS,
 };
@@ -936,6 +936,32 @@ pub fn models_query() -> Schema {
 
 pub fn model_availability_query() -> Schema {
     object(vec![("range", one_of(&["24h", "7d", "30d"]))])
+}
+
+pub fn leaderboard_query() -> Schema {
+    object(vec![("range", one_of(&["24h", "7d", "30d", "all"]))])
+}
+
+/// Characters that take no room or turn the text around, by which one name
+/// could pass for another.
+fn is_unseen(char: char) -> bool {
+    char.is_control()
+        || matches!(char, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
+/// The name to be shown, or null for an anonymous row.
+pub fn leaderboard_membership_body() -> Schema {
+    let name = string()
+        .transform(|value| Ok(value.map(|value| Value::from(value.as_str().map_or("", trim)))))
+        .refine(
+            |name| {
+                let name = name.as_str().unwrap_or_default();
+                let length = name.encode_utf16().count();
+                (1..=LEADERBOARD_NAME_MAX_LENGTH).contains(&length) && !name.contains(is_unseen)
+            },
+            "The name must have 1 to 32 visible characters.",
+        );
+    object(vec![("name", name.nullable())])
 }
 
 /// A filter given once or several times, as a list without blanks.

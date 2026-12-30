@@ -769,6 +769,89 @@ index 333a422..96b64e9 100644
      expect(screen.getByText('Maintenance')).toBeTruthy();
      expect(screen.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('https://example.com');
      expect(screen.getByText('System status')).toBeTruthy();
+diff --git a/web/app/__tests__/routes/dashboard-monitor-leaderboard_test.tsx b/web/app/__tests__/routes/dashboard-monitor-leaderboard_test.tsx
+new file mode 100644
+index 0000000..dbcfa03
+--- /dev/null
++++ b/web/app/__tests__/routes/dashboard-monitor-leaderboard_test.tsx
+@@ -0,0 +1,77 @@
++import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
++import { createMemoryRouter, RouterProvider, useLoaderData } from 'react-router';
++import { afterEach, expect, test, vi } from 'vitest';
++
++import type { Leaderboard, LeaderboardEntry } from '../../src/api/leaderboard';
++import { placeRows } from '../../src/components/usage/ranking';
++import DashboardMonitorLeaderboard from '../../src/routes/dashboard-monitor-leaderboard';
++import { OutcomeToastProvider } from '@floway-dev/web-ui';
++import { renderInApp } from '@floway-dev/web-winui/testing';
++
++afterEach(() => vi.restoreAllMocks());
++
++const entry = (name: string | null, tokens: string, cost: string | null, isSelf = false): LeaderboardEntry =>
++  ({ name, tokens, cost, isSelf, requests: 3 });
++
++const stubGateway = (board: Leaderboard) => {
++  const changes: { method: string; path: string; body: unknown }[] = [];
++  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
++    const method = init?.method ?? 'GET';
++    if (method === 'GET') return Response.json(board);
++    changes.push({ method, path: new URL(String(input), 'http://localhost').pathname, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
++    return Response.json({ membership: null });
++  });
++  return changes;
++};
++
++const renderPage = (board: Leaderboard, isAdmin = false) => renderInApp(<RouterProvider router={createMemoryRouter([{
++  path: '/',
++  loader: () => ({ range: '7d', username: 'frank', isAdmin, board, error: null }),
++  Component: () => <OutcomeToastProvider><DashboardMonitorLeaderboard loaderData={useLoaderData() as never} matches={[] as never} params={{}} /></OutcomeToastProvider>,
++}])} />);
++
++const click = (element: HTMLElement) => act(async () => { fireEvent.click(element); });
++
++test('ranks by what is chosen and names nobody who is anonymous', async () => {
++  renderPage({ membership: { name: 'Owl' }, entries: [entry(null, '5000', '1'), entry('Owl', '10', '7', true), entry('Free', '1', null)] });
++  const names = () => within(screen.getByRole('list', { name: 'Leaderboard' })).getAllByRole('listitem').map(row => row.textContent);
++  await waitFor(() => expect(names()).toHaveLength(3));
++  expect(names()[0]).toMatch(/^1Anonymous/);
++  expect(names()[1]).toMatch(/^2OwlYou/);
++  await click(screen.getByText('Est. cost'));
++  expect(names()[0]).toMatch(/^1OwlYou.*\$7/);
++  expect(names()[2]).toMatch(/^3Free/);
++  expect(screen.queryByText('See the usage ranking of all users')).toBeNull();
++});
++
++test('nobody is on it before they say how to appear', async () => {
++  const changes = stubGateway({ membership: { name: null }, entries: [] });
++  renderPage({ membership: null, entries: [] }, true);
++  await screen.findByText('You are not on the public leaderboard');
++  expect(screen.getByText('See the usage ranking of all users')).toBeTruthy();
++  await click(screen.getByRole('button', { name: 'Join the leaderboard' }));
++  const dialog = await screen.findByRole('dialog');
++  expect(within(dialog).getByRole<HTMLInputElement>('textbox').value).toBe('frank');
++  await click(within(dialog).getByText('Anonymously'));
++  expect(within(dialog).queryByRole('textbox')).toBeNull();
++  expect(changes).toEqual([]);
++  await click(within(dialog).getByRole('button', { name: 'Join the leaderboard' }));
++  await waitFor(() => expect(changes).toEqual([{ method: 'PUT', path: '/api/leaderboard/membership', body: { name: null } }]));
++  await screen.findByText('You are on the public leaderboard anonymously');
++});
++
++test('leaving is confirmed first', async () => {
++  const changes = stubGateway({ membership: null, entries: [] });
++  renderPage({ membership: { name: 'Owl' }, entries: [entry('Owl', '10', '7', true)] });
++  await click(await screen.findByRole('button', { name: 'Leave' }));
++  expect(changes).toEqual([]);
++  await click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Leave' }));
++  await waitFor(() => expect(changes).toEqual([{ method: 'DELETE', path: '/api/leaderboard/membership', body: undefined }]));
++  await screen.findByText('You are not on the public leaderboard');
++});
++
++test('equal rows share a place and those without a reading are last', () => {
++  const row = (id: string, value: number | null) => ({ id, value, label: id, text: '', detail: '', isSelf: false });
++  const placed = placeRows([row('none', null), row('low', 1), row('a', 5), row('b', 5)]);
++  expect(placed.map(({ id, rank }) => [id, rank])).toEqual([['a', 1], ['b', 1], ['low', 3], ['none', 4]]);
++});
 diff --git a/web/app/__tests__/routes/dashboard-monitor-requests_test.tsx b/web/app/__tests__/routes/dashboard-monitor-requests_test.tsx
 index 1128df9..a3e23c9 100644
 --- a/web/app/__tests__/routes/dashboard-monitor-requests_test.tsx
@@ -781,6 +864,34 @@ index 1128df9..a3e23c9 100644
    totalInputTokens: 240,
    totalOutputTokens: 120,
    totalCacheReadTokens: 40,
+diff --git a/web/app/__tests__/routes/dashboard-monitor-usage_test.tsx b/web/app/__tests__/routes/dashboard-monitor-usage_test.tsx
+index faa62e5..f39bff8 100644
+--- a/web/app/__tests__/routes/dashboard-monitor-usage_test.tsx
++++ b/web/app/__tests__/routes/dashboard-monitor-usage_test.tsx
+@@ -96,6 +96,23 @@ describe('usage dimension controls', () => {
+     consoleError.mockRestore();
+   });
+ 
++  it('ranks users when usage is grouped by them', () => {
++    const record = (group: string, quantity: '10' | '900') => ({ ...usageRecord, bucket: 'all', group, metrics: { input_tokens: quantity } });
++    const usage = {
++      ...loaderData.usage,
++      series: [{ ...usageRecord, group: '2' }],
++      axes: { ...loaderData.usage.axes, userId: [record('1', '10'), record('2', '900')] },
++      dimensionValues: { ...loaderData.usage.dimensionValues, userIds: [1, 2] },
++    };
++    const { unmount } = renderPage({ ...loaderData, usage, state: { ...loaderData.state, groupBy: 'userId' } });
++    const rows = screen.getByRole('list', { name: /^Users ranked/ }).children;
++    expect([...rows].map(row => row.textContent)).toEqual([expect.stringMatching(/^1Alice/), expect.stringMatching(/^2adminYou/)]);
++    unmount();
++
++    renderPage(loaderData);
++    expect(screen.queryByRole('list', { name: /^Users ranked/ })).toBeNull();
++  });
++
+   it('keeps self-only Search usage grouped by API key', async () => {
+     useAuthStore.getState().primeFromLogin({
+       token: 'operator-session',
 diff --git a/web/app/__tests__/routes/dashboard-providers-upstreams-new_test.ts b/web/app/__tests__/routes/dashboard-providers-upstreams-new_test.ts
 new file mode 100644
 index 0000000..596ec70
@@ -1288,6 +1399,49 @@ index 0000000..e325f12
 +  if (code === 'username_taken') return { field: 'username', message };
 +  return { field: code.startsWith('invitation_code_') ? 'invitationCode' : null, message };
 +};
+diff --git a/web/app/src/api/leaderboard.ts b/web/app/src/api/leaderboard.ts
+new file mode 100644
+index 0000000..9d54b8e
+--- /dev/null
++++ b/web/app/src/api/leaderboard.ts
+@@ -0,0 +1,37 @@
++import type { ApiResult } from './client';
++import { request } from './own-routes';
++import type { DecimalString } from '@floway-dev/pricing';
++
++export const leaderboardRanges = ['24h', '7d', '30d', 'all'] as const;
++export type LeaderboardRange = typeof leaderboardRanges[number];
++
++/** How an account appears: under a name, or anonymously without one. */
++export interface LeaderboardMembership { name: string | null }
++
++export interface LeaderboardEntry extends LeaderboardMembership {
++  isSelf: boolean;
++  requests: number;
++  tokens: DecimalString;
++  cost: DecimalString | null;
++}
++
++export interface Leaderboard {
++  /** Null for those who have not joined. */
++  membership: LeaderboardMembership | null;
++  /** Those who joined and used something. Nothing says whose an anonymous one is. */
++  entries: LeaderboardEntry[];
++}
++
++export const LEADERBOARD_NAME_MAX_LENGTH = 32;
++
++const MEMBERSHIP = '/api/leaderboard/membership';
++type Saved = Pick<Leaderboard, 'membership'>;
++
++export const getLeaderboard = (range: LeaderboardRange, signal?: AbortSignal): Promise<ApiResult<Leaderboard>> =>
++  request(`/api/leaderboard?range=${range}`, 'GET', undefined, signal);
++
++/** Joins, or changes how the account appears. */
++export const joinLeaderboard = (membership: LeaderboardMembership): Promise<ApiResult<Saved>> =>
++  request(MEMBERSHIP, 'PUT', membership);
++
++export const leaveLeaderboard = (): Promise<ApiResult<Saved>> => request(MEMBERSHIP, 'DELETE');
 diff --git a/web/app/src/api/model-availability.ts b/web/app/src/api/model-availability.ts
 new file mode 100644
 index 0000000..4bd70a9
@@ -3911,6 +4065,95 @@ index 0000000..0962fc4
 +    </form>
 +  );
 +}
+diff --git a/web/app/src/components/leaderboard/membership-dialog.tsx b/web/app/src/components/leaderboard/membership-dialog.tsx
+new file mode 100644
+index 0000000..45b42ab
+--- /dev/null
++++ b/web/app/src/components/leaderboard/membership-dialog.tsx
+@@ -0,0 +1,83 @@
++import { useMemo, useState } from 'react';
++
++import { joinLeaderboard, LEADERBOARD_NAME_MAX_LENGTH, type LeaderboardMembership } from '../../api/leaderboard';
++import { useTranslation } from '../../i18n/translation';
++import { ChoiceGroup, DialogShell, Input, OutcomeMessageBar, useDiscardGuard, useOutcomeToasts } from '@floway-dev/web-ui';
++import { Button, DialogActions, DialogTitle, Field, Text } from '@floway-dev/web-winui';
++
++/** Joins the public leaderboard, or changes how the account appears there. */
++export function LeaderboardMembershipDialog({ membership, onOpenChange, onSaved, open, username }: {
++  membership: LeaderboardMembership | null;
++  onOpenChange: (open: boolean) => void;
++  onSaved: () => Promise<void>;
++  open: boolean;
++  username: string;
++}) {
++  const { t } = useTranslation();
++  const toasts = useOutcomeToasts();
++  const [anonymous, setAnonymous] = useState(membership?.name === null);
++  const [name, setName] = useState(membership?.name ?? username.slice(0, LEADERBOARD_NAME_MAX_LENGTH));
++  const [invalid, setInvalid] = useState(false);
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const values = useMemo(() => ({ anonymous, name }), [anonymous, name]);
++  const { discardConfirmation, requestClose } = useDiscardGuard({ onClose: () => onOpenChange(false), values });
++  const mode = membership === null ? 'join' : 'edit';
++
++  const save = async () => {
++    if (saving) return;
++    const chosen = anonymous ? null : name.trim();
++    setInvalid(chosen === '');
++    if (chosen === '') return;
++    setSaving(true);
++    setError(null);
++    const handle = toasts.start(t(`monitoring.leaderboard.membership.toast.${mode}.pending`));
++    const result = await joinLeaderboard({ name: chosen });
++    setSaving(false);
++    if (result.error) {
++      handle.settle();
++      setError(result.error.message);
++      return;
++    }
++    handle.succeed(t(`monitoring.leaderboard.membership.toast.${mode}.success`));
++    onOpenChange(false);
++    await onSaved();
++  };
++
++  return <>{discardConfirmation}<DialogShell
++    actions={<DialogActions>
++      <Button disabled={saving} onClick={requestClose}>{t('ui.cancel')}</Button>
++      <Button appearance="primary" disabledFocusable={saving} type="submit">{t(`monitoring.leaderboard.membership.${mode === 'join' ? 'join' : 'save'}`)}</Button>
++    </DialogActions>}
++    onOpenChange={(_, data) => { if (!data.open && !saving) requestClose(); }}
++    onSubmit={() => void save()}
++    open={open}
++    title={<DialogTitle>{t(`monitoring.leaderboard.membership.${mode}Title`)}</DialogTitle>}
++    width="editor"
++  >
++    <Text>{t('monitoring.leaderboard.membership.disclosure')}</Text>
++    <Field label={t('monitoring.leaderboard.membership.appearance')}>
++      <ChoiceGroup
++        ariaLabel={t('monitoring.leaderboard.membership.appearance')}
++        disabled={saving}
++        items={[
++          { value: 'named', label: t('monitoring.leaderboard.membership.named') },
++          { value: 'anonymous', label: t('monitoring.leaderboard.membership.anonymous') },
++        ]}
++        onChange={value => { setAnonymous(value === 'anonymous'); setInvalid(false); }}
++        value={anonymous ? 'anonymous' : 'named'}
++      />
++    </Field>
++    {anonymous
++      ? <Text className="text-fui-fg3" size={200}>{t('monitoring.leaderboard.membership.anonymousHint', { name: t('monitoring.leaderboard.anonymous') })}</Text>
++      : <Field
++          hint={t('monitoring.leaderboard.membership.nameHint')}
++          label={t('monitoring.leaderboard.membership.name')}
++          validationMessage={invalid ? t('monitoring.leaderboard.membership.invalidName') : undefined}
++          validationState={invalid ? 'error' : 'none'}
++        >
++          <Input autoComplete="off" disabled={saving} maxLength={LEADERBOARD_NAME_MAX_LENGTH} onChange={(_, data) => { setName(data.value); setInvalid(false); }} spellCheck={false} value={name} />
++        </Field>}
++    {error && <OutcomeMessageBar onDismiss={() => setError(null)}>{error}</OutcomeMessageBar>}
++  </DialogShell></>;
++}
 diff --git a/web/app/src/components/login-form.tsx b/web/app/src/components/login-form.tsx
 index 3100942..d0d8bfb 100644
 --- a/web/app/src/components/login-form.tsx
@@ -4772,10 +5015,10 @@ index 0000000..728e44a
 +  );
 +}
 diff --git a/web/app/src/components/sidebar/page-labels.ts b/web/app/src/components/sidebar/page-labels.ts
-index 4c53dde..1d6c9f0 100644
+index 4c53dde..838b97e 100644
 --- a/web/app/src/components/sidebar/page-labels.ts
 +++ b/web/app/src/components/sidebar/page-labels.ts
-@@ -1,16 +1,19 @@
+@@ -1,16 +1,20 @@
  export const pageLabelKeys: ReadonlyMap<string, string> = new Map([
    ['/dashboard', 'overview.title'],
    ['/dashboard/playground', 'playground.title'],
@@ -4790,13 +5033,14 @@ index 4c53dde..1d6c9f0 100644
    ['/dashboard/monitor/requests', 'requests.title'],
    ['/dashboard/monitor/usage', 'monitoring.usage.title'],
    ['/dashboard/monitor/performance', 'monitoring.performance.title'],
++  ['/dashboard/monitor/leaderboard', 'monitoring.leaderboard.title'],
    ['/dashboard/admin/users', 'directory.title'],
 +  ['/dashboard/admin/invitation-codes', 'directory.registration.title'],
    ['/dashboard/admin/permissions', 'permissions.title'],
    ['/dashboard/admin/plugins', 'plugins.title'],
    ['/dashboard/admin/backup-restore', 'backupRestore.title'],
 diff --git a/web/app/src/components/sidebar/pages.ts b/web/app/src/components/sidebar/pages.ts
-index 94cf06f..73bcac9 100644
+index 94cf06f..b106b5f 100644
 --- a/web/app/src/components/sidebar/pages.ts
 +++ b/web/app/src/components/sidebar/pages.ts
 @@ -1,5 +1,5 @@
@@ -4806,7 +5050,7 @@ index 94cf06f..73bcac9 100644
    Chat24Color,
    Clipboard24Color,
    Cloud24Color,
-@@ -10,6 +10,8 @@ import {
+@@ -10,12 +10,15 @@ import {
    Home24Color,
    LockShield24Color,
    People24Color,
@@ -4815,7 +5059,14 @@ index 94cf06f..73bcac9 100644
    Person24Color,
    PersonKey24Color,
    SearchSparkle24Color,
-@@ -28,6 +30,8 @@ export interface DashboardPage {
+   ShareAndroid24Color,
+   Settings24Color,
+   TextEditStyle24Color,
++  Trophy24Color,
+ } from '@fluentui/react-icons';
+ import type { FluentIcon } from '@fluentui/react-icons';
+ 
+@@ -28,6 +31,8 @@ export interface DashboardPage {
    adminOnly?: boolean;
    permissions?: boolean;
    upstreams?: boolean;
@@ -4824,7 +5075,7 @@ index 94cf06f..73bcac9 100644
  }
  
  export interface NavGroup {
-@@ -48,6 +52,7 @@ export const navGroups: NavGroup[] = [
+@@ -48,6 +53,7 @@ export const navGroups: NavGroup[] = [
      items: [
        { to: '/dashboard', labelKey: 'overview.title', icon: Home24Color },
        { to: '/dashboard/playground', labelKey: 'playground.title', icon: Chat24Color },
@@ -4832,7 +5083,7 @@ index 94cf06f..73bcac9 100644
      ],
    },
    {
-@@ -63,6 +68,7 @@ export const navGroups: NavGroup[] = [
+@@ -63,6 +69,7 @@ export const navGroups: NavGroup[] = [
      labelKey: 'app.navigation.groups.services',
      items: [
        { to: '/dashboard/services/api-keys', labelKey: 'apiKeys.title', icon: PersonKey24Color },
@@ -4840,7 +5091,14 @@ index 94cf06f..73bcac9 100644
        { to: '/dashboard/services/api-docs', labelKey: 'apiDocs.title', icon: DocumentText24Color },
      ],
    },
-@@ -78,8 +84,8 @@ export const navGroups: NavGroup[] = [
+@@ -72,14 +79,15 @@ export const navGroups: NavGroup[] = [
+       { to: '/dashboard/monitor/requests', labelKey: 'requests.title', icon: Clipboard24Color },
+       { to: '/dashboard/monitor/usage', labelKey: 'monitoring.usage.title', icon: DataPie24Color },
+       { to: '/dashboard/monitor/performance', labelKey: 'monitoring.performance.title', icon: Gauge24Color },
++      { to: '/dashboard/monitor/leaderboard', labelKey: 'monitoring.leaderboard.title', icon: Trophy24Color },
+     ],
+   },
+   {
      labelKey: 'app.navigation.groups.admin',
      items: [
        { to: '/dashboard/admin/users', labelKey: 'directory.title', icon: People24Color, adminOnly: true },
@@ -4850,7 +5108,7 @@ index 94cf06f..73bcac9 100644
        { to: '/dashboard/admin/backup-restore', labelKey: 'backupRestore.title', icon: Database24Color, adminOnly: true },
        { to: '/dashboard/admin/site-settings', labelKey: 'settings.site.title', icon: Settings24Color, adminOnly: true },
      ],
-@@ -104,7 +110,8 @@ export const visibleNavGroups = (user: AuthUser): NavGroup[] => navGroups
+@@ -104,7 +112,8 @@ export const visibleNavGroups = (user: AuthUser): NavGroup[] => navGroups
      ...group,
      items: group.items.filter(item => (!item.adminOnly || user.isAdmin)
        && (!item.permissions || user.canViewPermissions)
@@ -6171,6 +6429,148 @@ index 0000000..ed17ff0
 +  }
 +  return [...sources.values()];
 +};
+diff --git a/web/app/src/components/usage/ranking.tsx b/web/app/src/components/usage/ranking.tsx
+new file mode 100644
+index 0000000..6f7c67f
+--- /dev/null
++++ b/web/app/src/components/usage/ranking.tsx
+@@ -0,0 +1,86 @@
++import { useState, type ReactNode } from 'react';
++
++import { useTranslation, type TFunction } from '../../i18n/translation';
++import { metricConfig } from './metrics';
++import type { UsageMetric } from './types';
++import type { DecimalString } from '@floway-dev/pricing';
++import { useLocale } from '@floway-dev/web-i18n';
++import { decimalStringToPlottableNumber, formatCompactCount, formatCount, formatUsd } from '@floway-dev/web-lib';
++import { StatusBadge } from '@floway-dev/web-ui';
++import { Button, Text, mergeClasses } from '@floway-dev/web-winui';
++
++export interface RankedRow {
++  id: string;
++  label: ReactNode;
++  /** What the row is ranked by, null where there is no reading. */
++  value: number | null;
++  text: string;
++  detail: string;
++  isSelf: boolean;
++}
++
++export interface RankedUsage {
++  requests: number;
++  tokens: DecimalString;
++  cost: DecimalString | null;
++}
++
++/** The headline figures besides the one that the ranking goes by. */
++export const rankingDetail = ({ requests, tokens, cost }: RankedUsage, metric: UsageMetric, locale: string, t: TFunction): string => [
++  ...(metric === 'total' ? [] : [t('monitoring.leaderboard.detail.tokens', { value: formatCompactCount(decimalStringToPlottableNumber(tokens), locale) })]),
++  ...(metric === 'cost' || cost === null ? [] : [formatUsd(cost)]),
++  ...(metric === 'requests' ? [] : [t('monitoring.leaderboard.detail.requests', { value: formatCount(requests, locale) })]),
++].join(' · ');
++
++export interface Placed extends RankedRow { rank: number }
++
++/** Best first; equal values share a place, and those without a reading come last. */
++export const placeRows = (rows: readonly RankedRow[]): Placed[] => {
++  const sorted = rows.toSorted((left, right) => (right.value ?? -1) - (left.value ?? -1));
++  return sorted.map(row => ({ ...row, rank: sorted.findIndex(other => other.value === row.value) + 1 }));
++};
++
++const ROWS_AT_FIRST = 20;
++
++/** Who used how much, as bars from the largest down. */
++export function RankingList({ ariaLabel, metric, rows }: { ariaLabel: string; metric: UsageMetric; rows: readonly RankedRow[] }) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const [showsAll, setShowsAll] = useState(false);
++  const placed = placeRows(rows);
++  // One's own row is always there to be found.
++  const shown = showsAll ? placed : placed.filter((row, index) => index < ROWS_AT_FIRST || row.isSelf);
++  const largest = placed[0]?.value ?? 0;
++  const hiddenCount = placed.length - shown.length;
++  return <div className="grid gap-2 min-w-0">
++    <ol aria-label={ariaLabel} className="m-0 grid list-none gap-1 p-0">
++      {shown.map(row => <li
++        className={mergeClasses(
++          'grid min-w-0 grid-cols-[2rem_minmax(8rem,15rem)_1fr_minmax(5rem,auto)] items-center gap-x-3 rounded px-2 py-1.5',
++          'max-[680px]:grid-cols-[2rem_1fr_auto] max-[680px]:gap-y-1',
++          row.isSelf && 'bg-[var(--winui-subtle-fill-secondary)]',
++        )}
++        key={row.id}
++      >
++        <Text align="end" className={mergeClasses('tabular-nums', row.rank > 3 && 'text-fui-fg3')} size={400} weight={row.rank > 3 ? 'regular' : 'semibold'}>{row.rank}</Text>
++        <div className="grid min-w-0">
++          <span className="flex min-w-0 items-center gap-2">
++            <Text className="min-w-0" title={typeof row.label === 'string' ? row.label : undefined} truncate weight="semibold" wrap={false}>{row.label}</Text>
++            {row.isSelf && <StatusBadge tone="accent">{t('monitoring.leaderboard.you')}</StatusBadge>}
++          </span>
++          <Text className="text-fui-fg3 tabular-nums" size={200} truncate wrap={false}>{row.detail}</Text>
++        </div>
++        <span aria-hidden className="block h-3 min-w-0 max-[680px]:order-last max-[680px]:col-span-2 max-[680px]:col-start-2 max-[680px]:h-2">
++          <span
++            className="block h-full rounded-r bg-[var(--winui-accent-fill-default)]"
++            style={{ minWidth: row.value ? 2 : 0, width: `${largest > 0 ? (row.value ?? 0) / largest * 100 : 0}%` }}
++          />
++        </span>
++        <Text align="end" className="tabular-nums" title={row.value !== null && metricConfig[metric].kind === 'tokens' ? formatCount(row.value, locale) : undefined} weight="semibold">{row.text}</Text>
++      </li>)}
++    </ol>
++    {(hiddenCount > 0 || showsAll) && <Button appearance="subtle" className="justify-self-start" onClick={() => setShowsAll(!showsAll)} size="small">
++      {showsAll ? t('monitoring.leaderboard.showLess') : t('monitoring.leaderboard.showAll', { count: placed.length })}
++    </Button>}
++  </div>;
++}
+diff --git a/web/app/src/components/usage/user-ranking.tsx b/web/app/src/components/usage/user-ranking.tsx
+new file mode 100644
+index 0000000..1c5657d
+--- /dev/null
++++ b/web/app/src/components/usage/user-ranking.tsx
+@@ -0,0 +1,44 @@
++import { useMemo } from 'react';
++
++import { useTranslation } from '../../i18n/translation';
++import type { MonitoringDimension } from '../monitoring/dimension-controls';
++import { formatSummaryMetric } from './format';
++import { metricConfig, summaryFieldForMetric } from './metrics';
++import { summarizeUsage } from './plot';
++import { RankingList, rankingDetail, type RankedRow } from './ranking';
++import type { UsageGroupBy, UsageMetric, UsageOverviewResponse } from './types';
++import { useLocale } from '@floway-dev/web-i18n';
++import { decimalStringToPlottableNumber } from '@floway-dev/web-lib';
++import { Panel, SectionHeader } from '@floway-dev/web-ui';
++
++/** Everyone in a usage overview by how much they used, for those who may see several. */
++export function UserRankingPanel({ currentUserId, dimensions, metric, usage }: {
++  currentUserId: string;
++  dimensions: readonly MonitoringDimension<UsageGroupBy>[];
++  metric: UsageMetric;
++  usage: UsageOverviewResponse;
++}) {
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const rows = useMemo(() => {
++    const names = new Map(dimensions.find(({ key }) => key === 'userId')?.options.map(({ value, label }) => [value, label]));
++    return usage.axes.userId.map((record): RankedRow => {
++      const summary = summarizeUsage([record]);
++      const value = summary[summaryFieldForMetric[metric]];
++      return {
++        id: record.group,
++        label: names.get(record.group) ?? record.group,
++        value: typeof value === 'string' ? decimalStringToPlottableNumber(value) : value,
++        text: formatSummaryMetric(summary, metric, locale),
++        detail: rankingDetail({ requests: summary.requests, tokens: summary.total, cost: summary.cost }, metric, locale, t),
++        isSelf: record.group === currentUserId,
++      };
++    });
++  }, [currentUserId, dimensions, locale, metric, t, usage]);
++  if (rows.length < 2) return null;
++  const title = t('monitoring.leaderboard.userRanking', { metric: t(metricConfig[metric].labelKey) });
++  return <Panel className="!flex !flex-col !gap-3 min-w-0">
++    <SectionHeader level={3} title={title} />
++    <RankingList ariaLabel={title} metric={metric} rows={rows} />
++  </Panel>;
++}
 diff --git a/web/app/src/components/users/dialog.tsx b/web/app/src/components/users/dialog.tsx
 index f8ecd72..a7cdb43 100644
 --- a/web/app/src/components/users/dialog.tsx
@@ -6483,7 +6883,7 @@ index 349e062..5556d4c 100644
                        disabled={disabled}
                        icon={<KeyRegular />}
 diff --git a/web/app/src/i18n/locales/en.ts b/web/app/src/i18n/locales/en.ts
-index 0c2529e..a66192b 100644
+index 0c2529e..e4838ff 100644
 --- a/web/app/src/i18n/locales/en.ts
 +++ b/web/app/src/i18n/locales/en.ts
 @@ -51,6 +51,39 @@ const en = {
@@ -6706,7 +7106,75 @@ index 0c2529e..a66192b 100644
          emptyWarning: 'No upstreams are selected.',
        },
        empty: 'No API keys yet. Create one to call Floway.',
-@@ -1887,6 +2079,277 @@ const en = {
+@@ -1630,6 +1822,67 @@ const en = {
+           cacheCreation: 'Cache write',
+         },
+       },
++      leaderboard: {
++        title: 'Leaderboard',
++        refresh: 'Refresh leaderboard',
++        metric: 'Rank by',
++        range: {
++          label: 'Leaderboard time range',
++          '24h': '24 hours',
++          '7d': '7 days',
++          '30d': '30 days',
++          all: 'All time',
++        },
++        detail: {
++          tokens: '{{value}} tokens',
++          requests: '{{value}} requests',
++        },
++        you: 'You',
++        anonymous: 'Anonymous',
++        showAll_one: 'Show all {{count, number}}',
++        showAll_other: 'Show all {{count, number}}',
++        showLess: 'Show fewer',
++        empty: 'Nobody on the leaderboard has any usage in this time range',
++        userRanking: 'Users ranked · {{metric}}',
++        adminHint: 'Only users who chose to join are on the public leaderboard.',
++        adminLink: 'See the usage ranking of all users',
++        membership: {
++          notJoined: 'You are not on the public leaderboard',
++          joinedAs: 'You are on the public leaderboard as “{{name}}”',
++          joinedAnonymously: 'You are on the public leaderboard anonymously',
++          disclosure: 'Once you join, everyone who is signed in can see your requests, tokens and estimated cost. You can leave at any time.',
++          joinedDisclosure: 'Everyone who is signed in can see your requests, tokens and estimated cost.',
++          join: 'Join the leaderboard',
++          edit: 'Edit',
++          save: 'Save',
++          leave: 'Leave',
++          joinTitle: 'Join the public leaderboard',
++          editTitle: 'Change how you appear',
++          leaveTitle: 'Leave the public leaderboard?',
++          leaveDescription: 'Your usage disappears from it immediately, and your display name is deleted.',
++          appearance: 'Appear',
++          named: 'Under a name',
++          anonymous: 'Anonymously',
++          name: 'Display name',
++          nameHint: 'Up to 32 characters. It can differ from your username.',
++          invalidName: 'Enter a display name',
++          anonymousHint: 'Others only see “{{name}}” and your usage.',
++          toast: {
++            join: {
++              pending: 'Joining the leaderboard',
++              success: 'Joined the leaderboard',
++            },
++            edit: {
++              pending: 'Saving how you appear',
++              success: 'Saved how you appear',
++            },
++            leave: {
++              pending: 'Leaving the leaderboard',
++              success: 'Left the leaderboard',
++            },
++          },
++        },
++      },
+       performance: {
+         title: 'Performance',
+         empty: 'No performance records in this range',
+@@ -1887,6 +2140,277 @@ const en = {
            },
          },
        },
@@ -6984,7 +7452,7 @@ index 0c2529e..a66192b 100644
      },
      permissions: {
        title: 'Permissions',
-@@ -1902,6 +2365,7 @@ const en = {
+@@ -1902,6 +2426,7 @@ const en = {
          'Model.Use': 'Use models',
          'Upstream.View': 'View upstream',
          'Upstream.Edit': 'Edit upstream',
@@ -6992,7 +7460,7 @@ index 0c2529e..a66192b 100644
          'User.ViewStats': 'View user stats',
          'Permission.View': 'View permissions',
        },
-@@ -1949,12 +2413,14 @@ const en = {
+@@ -1949,12 +2474,14 @@ const en = {
          unknown: 'Unknown {{id}}',
          unknownLabel: 'Unknown',
          unknownUpstreamId: 'Unknown upstream ID “{{id}}”',
@@ -7007,7 +7475,7 @@ index 0c2529e..a66192b 100644
            user: 'User',
            group: 'Group',
          },
-@@ -1967,6 +2433,7 @@ const en = {
+@@ -1967,6 +2494,7 @@ const en = {
          'Model.Use': 'Use models',
          'Upstream.View': 'View upstream and stats',
          'Upstream.Edit': 'Edit upstream',
@@ -7015,7 +7483,7 @@ index 0c2529e..a66192b 100644
          'User.ViewStats': 'View user usage and performance',
          'Permission.View': 'View permissions',
        },
-@@ -2006,6 +2473,7 @@ const en = {
+@@ -2006,6 +2534,7 @@ const en = {
          emptyRecord: 'Set at least one permission explicitly (including Off).',
          invalidJson: 'Enter valid JSON for the scope.',
          invalidScope: 'Enter a valid scope object.',
@@ -7023,7 +7491,7 @@ index 0c2529e..a66192b 100644
          invalidModelRegex: 'Invalid model regular expression: {{error}}',
        },
        delete: {
-@@ -2015,6 +2483,40 @@ const en = {
+@@ -2015,6 +2544,40 @@ const en = {
          groupMessage: 'Delete this rule for {{name}}? It applies to the whole group.',
        },
        empty: 'No rules',
@@ -7064,7 +7532,7 @@ index 0c2529e..a66192b 100644
        administratorBypass: 'Administrators have full access and are not limited by access rules.',
      },
      backupRestore: {
-@@ -2194,12 +2696,12 @@ const en = {
+@@ -2194,12 +2757,12 @@ const en = {
          message: 'Uninstall {{name}}?',
        },
        degraded: {
@@ -7082,7 +7550,7 @@ index 0c2529e..a66192b 100644
          uiUnavailableBannerDescription: 'Traffic continues normally, while connection settings are read-only until this plugin is updated.',
          configPreview: 'Saved configuration',
 diff --git a/web/app/src/i18n/locales/zh-Hans.ts b/web/app/src/i18n/locales/zh-Hans.ts
-index 6fba4b0..f225235 100644
+index 6fba4b0..1d569dc 100644
 --- a/web/app/src/i18n/locales/zh-Hans.ts
 +++ b/web/app/src/i18n/locales/zh-Hans.ts
 @@ -50,6 +50,39 @@ const zhHansCN = {
@@ -7303,7 +7771,74 @@ index 6fba4b0..f225235 100644
          emptyWarning: '未选择任何上游。',
        },
        empty: '还没有 API 密钥。创建一个后即可调用 Floway。',
-@@ -1874,6 +2064,265 @@ const zhHansCN = {
+@@ -1620,6 +1810,66 @@ const zhHansCN = {
+           cacheCreation: '缓存写入',
+         },
+       },
++      leaderboard: {
++        title: '排行榜',
++        refresh: '刷新排行榜',
++        metric: '排名依据',
++        range: {
++          label: '排行榜时间范围',
++          '24h': '24 小时',
++          '7d': '7 天',
++          '30d': '30 天',
++          all: '全部',
++        },
++        detail: {
++          tokens: '{{value}} Token',
++          requests: '{{value}} 次请求',
++        },
++        you: '你',
++        anonymous: '匿名用户',
++        showAll_other: '显示全部 {{count, number}} 人',
++        showLess: '收起',
++        empty: '此时间范围内，榜上还没有人产生用量',
++        userRanking: '用户排行 · {{metric}}',
++        adminHint: '公开榜只包含自愿加入的用户。',
++        adminLink: '查看所有用户的用量排行',
++        membership: {
++          notJoined: '你没有加入公开榜',
++          joinedAs: '你以“{{name}}”的名字在公开榜上',
++          joinedAnonymously: '你已匿名加入公开榜',
++          disclosure: '加入后，所有登录用户都能看到你的请求数、Token 用量和预估费用。你可以随时退出。',
++          joinedDisclosure: '所有登录用户都能看到你的请求数、Token 用量和预估费用。',
++          join: '加入公开榜',
++          edit: '修改',
++          save: '保存',
++          leave: '退出',
++          joinTitle: '加入公开榜',
++          editTitle: '修改公开榜展示方式',
++          leaveTitle: '退出公开榜？',
++          leaveDescription: '你的用量会立即从公开榜上消失，展示名字也会删除。',
++          appearance: '展示方式',
++          named: '显示名字',
++          anonymous: '匿名',
++          name: '展示名字',
++          nameHint: '最多 32 个字符，可以和用户名不同。',
++          invalidName: '请输入展示名字',
++          anonymousHint: '其他人只会看到“{{name}}”和你的用量。',
++          toast: {
++            join: {
++              pending: '正在加入公开榜',
++              success: '已加入公开榜',
++            },
++            edit: {
++              pending: '正在保存展示方式',
++              success: '已保存展示方式',
++            },
++            leave: {
++              pending: '正在退出公开榜',
++              success: '已退出公开榜',
++            },
++          },
++        },
++      },
+       performance: {
+         title: '性能',
+         empty: '此时间范围内没有性能记录',
+@@ -1874,6 +2124,265 @@ const zhHansCN = {
            },
          },
        },
@@ -7569,7 +8104,7 @@ index 6fba4b0..f225235 100644
      },
      permissions: {
        title: '权限',
-@@ -1889,6 +2338,7 @@ const zhHansCN = {
+@@ -1889,6 +2398,7 @@ const zhHansCN = {
          'Model.Use': '使用模型',
          'Upstream.View': '查看上游',
          'Upstream.Edit': '编辑上游',
@@ -7577,7 +8112,7 @@ index 6fba4b0..f225235 100644
          'User.ViewStats': '查看用户统计',
          'Permission.View': '查看权限',
        },
-@@ -1936,12 +2386,14 @@ const zhHansCN = {
+@@ -1936,12 +2446,14 @@ const zhHansCN = {
          unknown: '未知 {{id}}',
          unknownLabel: '未知',
          unknownUpstreamId: '未知上游 ID “{{id}}”',
@@ -7592,7 +8127,7 @@ index 6fba4b0..f225235 100644
            user: '用户',
            group: '用户组',
          },
-@@ -1954,6 +2406,7 @@ const zhHansCN = {
+@@ -1954,6 +2466,7 @@ const zhHansCN = {
          'Model.Use': '使用模型',
          'Upstream.View': '查看上游与统计',
          'Upstream.Edit': '编辑上游',
@@ -7600,7 +8135,7 @@ index 6fba4b0..f225235 100644
          'User.ViewStats': '查看用户用量与性能',
          'Permission.View': '查看权限',
        },
-@@ -1993,6 +2446,7 @@ const zhHansCN = {
+@@ -1993,6 +2506,7 @@ const zhHansCN = {
          emptyRecord: '至少显式设置一项权限（包括“关”）。',
          invalidJson: '请输入有效的范围 JSON。',
          invalidScope: '请输入有效的范围对象。',
@@ -7608,7 +8143,7 @@ index 6fba4b0..f225235 100644
          invalidModelRegex: '模型正则表达式无效：{{error}}',
        },
        delete: {
-@@ -2002,6 +2456,35 @@ const zhHansCN = {
+@@ -2002,6 +2516,35 @@ const zhHansCN = {
          groupMessage: '删除 {{name}} 的这条规则？它适用于整个用户组。',
        },
        empty: '没有规则',
@@ -7644,7 +8179,7 @@ index 6fba4b0..f225235 100644
        administratorBypass: '管理员拥有完整权限，不受权限规则限制。',
      },
      backupRestore: {
-@@ -2167,12 +2650,12 @@ const zhHansCN = {
+@@ -2167,12 +2710,12 @@ const zhHansCN = {
          message: '确定要卸载 {{name}} 吗？',
        },
        degraded: {
@@ -7675,7 +8210,7 @@ index ed9ae5d..c08432d 100644
      const match = new RegExp(pattern).exec(path);
      if (match) early.push(...addresses.map(address => address.replace('$1', () => match[1]!)));
 diff --git a/web/app/src/page-prefetch.ts b/web/app/src/page-prefetch.ts
-index 75f3166..68a7740 100644
+index 75f3166..a2ad8d5 100644
 --- a/web/app/src/page-prefetch.ts
 +++ b/web/app/src/page-prefetch.ts
 @@ -17,6 +17,7 @@ const loaderOf = (route: () => Promise<{ clientLoader: unknown }>): Prefetch =>
@@ -7686,7 +8221,7 @@ index 75f3166..68a7740 100644
    [/^\/dashboard\/providers\/upstreams$/, loaderOf(() => import('./routes/dashboard-providers-upstreams'))],
    [/^\/dashboard\/providers\/upstreams\/new\/(?<kind>[^/]+)$/, loaderOf(() => import('./routes/dashboard-providers-upstreams-new'))],
    [/^\/dashboard\/providers\/upstreams\/(?<id>[^/]+)$/, loaderOf(() => import('./routes/dashboard-providers-upstreams-edit'))],
-@@ -26,10 +27,12 @@ const prefetches: readonly (readonly [pattern: RegExp, prefetch: Prefetch])[] =
+@@ -26,10 +27,13 @@ const prefetches: readonly (readonly [pattern: RegExp, prefetch: Prefetch])[] =
    [/^\/dashboard\/providers\/model-aliases$/, loaderOf(() => import('./routes/dashboard-providers-model-aliases'))],
    // Not the route's loader, which also hands the data to the section's store.
    [/^\/dashboard\/services\/api-keys(?:\/[^/]+)?$/, request => loadPage(request, fetchApiKeysSection, { key: API_KEYS_ROOT })],
@@ -7694,6 +8229,7 @@ index 75f3166..68a7740 100644
    [/^\/dashboard\/monitor\/requests$/, loaderOf(() => import('./routes/dashboard-monitor-requests'))],
    [/^\/dashboard\/monitor\/usage$/, loaderOf(() => import('./routes/dashboard-monitor-usage'))],
    [/^\/dashboard\/monitor\/performance$/, loaderOf(() => import('./routes/dashboard-monitor-performance'))],
++  [/^\/dashboard\/monitor\/leaderboard$/, loaderOf(() => import('./routes/dashboard-monitor-leaderboard'))],
    [/^\/dashboard\/admin\/users$/, loaderOf(() => import('./routes/dashboard-admin-users'))],
 +  [/^\/dashboard\/admin\/invitation-codes$/, loaderOf(() => import('./routes/dashboard-admin-invitation-codes'))],
    [/^\/dashboard\/admin\/permissions$/, loaderOf(() => import('./routes/dashboard-admin-permissions'))],
@@ -7734,7 +8270,7 @@ index b77982f..33af54d 100644
      cachedManifest = payload.plugins;
      reconcileRemovedPlugins(payload.plugins);
 diff --git a/web/app/src/routes.ts b/web/app/src/routes.ts
-index 4a45156..b133c6b 100644
+index 4a45156..a92c97f 100644
 --- a/web/app/src/routes.ts
 +++ b/web/app/src/routes.ts
 @@ -23,10 +23,12 @@ const developmentRoutes =
@@ -7750,7 +8286,7 @@ index 4a45156..b133c6b 100644
      route('providers/upstreams', 'routes/dashboard-providers-upstreams.tsx'),
      route('providers/upstreams/new/:kind', 'routes/dashboard-providers-upstreams-new.tsx'),
      route('providers/upstreams/:id', 'routes/dashboard-providers-upstreams-edit.tsx'),
-@@ -38,16 +40,14 @@ export default [
+@@ -38,16 +40,15 @@ export default [
        index('routes/dashboard-services-api-keys.tsx'),
        route(':keyId', 'routes/dashboard-services-api-keys-detail.tsx'),
      ]),
@@ -7759,6 +8295,7 @@ index 4a45156..b133c6b 100644
      route('monitor/requests', 'routes/dashboard-monitor-requests.tsx'),
      route('monitor/usage', 'routes/dashboard-monitor-usage.tsx'),
      route('monitor/performance', 'routes/dashboard-monitor-performance.tsx'),
++    route('monitor/leaderboard', 'routes/dashboard-monitor-leaderboard.tsx'),
      route('admin/users', 'routes/dashboard-admin-users.tsx'),
 +    route('admin/invitation-codes', 'routes/dashboard-admin-invitation-codes.tsx'),
      route('admin/permissions', 'routes/dashboard-admin-permissions.tsx'),
@@ -8381,6 +8918,193 @@ index 0000000..134063c
 +    </>}
 +  </section>;
 +}
+diff --git a/web/app/src/routes/dashboard-monitor-leaderboard.tsx b/web/app/src/routes/dashboard-monitor-leaderboard.tsx
+new file mode 100644
+index 0000000..9a1946c
+--- /dev/null
++++ b/web/app/src/routes/dashboard-monitor-leaderboard.tsx
+@@ -0,0 +1,181 @@
++import { useCallback, useMemo, useState } from 'react';
++import { useNavigation, useSearchParams } from 'react-router';
++
++import { getLeaderboard, leaderboardRanges, leaveLeaderboard, type Leaderboard, type LeaderboardEntry, type LeaderboardRange } from '../api/leaderboard';
++import { LeaderboardMembershipDialog } from '../components/leaderboard/membership-dialog';
++import { metricConfig } from '../components/usage/metrics';
++import { RankingList, rankingDetail, type RankedRow } from '../components/usage/ranking';
++import type { UsageMetric } from '../components/usage/types';
++import { useTranslation } from '../i18n/translation';
++import { loadPage } from '../page-data';
++import { usePageData, useSeededState } from '../use-page-data';
++import type { Route } from './+types/dashboard-monitor-leaderboard';
++import { requireDashboardUser } from './guards';
++import { useLocale } from '@floway-dev/web-i18n';
++import { decimalStringToPlottableNumber, formatCompactCount, formatCount, formatUsd } from '@floway-dev/web-lib';
++import {
++  ChoiceGroup,
++  ConfirmDialog,
++  EmptyStateLine,
++  OutcomeMessageBar,
++  PageHeader,
++  Panel,
++  ResourceListActions,
++  RouteLink,
++  useDialogInvocation,
++  useOutcomeToasts,
++  useRefresh,
++} from '@floway-dev/web-ui';
++import { Button, Tab, TabList, Text } from '@floway-dev/web-winui';
++
++const PATH = '/dashboard/monitor/leaderboard';
++const DEFAULT_RANGE = '7d';
++
++const metrics = ['total', 'cost', 'requests'] as const satisfies readonly UsageMetric[];
++type BoardMetric = typeof metrics[number];
++
++interface LoaderData {
++  range: LeaderboardRange;
++  username: string;
++  isAdmin: boolean;
++  /** Null when it could not be loaded. */
++  board: Leaderboard | null;
++  error: string | null;
++}
++
++const rangeOf = (search: URLSearchParams): LeaderboardRange =>
++  leaderboardRanges.find(range => range === search.get('range')) ?? DEFAULT_RANGE;
++
++// The range decides what is loaded, so changing it in the address loads anew.
++export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
++  const { username, isAdmin } = await requireDashboardUser();
++  const range = rangeOf(new URL(request.url).searchParams);
++  return await loadPage(request, async () => {
++    const { data, error } = await getLeaderboard(range);
++    return { range, username, isAdmin, board: data ?? null, error: error?.message ?? null };
++  }, { stored: true });
++}
++
++const reading = (entry: LeaderboardEntry, metric: BoardMetric, locale: string): Pick<RankedRow, 'value' | 'text'> => {
++  if (metric === 'requests') return { value: entry.requests, text: formatCount(entry.requests, locale) };
++  if (metric === 'cost') return { value: entry.cost === null ? null : decimalStringToPlottableNumber(entry.cost), text: formatUsd(entry.cost) };
++  const value = decimalStringToPlottableNumber(entry.tokens);
++  return { value, text: formatCompactCount(value, locale) };
++};
++
++export default function DashboardMonitorLeaderboard({ loaderData }: Route.ComponentProps) {
++  const pageData = usePageData(loaderData);
++  const { t } = useTranslation();
++  const locale = useLocale();
++  const toasts = useOutcomeToasts();
++  const navigation = useNavigation();
++  const [, setSearchParams] = useSearchParams();
++  const [board, setBoard] = useSeededState(pageData.board);
++  const [error, setError] = useSeededState(pageData.error);
++  const [metric, setMetric] = useState<BoardMetric>('total');
++  const [confirmsLeaving, setConfirmsLeaving] = useState(false);
++  const [leaving, setLeaving] = useState(false);
++  const { close, invocation, isOpen, open } = useDialogInvocation<Leaderboard['membership']>();
++  const { isAdmin, range, username } = pageData;
++
++  const next = navigation.location;
++  const nextRange = next?.pathname === PATH ? rangeOf(new URLSearchParams(next.search)) : range;
++  const { refresh, refreshing } = useRefresh(useCallback(async (signal: AbortSignal) => {
++    const result = await getLeaderboard(range, signal);
++    if (signal.aborted) return;
++    if (result.data) setBoard(result.data);
++    setError(result.error?.message ?? null);
++  }, [range, setBoard, setError]));
++
++  const rows = useMemo(() => (board?.entries ?? []).map((entry, index): RankedRow => ({
++    id: String(index),
++    label: entry.name ?? <span className="text-fui-fg3">{t('monitoring.leaderboard.anonymous')}</span>,
++    ...reading(entry, metric, locale),
++    detail: rankingDetail(entry, metric, locale, t),
++    isSelf: entry.isSelf,
++  })), [board, locale, metric, t]);
++
++  const selectRange = (next: LeaderboardRange) => {
++    if (next === nextRange) return;
++    setSearchParams(next === DEFAULT_RANGE ? {} : { range: next }, { preventScrollReset: true, replace: true });
++  };
++
++  const leave = async () => {
++    setConfirmsLeaving(false);
++    setLeaving(true);
++    const handle = toasts.start(t('monitoring.leaderboard.membership.toast.leave.pending'));
++    const result = await leaveLeaderboard();
++    setLeaving(false);
++    if (result.error) {
++      handle.settle();
++      setError(result.error.message);
++      return;
++    }
++    handle.succeed(t('monitoring.leaderboard.membership.toast.leave.success'));
++    await refresh();
++  };
++
++  const membership = board?.membership ?? null;
++  return <section className="dashboard-page">
++    <PageHeader
++      actions={<ResourceListActions appearance="subtle" onRefresh={() => void refresh()} refreshLabel={t('monitoring.leaderboard.refresh')} refreshing={refreshing || nextRange !== range} />}
++      title={t('monitoring.leaderboard.title')}
++    />
++    {error !== null && <OutcomeMessageBar onDismiss={() => setError(null)}>{error}</OutcomeMessageBar>}
++    {board !== null && <Panel>
++      <div className="flex flex-wrap items-center gap-3">
++        <div className="grid min-w-0 flex-[1_1_320px] gap-1">
++          <Text weight="semibold">{membership === null
++            ? t('monitoring.leaderboard.membership.notJoined')
++            : membership.name === null
++              ? t('monitoring.leaderboard.membership.joinedAnonymously')
++              : t('monitoring.leaderboard.membership.joinedAs', { name: membership.name })}</Text>
++          <Text className="text-fui-fg3" size={200}>{t(`monitoring.leaderboard.membership.${membership === null ? 'disclosure' : 'joinedDisclosure'}`)}</Text>
++        </div>
++        {membership === null
++          ? <Button appearance="primary" onClick={() => open(null)}>{t('monitoring.leaderboard.membership.join')}</Button>
++          : <div className="flex flex-wrap gap-2">
++              <Button disabled={leaving} onClick={() => open(membership)}>{t('monitoring.leaderboard.membership.edit')}</Button>
++              <Button disabled={leaving} onClick={() => setConfirmsLeaving(true)}>{t('monitoring.leaderboard.membership.leave')}</Button>
++            </div>}
++      </div>
++    </Panel>}
++    <Panel className="!flex !flex-col !gap-3 min-w-0">
++      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
++        <ChoiceGroup
++          ariaLabel={t('monitoring.leaderboard.metric')}
++          items={metrics.map(value => ({ value, label: t(metricConfig[value].labelKey) }))}
++          onChange={value => setMetric(value as BoardMetric)}
++          value={metric}
++        />
++        <TabList aria-label={t('monitoring.leaderboard.range.label')} onTabSelect={(_, data) => selectRange(data.value as LeaderboardRange)} selectedValue={nextRange} size="small">
++          {leaderboardRanges.map(value => <Tab key={value} value={value}>{t(`monitoring.leaderboard.range.${value}`)}</Tab>)}
++        </TabList>
++      </div>
++      {board === null
++        ? <EmptyStateLine>{t('common.errors.viewUnavailable')}</EmptyStateLine>
++        : rows.length === 0
++          ? <EmptyStateLine>{t('monitoring.leaderboard.empty')}</EmptyStateLine>
++          : <RankingList ariaLabel={t('monitoring.leaderboard.title')} metric={metric} rows={rows} />}
++    </Panel>
++    {isAdmin && <Text className="text-fui-fg3" size={200}>
++      {t('monitoring.leaderboard.adminHint')} <RouteLink to="/dashboard/monitor/usage?g=userId">{t('monitoring.leaderboard.adminLink')}</RouteLink>
++    </Text>}
++    {invocation && <LeaderboardMembershipDialog
++      key={invocation.key}
++      membership={invocation.value}
++      onOpenChange={open => { if (!open) close(); }}
++      onSaved={refresh}
++      open={isOpen}
++      username={username}
++    />}
++    <ConfirmDialog
++      actionLabel={t('monitoring.leaderboard.membership.leave')}
++      message={t('monitoring.leaderboard.membership.leaveDescription')}
++      onConfirm={() => void leave()}
++      onOpenChange={setConfirmsLeaving}
++      open={confirmsLeaving}
++      title={t('monitoring.leaderboard.membership.leaveTitle')}
++    />
++  </section>;
++}
 diff --git a/web/app/src/routes/dashboard-monitor-performance.tsx b/web/app/src/routes/dashboard-monitor-performance.tsx
 index 27215b1..ba1f36d 100644
 --- a/web/app/src/routes/dashboard-monitor-performance.tsx
@@ -8414,6 +9138,28 @@ index 27215b1..ba1f36d 100644
              membersByGroup={tableView.membersByGroup}
              onSortChange={setSort} percentile={percentile} rows={tableView.rows} sort={sort} />}
          </Panel>
+diff --git a/web/app/src/routes/dashboard-monitor-usage.tsx b/web/app/src/routes/dashboard-monitor-usage.tsx
+index 676763a..85882c6 100644
+--- a/web/app/src/routes/dashboard-monitor-usage.tsx
++++ b/web/app/src/routes/dashboard-monitor-usage.tsx
+@@ -17,6 +17,7 @@ import { buildSearchChart } from '../components/usage/plot';
+ import { TokenUsageCharts } from '../components/usage/token-charts';
+ import type { UsageGroupBy, UsageMetric, UsageRange } from '../components/usage/types';
+ import { parseUsageUrlState, serializeUsageUrlState, type UsageUrlState } from '../components/usage/url-state';
++import { UserRankingPanel } from '../components/usage/user-ranking';
+ import { useTranslation } from '../i18n/translation';
+ import { loadPage } from '../page-data';
+ import { useUserPreferences } from '../stores/use-preferences';
+@@ -217,6 +218,9 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
+         loadedAt={loadedAt} metric={metric} onMetricChange={setMetric} hidden={hiddenSeries} onHiddenChange={setHiddenSeries} title={null} />
+     </Panel>
+ 
++    {loadedQuery.groupBy === 'userId' && usage !== null && availableDimensions !== null
++      && <UserRankingPanel currentUserId={loaderData.currentUserId} dimensions={availableDimensions} metric={metric} usage={usage} />}
++
+     {showSearch && <Panel className="min-w-0">
+       {searchChart === null ? <EmptyStateLine>{t('common.errors.viewUnavailable')}</EmptyStateLine> : (
+         <UsageChartSection
 diff --git a/web/app/src/routes/dashboard-playground.tsx b/web/app/src/routes/dashboard-playground.tsx
 index 7087614..733d705 100644
 --- a/web/app/src/routes/dashboard-playground.tsx

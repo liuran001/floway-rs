@@ -8,6 +8,17 @@ pub const QUOTA_DISPLAYS: [&str; 2] = ["remaining", "used"];
 
 pub const SUPPORTED_LANGUAGES: [&str; 2] = ["en", "zh-Hans"];
 
+pub const LEADERBOARD_NAME_MAX_LENGTH: usize = 32;
+
+/// How an account appears on the public leaderboard. Of this server only: the
+/// Node target passes over it, and drops it when it saves the preferences, so
+/// that the account is off the leaderboard again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaderboardMembership {
+    /// The name to show, `None` for an anonymous row.
+    pub name: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserPreferences {
@@ -21,6 +32,10 @@ pub struct UserPreferences {
     pub merge_model_variants: bool,
     /// Monitoring charts fold minor series of the active metric into Other.
     pub fold_small_series: bool,
+    /// `None` for an account that has not joined the public leaderboard, and
+    /// then left out, as the TypeScript server does not know it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaderboard: Option<LeaderboardMembership>,
 }
 
 impl Default for UserPreferences {
@@ -32,6 +47,7 @@ impl Default for UserPreferences {
             ui_text_editor: false,
             merge_model_variants: false,
             fold_small_series: false,
+            leaderboard: None,
         }
     }
 }
@@ -50,6 +66,21 @@ fn boolean_preference(
         None => Ok(default),
         Some(Value::Bool(value)) => Ok(*value),
         Some(_) => Err(InvalidPreferences(format!("preferences.{key} must be a boolean"))),
+    }
+}
+
+fn leaderboard_preference(value: Option<&Value>) -> Result<Option<LeaderboardMembership>, InvalidPreferences> {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    match value.get("name") {
+        Some(Value::Null) => Ok(Some(LeaderboardMembership { name: None })),
+        Some(Value::String(name)) => Ok(Some(LeaderboardMembership {
+            name: Some(name.clone()),
+        })),
+        _ => Err(InvalidPreferences(
+            "preferences.leaderboard must have a name or null for one".to_owned(),
+        )),
     }
 }
 
@@ -88,6 +119,7 @@ pub fn parse_user_preferences(value: Option<&Value>) -> Result<UserPreferences, 
         ui_text_editor: boolean_preference(record, "uiTextEditor", defaults.ui_text_editor)?,
         merge_model_variants: boolean_preference(record, "mergeModelVariants", defaults.merge_model_variants)?,
         fold_small_series: boolean_preference(record, "foldSmallSeries", defaults.fold_small_series)?,
+        leaderboard: leaderboard_preference(record.get("leaderboard"))?,
     })
 }
 

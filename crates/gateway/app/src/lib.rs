@@ -118,6 +118,7 @@ impl Gateway {
             external: environment.external.clone(),
             runtime_location: environment.runtime_location.clone(),
             started: Instant::now(),
+            leaderboard: Default::default(),
         }));
         Self {
             environment,

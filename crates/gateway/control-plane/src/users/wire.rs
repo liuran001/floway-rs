@@ -55,7 +55,9 @@ pub struct DirectoryWire {
 }
 
 impl DirectoryWire {
-    pub fn new(user: User, preferences: UserPreferences) -> Self {
+    pub fn new(user: User, mut preferences: UserPreferences) -> Self {
+        // Whose row on the leaderboard is whose is not for others to read.
+        preferences.leaderboard = None;
         Self {
             id: user.id,
             username: user.username,

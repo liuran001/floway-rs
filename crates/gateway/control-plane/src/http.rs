@@ -34,6 +34,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::leaderboard::LeaderboardUsage;
+
 /// Asks an upstream for a model, on behalf of a user, and says how it did.
 pub type TryModel =
     dyn Fn(Arc<User>, TrialKind, GatewayModelCandidate) -> BoxFuture<'static, anyhow::Result<Value>> + Send + Sync;
@@ -57,6 +59,7 @@ pub struct Services {
     pub runtime_location: String,
     /// When the process came up.
     pub started: Instant,
+    pub leaderboard: LeaderboardUsage,
 }
 
 #[derive(Clone)]

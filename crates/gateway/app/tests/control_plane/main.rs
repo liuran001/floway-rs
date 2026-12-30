@@ -5,6 +5,7 @@
 mod delegation;
 mod hidden_upstreams;
 mod invitation_codes;
+mod leaderboard;
 mod model_availability;
 mod trials;
 mod upstream_groups;
