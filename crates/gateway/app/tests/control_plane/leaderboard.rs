@@ -97,6 +97,40 @@ async fn a_disabled_account_is_off_it() {
 }
 
 #[tokio::test]
+async fn usage_counts_whatever_became_of_its_upstream_and_key() {
+    let site = Site::new().await;
+    site.use_tokens(&site.key, NOW, [100, 20, 3]).await;
+    site.join("Owl".into()).await;
+    let read = async || {
+        site.server.world.now.fetch_add(60_000, Ordering::Relaxed);
+        site.board("24h").await["entries"].clone()
+    };
+    let used = read().await;
+    assert_eq!(used[0]["tokens"], "123");
+
+    // Served by an upstream whose models the user may no longer use.
+    let secret = &site.upstreams[1];
+    for table in ["usage", "usage_requests"] {
+        site.server
+            .sql(format!("UPDATE {table} SET upstream = '{secret}'"))
+            .await;
+    }
+    let may_use = async || site.get("/api/models").await.to_string().contains("s/chat");
+    assert!(may_use().await);
+    site.see_secret("Model.Use", false.into()).await;
+    assert!(!may_use().await);
+    assert_eq!(read().await, used);
+
+    let path = format!("/api/upstreams/{secret}");
+    site.admin("DELETE", &path, Value::Null).await;
+    assert_eq!(read().await, used);
+    let path = format!("/api/keys/{}", site.key);
+    let (status, answer) = site.ask_user("DELETE", &path, Value::Null).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(read().await, used);
+}
+
+#[tokio::test]
 async fn usage_is_read_once_a_minute() {
     let site = Site::new().await;
     site.join("Owl".into()).await;

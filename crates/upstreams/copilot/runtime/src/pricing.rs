@@ -376,6 +376,20 @@ const PRICING: &[(&[&str], Lanes)] = &[
     // https://github.com/anomalyco/models.dev/blob/d6f89810f3c6e55bc21b7aeb72fbe5819df598b2/providers/github-copilot/models/mai-code-2-flash.toml
     (&["mai-code-2"], &[(Standard, Any, ["0.5", "0.025", "", "2.5"])]),
     (&["mai-code-2-flash"], &[(Standard, Any, ["0.05", "0.005", "", "0.25"])]),
+    // Of this server only, down to `hawk-*`. GitHub hosts K3.1 Pro at Moonshot
+    // AI's rates; the catalog also quotes the write that the page leaves out.
+    // https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
+    // https://platform.kimi.ai/docs/pricing/chat
+    (&["kimi-k3.1-pro"], &[(Standard, Any, ["2", "0.2", "2", "10"])]),
+    // "Kimi K3 (GitHub)", under two ids. The page does not list it; these are
+    // the catalog's `billing.token_prices`, in credits of $0.01, as of
+    // 2026-12-31, and Moonshot AI's own but for writes, which it does not quote.
+    (&["kimi-k3-base", "kimi-k3-copilot"], &[(Standard, Any, ["3", "0.3", "", "15"])]),
+    // Previews, for which the catalog's quote as of 2026-12-31 is the only one.
+    // `mai-code-2.1` and `eagle-bald` are at half of the quoted $1/$0.05/$5
+    // through 2027-05-17, as MAI Code 2 is: recheck after that date.
+    (&["mai-code-2.1", "eagle-bald"], &[(Standard, Any, ["0.5", "0.025", "", "2.5"])]),
+    (&["albatross", "hawk-goshawk", "hawk-redtail"], &[(Standard, Any, ["0.1", "0.01", "", "0.5"])]),
     // Copilot's catalog reports zero token prices for Microsoft-Decision-1 and
     // Microsoft-Decision-1.1 (`microsoft-decision-1-1`) and GitHub's billing page
     // does not list either. Microsoft sells both in Foundry at a single Global
@@ -463,6 +477,8 @@ mod tests {
             "gpt-4o-mini-x",
             "gpt-5.1-codex",
             "claude-opus-4-7",
+            "kimi-k3-copilot",
+            "hawk-redtail",
         ] {
             assert!(pricing_for_public_model(id).is_some(), "{id}");
         }
@@ -471,6 +487,8 @@ mod tests {
             "gpt-5.5-x",
             "claude-opus-4-9",
             "trajectory-compaction",
+            // Quoted at zero, and nobody sells them.
+            "copilot-search-a",
         ] {
             assert!(pricing_for_public_model(id).is_none(), "{id}");
         }
